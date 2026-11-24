@@ -53,7 +53,7 @@ export function labelsIn(flag) {
  * its words; every label keeps whether players see it); drawings:
  * an older scene's label drawings ({ feature, hidden, text }), whose shown or hidden state carries over. Returns
  * { labels, kept (how many of the GM's changed labels stayed), dropped (changes left behind with a thing the map no
- * longer has under that id) }. alive: the label ids whose thing is still on the map (a changed label the layout left
+ * longer has under that id), lost (changed labels whose thing is gone from the map) }. alive: the label ids whose thing is still on the map (a changed label the layout left
  * off is kept while its id is in it).
  */
 export function sceneLabelsOf(layoutLabels, { pps, sceneX = 0, sceneY = 0, old = [], drawings = [], alive = null } = {}) {
@@ -84,11 +84,14 @@ export function sceneLabelsOf(layoutLabels, { pps, sceneX = 0, sceneY = 0, old =
   }
   // (a name the GM changed that the layout left off this time, crowded out, stays as they left it while what it names
   // is still on the map)
-  if (alive) {
-    const placed = new Set(out.map((l) => l.id));
-    for (const prev of before.values()) if (prev.edited && !placed.has(prev.id) && alive.has(prev.id)) { out.push(prev); kept++; }
+  // (and one whose thing is gone is counted, so the GM is told)
+  let lost = 0;
+  const placed = new Set(out.map((l) => l.id));
+  for (const prev of before.values()) {
+    if (!prev.edited || placed.has(prev.id)) continue;
+    if (alive?.has(prev.id)) { out.push(prev); kept++; } else lost++;
   }
-  return { labels: out, kept, dropped };
+  return { labels: out, kept, dropped, lost };
 }
 
 /**
@@ -120,4 +123,33 @@ export function showAll(list, shown) {
 /** A label put back as the map made it (its home), keeping whether players see it. Returns a new list. */
 export function resetLabel(list, id) {
   return labelsIn(list).map((l) => (l.id !== id || !l.home ? l : cleanLabel({ ...l, ...l.home, edited: false, ownText: false })));
+}
+
+/**
+ * The points a label is written over, in scene pixels, for testing whether players can see it: its middle and the two
+ * ends of its line (width: its drawn width in pixels), turned with it, and with a step points along the line that far
+ * apart (64 at most).
+ */
+export function labelPoints(l, width = 0, step = Infinity) {
+  const a = ((Number(l.angle) || 0) * Math.PI) / 180, h = Math.max(0, Number(width) || 0) / 2;
+  const ux = Math.cos(a), uy = Math.sin(a);
+  const out = [{ x: l.x, y: l.y }, { x: l.x - ux * h, y: l.y - uy * h }, { x: l.x + ux * h, y: l.y + uy * h }];
+  // (a long label is tested along its line too, about a step apart, so explored land under any part of it shows it)
+  const n = Number.isFinite(step) && step > 0 ? Math.min(64, Math.floor((2 * h) / step)) : 0;
+  for (let k = 1; k < n; k++) { const t = -h + (2 * h * k) / n; out.push({ x: l.x + ux * t, y: l.y + uy * t }); }
+  return out;
+}
+
+/**
+ * A scene's labels moved to a new grid: from and to are { pps, sceneX, sceneY } (pixels a square and where the map
+ * starts in the scene). Each label's place, home and size scale with the squares, so a label the GM changed stays on
+ * the same spot of the map when the map is made at another size. The list as it was when either is missing or they
+ * agree.
+ */
+export function rescaleLabels(list, from, to) {
+  const ok = (g) => g && [g.pps, g.sceneX, g.sceneY].every(Number.isFinite) && g.pps > 0;
+  if (!Array.isArray(list) || !ok(from) || !ok(to) || (from.pps === to.pps && from.sceneX === to.sceneX && from.sceneY === to.sceneY)) return list;
+  const k = to.pps / from.pps, X = (x) => to.sceneX + (x - from.sceneX) * k, Y = (y) => to.sceneY + (y - from.sceneY) * k;
+  const size = (v) => Math.min(SIZE.max, Math.max(SIZE.min, Math.round(v * k)));
+  return list.map((l) => ({ ...l, x: X(l.x), y: Y(l.y), size: size(l.size), ...(l.home ? { home: { ...l.home, x: X(l.home.x), y: Y(l.home.y), size: size(l.home.size) } } : {}) }));
 }

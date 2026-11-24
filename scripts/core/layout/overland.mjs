@@ -18,6 +18,7 @@ import { troublesOf } from "../land/troubles.mjs";
 import { keptFor } from "../land/kept.mjs";
 import { settledField, settledKey, SETTLED } from "../land/settled.mjs";
 import { landmarksOf } from "./landmarks.mjs";
+import { snowAt } from "../land/snow.mjs";
 const WATER_SITES = new Set(["wreck", "monster"]);
 
 /** The biome index for a painted zone's own (custom) biome. */
@@ -74,11 +75,12 @@ export function compactLand(L) {
 /**
  * The land covers an overland map's key shows, most first: those on at least 5% of the dry land in the map (a marsh 2%):
  * farmland (settled land), broadleaf, conifer and rainforest, grassland, desert, marsh, tundra, snow and ice; four at
- * most, so the key stays small.
+ * most, so the key stays small. In a season whose snow lies over the land (snowAt over half), that land counts as snow
+ * and ice, so a winter map white with snow shows it in its key.
  */
 const COVER_OF = { "temperate-forest": "broadleaf", "seasonal-forest": "broadleaf", taiga: "conifer", "temperate-rainforest": "conifer", rainforest: "rainforest", grassland: "grassland", savanna: "grassland", shrubland: "grassland", "hot-desert": "desert", "cold-steppe": "desert", "salt-flat": "desert", wetland: "marsh", tundra: "tundra", glacier: "snow" };
 export const COVERS_MAX = 4;
-export function coversOf(land, settled) {
+export function coversOf(land, settled, season = "summer") {
   const f = land.frame, share = new Map();
   let dry = 0;
   for (let i = 0; i < land.n; i++) {
@@ -87,7 +89,7 @@ export function coversOf(land, settled) {
     if (u < 0 || v < 0 || u > f.mapW || v > f.mapH) continue;
     const a = land.area?.[i] ?? 1;
     dry += a;
-    const c = settled[i] >= SETTLED ? "farmland" : COVER_OF[BIOMES[land.biome[i]]];
+    const c = land.temp && snowAt(land.temp[i], land.h[i], land.rain?.[i] ?? 1, season) > 0.5 ? "snow" : settled[i] >= SETTLED ? "farmland" : COVER_OF[BIOMES[land.biome[i]]];
     if (c) share.set(c, (share.get(c) ?? 0) + a);
   }
   return [...share].filter(([c, a]) => a >= (c === "marsh" ? 0.02 : 0.05) * dry).sort((p, q) => q[1] - p[1] || (p[0] < q[0] ? -1 : 1)).slice(0, COVERS_MAX).map(([c]) => c);
@@ -147,13 +149,13 @@ export function layoutOverland(plan, { onProgress = null } = {}) {
     const G = realmGrid(land, owner, realmList.length, { relation: (a, b) => relationOf(realmList, a, b) });
     // (provinces from the places on the plan, and the wild lands no realm holds)
     const P = provincesOf(land, owner, realmList, (plan.features ?? []).filter((q) => q.type === "place" && Array.isArray(q.at)), G);
-    realms = { list: realmList.map((q, k) => ({ ...q, spot: G.realms[k].spot, room: G.realms[k].room, cells: G.realms[k].cells, axis: G.realms[k].axis })), grid: { w: G.w, h: G.h, cell: G.cell, ids: G.ids }, borders: G.borders, kinds: G.kinds, provinces: P.list, provinceLines: P.lines, provinceIds: P.pid, wilds: wildsOf(land, owner) };
+    realms = { list: realmList.map((q, k) => ({ ...q, spot: G.realms[k].spot, room: G.realms[k].room, cells: G.realms[k].cells, axis: G.realms[k].axis })), grid: { w: G.w, h: G.h, cell: G.cell, ids: G.ids }, borders: G.borders, kinds: G.kinds, provinces: P.list, provinceLines: P.lines, provinceIds: P.pid, wilds: wildsOf(land, owner, { known: Object.keys(plan.land?.names ?? {}).filter((k) => k.startsWith("wilds-")) }) };
     const caps = new Set(realmList.map((q) => q.capital).filter(Boolean));
     for (const it of items) if (it.kind === "place" && caps.has(it.id)) it.capital = true;
   }
   // settled land: how cleared and farmed each node is, from the places and roads (the painter's fields and woods)
   const settled = settledField(land, items);
-  const covers = coversOf(land, settled);
+  const covers = coversOf(land, settled, plan.season ?? "summer");
   // landmarks from the land (falls, passes, volcanoes...), with the points of interest
   const landmarks = plan.land?.sites === "none" ? [] : landmarksOf(land, settled, items);
   // (how much of each corner is land, for the dressing: nw, ne, sw, se)

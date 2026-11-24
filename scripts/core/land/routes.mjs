@@ -81,8 +81,11 @@ function pathOf(land, nodes, step = 2) {
  */
 export function placeRoutes(plan, land, { seed = plan?.seed ?? 1, reserve = [] } = {}) {
   const all = plan.features ?? [];
-  const keep = all.filter((f) => f?.type !== "route" || !untouched(f));
-  const gone = all.filter((f) => f?.type === "route" && untouched(f)).map((f) => f.id);
+  // (a route a label the GM placed follows stays, as places and sites do)
+  const need = new Set(all.filter((f) => f?.type === "label" && typeof f.of === "string").map((f) => f.of));
+  const generated = (f) => f?.type === "route" && untouched(f) && !need.has(f.id);
+  const keep = all.filter((f) => !generated(f));
+  const gone = all.filter(generated).map((f) => f.id);
   const f = land.frame, MW = f.mapW / f.mpu, MH = f.mapH / f.mpu, scale = f.scale ?? "realm";
   const { n, x, y, indptr, indices, landMask, lake } = land;
   const near = nearestOf(land);

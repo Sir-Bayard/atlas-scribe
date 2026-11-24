@@ -415,7 +415,7 @@ export function provincesOf(land, owner, realms, places, G) {
  * The wild lands: land in the map no realm holds, in pieces of at least 3% of the map's land, each with a spot for its
  * name (its node farthest from held land and the map's edge). Returns [{ id, at: [u, v], area (sq mi) }].
  */
-export function wildsOf(land, owner) {
+export function wildsOf(land, owner, { known = [] } = {}) {
   const f = land.frame, n = land.n, area = nodeAreas(land), MW = f.mapW / f.mpu, MH = f.mapH / f.mpu;
   const U = (i) => [(land.x[i] - f.margin) / f.mpu, (land.y[i] - f.margin) / f.mpu];
   const inMap = (i) => { const [u, v] = U(i); return u >= 0 && v >= 0 && u <= MW && v <= MH; };
@@ -430,9 +430,27 @@ export function wildsOf(land, owner) {
     // (its spot: the node farthest both from held land and from the map's edge, so its name sits inside it)
     const room = (i) => { const [u, v] = U(i); return Math.min((steps[i] < 0 ? 1e9 : steps[i]) * land.spacing, Math.min(u, v, MW - u, MH - v) * f.mpu); };
     const st = [s]; seen[s] = 1; let a = 0, best = s;
-    const pts = [];
-    while (st.length) { const i = st.pop(); if (inMap(i)) { a += area[i]; pts.push(U(i)); const ri = room(i), rb = inMap(best) ? room(best) : -1; if (ri > rb || (ri === rb && i < best)) best = i; } for (let e = land.indptr[i]; e < land.indptr[i + 1]; e++) { const j = land.indices[e]; if (!seen[j] && owner[j] === -2) { seen[j] = 1; st.push(j); } } }
-    if (a >= 0.03 * total) out.push({ id: `wilds-${best}`, at: U(best), area: Math.round(a), axis: axisOf(pts) });
+    const pts = [], nodes = new Set();
+    while (st.length) { const i = st.pop(); if (inMap(i)) { a += area[i]; pts.push(U(i)); nodes.add(i); const ri = room(i), rb = inMap(best) ? room(best) : -1; if (ri > rb || (ri === rb && i < best)) best = i; } for (let e = land.indptr[i]; e < land.indptr[i + 1]; e++) { const j = land.indices[e]; if (!seen[j] && owner[j] === -2) { seen[j] = 1; st.push(j); } } }
+    if (a < 0.03 * total) continue;
+    // (its id from where its middle lies on a coarse grid of the map, an eighth of its long side a cell, so moving a crown
+    // a little keeps the wild land's id, and the name kept for it; two in one cell take a letter)
+    const cell = Math.max(MW, MH) / 8, cx = pts.reduce((t, p) => t + p[0], 0) / pts.length, cy = pts.reduce((t, p) => t + p[1], 0) / pts.length;
+    // (a name kept for a wild land holds its id: an older map's id is the node its name stood at, a newer one's a cell
+    // whose middle lies near this land's)
+    const taken = (id) => out.some((o) => o.id === id);
+    let id = null, bestD = Infinity;
+    for (const k of known) {
+      if (taken(k)) continue;
+      const m1 = /^wilds-(\d+)$/.exec(k), m2 = /^wilds-(\d+)-(\d+)[b-h]?$/.exec(k);
+      if (m1 && nodes.has(Number(m1[1]))) { id = k; break; }
+      if (m2) { const d = Math.sqrt(((Number(m2[1]) + 0.5) * cell - cx) ** 2 + ((Number(m2[2]) + 0.5) * cell - cy) ** 2); if (d < cell && d < bestD) { bestD = d; id = k; } }
+    }
+    if (!id) {
+      id = `wilds-${Math.floor(cx / cell)}-${Math.floor(cy / cell)}`;
+      for (let k = 0; taken(id); k++) id = `wilds-${Math.floor(cx / cell)}-${Math.floor(cy / cell)}${"bcdefgh"[k] ?? k}`;
+    }
+    out.push({ id, at: U(best), area: Math.round(a), axis: axisOf(pts) });
   }
   return out;
 }

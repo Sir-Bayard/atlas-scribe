@@ -7,7 +7,7 @@
 import { upload, freeName } from "./files.mjs";
 import { LABEL_SIZES, isObj } from "../core/plan.mjs";
 import { labelsOf, useLabelsOf } from "../core/labels.mjs";
-import { sceneLabelsOf } from "../core/scene-labels.mjs";
+import { sceneLabelsOf, rescaleLabels } from "../core/scene-labels.mjs";
 import { titleBox, paintTitle } from "../render/styles/title.mjs";
 import { layers as overlandLayers } from "../render/styles/overland.mjs";
 import { footprint, roofHeight, ROOF_HEIGHT } from "../core/layout/battle.mjs";
@@ -182,11 +182,16 @@ export async function publish({ plan, image, width, height, folder, layout = nul
     const same = !heldPlan || heldPlan === (plan.id ?? null);
     // (the ids whose thing is still on the map: its places, realms and named land)
     const alive = new Set([...(layout.items ?? []).filter((i) => i.kind === "place").map((i) => `@place:${i.id}`), ...(layout.realms?.list ?? []).map((q) => `@realm:${q.id}`), ...Object.keys(layout.landNames ?? {}).map((k) => `@land:${k}`)]);
-    const made = sceneLabelsOf(layout.labels ?? [], { pps: plan.output.pxPerSquare, sceneX, sceneY, old: same ? scene.flags?.[MOD]?.labels : [], drawings: same ? drawings : [], alive });
-    await scene.update({ [`flags.${MOD}.labels`]: made.labels });
+    // (the labels kept from the last update moved to this one's grid first, if the map's pixels a square or place changed)
+    const at = { pps: plan.output.pxPerSquare, sceneX, sceneY };
+    const keptLabels = same ? (rescaleLabels(scene.flags?.[MOD]?.labels, scene.flags?.[MOD]?.labelsAt, at) ?? []) : [];
+    const made = sceneLabelsOf(layout.labels ?? [], { pps: plan.output.pxPerSquare, sceneX, sceneY, old: keptLabels, drawings: same ? drawings : [], alive });
+    await scene.update({ [`flags.${MOD}.labels`]: made.labels, [`flags.${MOD}.labelsAt`]: at });
     labels = made.labels;
     if (old.length) await sceneById(sceneId).deleteEmbeddedDocuments("Drawing", old);
+    if (made.lost) warnings.push(`${made.lost} label${made.lost === 1 ? "" : "s"} you had changed named something no longer on the map, so ${made.lost === 1 ? "it is" : "they are"} gone.`);
     if (made.dropped) warnings.push(`${made.dropped} label${made.dropped === 1 ? "" : "s"} you had changed named something the map now places elsewhere under another name, so ${made.dropped === 1 ? "it was" : "they were"} laid out as the map makes ${made.dropped === 1 ? "it" : "them"}.`);
+    if (made.kept && same && Array.isArray(scene.flags?.[MOD]?.labels) && !scene.flags?.[MOD]?.labelsAt) warnings.push("The labels you changed were saved before AtlasScribe kept the map's grid with them: if this map's pixels a square or size changed, check where they stand.");
     if (made.kept) warnings.push(`${made.kept} label${made.kept === 1 ? "" : "s"} you had moved or edited ${made.kept === 1 ? "was" : "were"} kept as you left ${made.kept === 1 ? "it" : "them"}; Put Back in a label's window lays one out as the map makes it.`);
   } else if (!layout && plan.kind === "region" && isObj(plan.land) && Array.isArray(scene.flags?.[MOD]?.labels)) {
     // (an overland map whose layout couldn't be made again: its names on the labels layer, the GM's edits with them,
@@ -198,7 +203,7 @@ export async function publish({ plan, image, width, height, folder, layout = nul
     if (labels.length) await sceneById(sceneId).createEmbeddedDocuments("Drawing", tagAll(labels));
     if (old.length) await sceneById(sceneId).deleteEmbeddedDocuments("Drawing", old);
     // (a scene that held an overland map's labels and now holds another kind of map: those labels go)
-    if (Array.isArray(sceneById(sceneId).flags?.[MOD]?.labels)) await sceneById(sceneId).unsetFlag(MOD, "labels");
+    if (Array.isArray(sceneById(sceneId).flags?.[MOD]?.labels)) { await sceneById(sceneId).unsetFlag(MOD, "labels"); await sceneById(sceneId).unsetFlag(MOD, "labelsAt"); }
   }
 
   /**

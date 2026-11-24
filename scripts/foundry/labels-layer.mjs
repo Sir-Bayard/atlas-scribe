@@ -7,7 +7,7 @@
  */
 import { MOD } from "./util.mjs";
 import { glyphsOf } from "../core/label-curve.mjs";
-import { labelsIn, patchLabel, showAll, resetLabel } from "../core/scene-labels.mjs";
+import { labelsIn, patchLabel, showAll, resetLabel, labelPoints } from "../core/scene-labels.mjs";
 import { VIEWS, viewChanges, viewOf } from "../core/scene-views.mjs";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -62,6 +62,7 @@ export class AtlasLabelsLayer extends foundry.canvas.layers.InteractionLayer {
     this.#drag = null;
     this.#pending = null;
     this.#peek = null;
+    this.#explored.clear();
     return super._tearDown(options);
   }
 
@@ -81,7 +82,29 @@ export class AtlasLabelsLayer extends foundry.canvas.layers.InteractionLayer {
       this.#drawn.set(l.id, { box, l, b: box.getLocalBounds() });
     });
     if (this.#selected && !this.#drawn.has(this.#selected)) this.#selected = null;
+    this.reveal();
     this.#outline();
+  }
+
+  /**
+   * Shows players only the names written where they can see now or have explored, when the scene uses token vision:
+   * the layer is drawn above the fog, so it hides them itself. The GM sees every one.
+   */
+  reveal() {
+    for (const d of this.#drawn.values()) d.box.visible = this.#seen(d);
+  }
+
+  /** The labels players have seen explored, which stay shown until the fog is reset (the test is skipped for them). */
+  #explored = new Set();
+  forgetExplored() { this.#explored.clear(); }
+
+  #seen(d) {
+    const V = canvas.visibility, F = canvas.fog;
+    if (game.user.isGM || !V?.tokenVision) return true;
+    if (this.#explored.has(d.l.id)) return true;
+    const pts = labelPoints(d.l, d.b.width, canvas.dimensions?.size ?? 100);
+    if (F?.fogExploration && pts.some((p) => F.isPointExplored(p))) { this.#explored.add(d.l.id); return true; }
+    return pts.some((p) => V.testVisibility(p, { tolerance: 2 }));
   }
 
   /** Draws one label again (a move, a bend, the edit window's look), the rest left as they are. */
@@ -95,7 +118,9 @@ export class AtlasLabelsLayer extends foundry.canvas.layers.InteractionLayer {
       const box = this.#build(l, game.user.isGM);
       box.zIndex = k;
       this.root.addChild(box);
-      this.#drawn.set(id, { box, l, b: box.getLocalBounds() });
+      const d = { box, l, b: box.getLocalBounds() };
+      this.#drawn.set(id, d);
+      box.visible = this.#seen(d);
     }
     this.#outline();
   }
@@ -173,6 +198,9 @@ export class AtlasLabelsLayer extends foundry.canvas.layers.InteractionLayer {
     if (this.#timer) clearTimeout(this.#timer);
     this.#timer = setTimeout(() => this.#save(), now ? 0 : 400);
   }
+
+  /** Whether a list is the one this layer has drawn and is saving (its own save coming back needs no redraw). */
+  isPending(list) { return !!this.#pending && JSON.stringify(this.#pending) === JSON.stringify(list); }
 
   async #save() {
     this.#timer = null;
@@ -372,13 +400,29 @@ export function registerLabels() {
   Hooks.on("getSceneControlButtons", addControls);
   Hooks.on("updateScene", (scene, changes) => {
     if (scene.id !== canvas?.scene?.id) return;
-    if (foundry.utils.hasProperty(changes, `flags.${MOD}`)) canvas.atlasLabels?.refresh();
+    if (!foundry.utils.hasProperty(changes, `flags.${MOD}`)) return;
+    // (this client's own label save coming back: already drawn, so the rest aren't drawn again)
+    const fl = changes.flags[MOD], L = canvas.atlasLabels;
+    if (fl && Object.keys(fl).length === 1 && Array.isArray(fl.labels) && L?.isPending(fl.labels)) return;
+    L?.refresh();
   });
   // (the controls appear when a scene first gets labels or views)
   // (only when it changes whether the scene has labels or views: a rebuild of the controls each save is wasted)
   let had = null;
   const recheck = () => { const has = hasLabels(canvas?.scene); if (has !== had) { had = has; ui.controls?.render({ reset: true }); } };
   Hooks.on("canvasReady", () => { had = hasLabels(canvas?.scene); });
+  // (what players can see changed: the names they may read are shown again)
+  Hooks.on("sightRefresh", () => canvas.atlasLabels?.reveal?.());
+  // (the explored fog is read from a picture Foundry refreshes on its own time: shown again when it has; and forgotten
+  // when the fog is reset)
+  const heard = new WeakSet();
+  Hooks.on("canvasReady", () => {
+    const F = canvas.fog;
+    if (!F?.addEventListener || heard.has(F)) return;
+    heard.add(F);
+    F.addEventListener("explored", () => canvas.atlasLabels?.reveal?.());
+  });
+  Hooks.on("deleteFogExploration", () => { canvas.atlasLabels?.forgetExplored?.(); canvas.atlasLabels?.reveal?.(); });
   // (a view tile made or taken out, as Make Scene does, can change the view: the names are drawn again for it)
   for (const h of ["createTile", "deleteTile"]) Hooks.on(h, (doc) => { if (doc.parent?.id !== canvas?.scene?.id) return; recheck(); if (["political", "cultural", "realms"].includes(doc.flags?.[MOD]?.kind)) canvas.atlasLabels?.refresh(); });
   // (a view switched: the cultural map's own names stand in for the realms')
