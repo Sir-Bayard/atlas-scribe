@@ -58,7 +58,8 @@ function readZones(scene) {
     const f = r.flags?.[MOD];
     if (!f || !("built" in f) || !["ground", "face", "shallow", "deep", "ice"].includes(f.kind)) continue;
     const pairs = (flat) => { const pts = []; for (let i = 0; i + 1 < flat.length; i += 2) pts.push([flat[i], flat[i + 1]]); return pts; };
-    const polys = r.shapes.filter((s) => s.type === "polygon" && s.points?.length >= 6).map((s) => pairs(s.points));
+    // (a region laid on whole squares, as water is, comes as rectangles)
+    const polys = r.shapes.filter((s) => (s.type === "polygon" && s.points?.length >= 6) || (s.type === "rectangle" && s.width > 0 && s.height > 0)).map((s) => (s.type === "rectangle" ? [[s.x, s.y], [s.x + s.width, s.y], [s.x + s.width, s.y + s.height], [s.x, s.y + s.height]] : pairs(s.points)));
     const lines = (Array.isArray(f.lines) ? f.lines : []).filter((l) => Array.isArray(l) && l.length >= 4).map(pairs);
     out.push({ kind: f.kind, polys, elevation: f.elevation ?? 0, order: f.order ?? 0, over: !!f.over, style: f.style ?? null, lines, alone: !!f.alone, climb: Number(f.climb) > 0 ? Number(f.climb) : null, levels: [...(r.levels ?? [])] });
   }

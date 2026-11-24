@@ -189,6 +189,7 @@ export const FIELD_TEXT = {
   "height.climbDC": { label: "Climb DC", help: "Where its edge is a cliff: the DC of the check to climb it, shown when a walker is stopped at it", auto: "15, or 20 with sharp corners (a cut or built face)", more: true },
   "height.rot": { label: "Turned", help: "Degrees clockwise; a turned rise can't be reshaped by its corners yet", more: true },
   "height.straight": { label: "Sharp corners", help: "Its corners kept sharp (a quarry's cut, a built terrace); else rounded as ground lies", more: true },
+  "height.sheer": { label: "Sheer", help: "No way up is wanted. Otherwise, when no slope or ramp leads up to its top, the map's notes say its top can't be reached on foot", more: true },
 
   "wall.height": { label: "Height", help: "In feet" },
   "wall.straight": { label: "Straight", help: "Straight lines between its points (a town wall's runs) instead of a smooth curve" },

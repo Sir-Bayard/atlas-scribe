@@ -13,7 +13,7 @@ import { layers as overlandLayers } from "../render/styles/overland.mjs";
 import { footprint, roofHeight, ROOF_HEIGHT } from "../core/layout/battle.mjs";
 import { union, shapes } from "../core/lots/poly.mjs";
 import { FURNITURE, FLOORS } from "../core/layout/rooms.mjs";
-import { heightRegions, groundOf, WALKING } from "../core/height.mjs";
+import { heightRegions, groundOf, WALKING, squaresOf, squaringOf, onDeckOf } from "../core/height.mjs";
 import { LIGHTS, LIT_FROM } from "../core/layout/lights.mjs";
 import { CASTLE } from "../core/layout/castle.mjs";
 import { COVER } from "../core/rules.mjs";
@@ -918,10 +918,10 @@ async function syncLevels(sceneId, wanted, groundPath, names = {}, tagAll = (lis
 const INDOOR_DARK = 0.25;
 
 /** The kinds of AtlasScribe's ground and water regions (a roof's is "roof", the indoors' under it "indoor"). */
-const HEIGHT_KINDS = ["ground", "face", "shallow", "deep", "ice"];
+const HEIGHT_KINDS = ["ground", "face", "shallow", "deep", "ice", "rough"];
 
 /** Each kind of height region's color in the Regions controls. */
-const HEIGHT_COLOR = { ground: "#8a7a4a", face: "#6b5a48", shallow: "#4a90b0", deep: "#1f4f7a", ice: "#b8d8e8" };
+const HEIGHT_COLOR = { ground: "#8a7a4a", face: "#6b5a48", shallow: "#4a90b0", deep: "#1f4f7a", ice: "#b8d8e8", rough: "#7a8a3a" };
 
 /**
  * A battle layout's height as Region data (height.mjs): each level's ground at its elevation (no behavior: the height
@@ -935,10 +935,15 @@ export function battleHeights(layout, sceneX, sceneY, pps, plan, rules = CORE) {
   const keys = Object.keys(CONFIG.RegionBehavior?.dataModels?.modifyMovementCost?.schema?.fields?.difficulties?.fields ?? {});
   const slows = (cost) => [{ type: "modifyMovementCost", name: "Walking Cost", system: { difficulties: Object.fromEntries(keys.map((k) => [k, WALKING.includes(k) ? cost : 1])) } }];
   const core = (r) => (r.kind === "ground" || !keys.length || !r.cost ? [] : slows(r.cost));
-  return heightRegions(layout).map((r) => ({
+  // (a region that slows a walker on whole squares, L14: a square is in it or not; the ground's levels keep their
+  // outlines, which set a token's elevation)
+  const [W, H] = layout?.size?.squares ?? [0, 0];
+  const rect = ([x0, y0, x1, y1]) => ({ type: "rectangle", x: Math.round(sceneX + x0 * pps), y: Math.round(sceneY + y0 * pps), width: Math.round((x1 - x0) * pps), height: Math.round((y1 - y0) * pps), rotation: 0, hole: false });
+  const all = heightRegions(layout), skip = onDeckOf(all);
+  return all.map((r) => ({ ...r, squares: r.squares ?? (r.cost && W && H ? squaresOf(r.polys, W, H, squaringOf(r).share, { join: squaringOf(r).join, skip }) : null) })).filter((r) => !r.squares || r.squares.length).map((r) => ({
     name: r.name,
     color: HEIGHT_COLOR[r.kind] ?? "#888888",
-    shapes: r.polys.map((p) => ({ type: "polygon", points: pts(p.points), hole: p.hole })),
+    shapes: r.squares ? r.squares.map(rect) : r.polys.map((p) => ({ type: "polygon", points: pts(p.points), hole: p.hole })),
     // (a top elevation counts as inside, so a token standing at a bank's top or wading in from the bank is in it)
     elevation: r.kind === "ground" ? { bottom: r.elevation, top: r.elevation, topInclusive: true } : { bottom: r.kind === "face" ? r.bottom : null, top: r.top, topInclusive: true },
     visibility: CONST.REGION_VISIBILITY.LAYER,

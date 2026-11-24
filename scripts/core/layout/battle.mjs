@@ -6,6 +6,8 @@
  */
 import { shapeToPolygon, pointInPolygon, distanceToPath, polygonsOverlap } from "../geom.mjs";
 import { union, offset, signedArea, shapes } from "../lots/poly.mjs";
+import { inRings } from "../height.mjs";
+import { edgeSpan } from "./terrain.mjs";
 
 /**
  * How deep a yard is tried, in squares, deepest first; how far it keeps from a street's edge and from other buildings;
@@ -173,6 +175,10 @@ export function battleYards(items, W, H) {
   const hits = (a, b, m) => a[0] <= b[2] + m && a[2] >= b[0] - m && a[1] <= b[3] + m && a[3] >= b[1] - m;
   for (const f of feet) f.bb = boxOf(f.poly);
   const keepBoxed = keepOut.map((p) => ({ p, bb: boxOf(p) })), wallsBoxed = allWalls.map((w) => ({ w, bb: boxOf(w.path) }));
+  // (the ground's levels and edges: a yard lies on its house's ground, clear of a cliff's or bank's edge and its art)
+  const levels = items.filter((i) => i.kind === "level" && !i.bed), edges = items.filter((i) => i.kind === "edge" && Array.isArray(i.path));
+  const levelOf = (p) => { for (let k = levels.length - 1; k >= 0; k--) if (inRings(levels[k].rings ?? [], p)) return levels[k].elevation; return 0; };
+  const edgesBoxed = edges.map((e) => ({ e, bb: boxOf(e.path), reach: 0.6 + edgeSpan(e) }));
   const yards = [];
   // (a house's or a plan building's, not a warehouse's, a stable's or another that has none)
   for (const b of buildings.filter((x) => (x.main || x.id === x.from) && !NO_YARD.has(x.use ?? "house") && !x.round)) {
@@ -191,17 +197,21 @@ export function battleYards(items, W, H) {
       const rect = [corner(u0, 0), corner(u1, 0), corner(u1, depth), corner(u0, depth)], rb = boxOf(rect);
       const nFeet = feet.filter((f) => hits(f.bb, rb, YARD.offBuilding + 0.1)), nKeep = keepBoxed.filter((k) => hits(k.bb, rb, 0.1)).map((k) => k.p);
       const nYards = yards.filter((y) => hits(boxOf(y.poly), rb, 0.1)), nWalls = wallsBoxed.filter((x) => hits(x.bb, rb, 0.7)).map((x) => x.w);
+      const nEdges = edgesBoxed.filter((x) => hits(x.bb, rb, x.reach)), ground = levels.length ? levelOf([b.cx, b.cy]) : 0;
       // (sampled every half square or closer, a row just off the house's back wall too)
       const pts = [], ni = Math.max(6, Math.ceil((u1 - u0) / 0.5)), nj = Math.max(4, Math.ceil(depth / 0.5));
       for (let i = 0; i <= ni; i++) for (const v of [0.05, ...Array.from({ length: nj }, (_, j) => (depth * (j + 1)) / nj)]) pts.push(corner(u0 + ((u1 - u0) * i) / ni, v));
       const clear = pts.every((q) =>
-        q[0] > 0 && q[1] > 0 && q[0] < W && q[1] < H &&
+        // (a square and more inside the map, so its back gate opens onto ground a walker can stand on)
+        q[0] > 1.2 && q[1] > 1.2 && q[0] < W - 1.2 && q[1] < H - 1.2 &&
         !nearWay(q, YARD.offStreet) && !inWater(q) &&
         // (clear of every other building, and a little way off any but the house's own wings, which it may meet)
         !nFeet.some((f) => f.b !== b && (pointInPolygon(q, f.poly) || (!own(f) && distanceToPath(q, [...f.poly, f.poly[0]]) < YARD.offBuilding))) &&
         !nKeep.some((p) => pointInPolygon(q, p)) &&
         !nYards.some((y) => pointInPolygon(q, y.poly)) &&
-        !nWalls.some((w) => distanceToPath(q, w.path) < 0.6));
+        !nWalls.some((w) => distanceToPath(q, w.path) < 0.6) &&
+        !nEdges.some((x) => distanceToPath(q, x.e.path) < x.reach) &&
+        (!levels.length || levelOf(q) === ground));
       if (!clear) continue;
       yards.push({ b, poly: rect });
       break find;

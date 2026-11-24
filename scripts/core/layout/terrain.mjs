@@ -133,6 +133,12 @@ export const isSunken = (f, w) => f?.type === "road" && f.class !== "street" && 
 /** The most a sunken road climbs between two pieces of its cut as a walkable slope; a bigger step keeps the cut's edge. */
 const CUT_RAMP = 10;
 
+/**
+ * Ways down into a sunken road (B3): every CUT_WAYS.every squares along it, starting half that in, both its faces a
+ * walkable slope for CUT_WAYS.half squares either side, so the ground beside it and its floor are joined.
+ */
+export const CUT_WAYS = { every: 16, half: 1.2 };
+
 /** How far along a path the point on it nearest p lies, in squares. */
 function alongPath(path, p) {
   let best = Infinity, at = 0, run = 0;
@@ -235,8 +241,19 @@ export function terrainOf({ plan, items, sq, pick }) {
       const seen = over.length ? difference(L.rings, over) : L.rings;
       pieces.push({ e: L.elevation, rings: intersect(band, seen) });
     });
+    // (its ways down: each side of its outline whose middle lies by one, beside the road, not across its ends)
+    const total = alongPath(w.path, w.path.at(-1)), at = [];
+    for (let d = CUT_WAYS.every / 2; d < total; d += CUT_WAYS.every) at.push(d);
+    const half = (w.width ?? 1) / 2;
+    const waysOf = (rings) => rings.map((ring) => ring.map((p, i) => {
+      const q = ring[(i + 1) % ring.length], m = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2];
+      if (distanceToPath(m, w.path) < half) return null;
+      const d = alongPath(w.path, m);
+      return at.some((x) => Math.abs(x - d) <= CUT_WAYS.half) ? "slope" : null;
+    }));
     pieces.filter((pc) => pc.rings.some((r) => r.length >= 3)).forEach((pc, k) => {
-      levels.push({ id: k ? `${w.id}/cut${k + 1}` : `${w.id}/cut`, from: f.id, name: null, rings: pc.rings.filter((r) => r.length >= 3), elevation: pc.e - depth, style, rock, bed: false, cut: true });
+      const rings = pc.rings.filter((r) => r.length >= 3), styles = waysOf(rings);
+      levels.push({ id: k ? `${w.id}/cut${k + 1}` : `${w.id}/cut`, from: f.id, name: null, rings, elevation: pc.e - depth, style, rock, bed: false, cut: true, ...(styles.some((r) => r.some(Boolean)) ? { styles } : {}) });
     });
   }
   // (the ground a point stands on, before the beds: a stream through a rise is sunk below the rise)

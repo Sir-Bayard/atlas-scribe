@@ -7,6 +7,7 @@ import { rng } from "../../rng.mjs";
 import { seasonOf } from "../../roles.mjs";
 import { levelAt } from "../../height.mjs";
 import { shapeToPolygon } from "../../geom.mjs";
+import { playOf } from "../play.mjs";
 
 const isPoint = (p) => Array.isArray(p) && p.length === 2 && p.every(Number.isFinite);
 
@@ -38,6 +39,9 @@ export function finishLayout(ctx) {
   } else if (lit.length) notes.push({ level: "info", id: lit[0].from ?? lit[0].id, message: `Campfires, braziers, torches and lamp posts are drawn on battle maps only; ${lit.length === 1 ? "this one is" : `these ${lit.length} are`} left off.` });
   if (lit.length) for (let k = items.length - 1; k >= 0; k--) if (lit.includes(items[k])) items.splice(k, 1);
 
+  // A battle map read as an encounter: where a walker and a Large creature can go, and its notes
+  const play = battle ? playOf(items, [W, H], plan) : null;
+  if (play) notes.push(...play.notes);
   const layout = {
     atlasScribe: LAYOUT_VERSION,
     plan: plan.id ?? null,
@@ -53,6 +57,7 @@ export function finishLayout(ctx) {
     items,
     labels,
     notes,
+    ...(play ? { play: { open: play.open, share: play.share, areas: play.areas, large: play.large } } : {}),
   };
   progress(1, "Done");
   return layout;

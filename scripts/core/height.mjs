@@ -25,7 +25,13 @@ export const OFF_GROUND = ["fly", "burrow"];
  * scene allows). A cliff costs nothing: its face lies on the low ground at its foot; what stops a walker is crossing
  * its top line, which the hook checks (walkBlocked), as it checks walking into deep water.
  */
-export const COST = { cliff: null, bank: 2, slope: 2, shallow: 2, deep: 3, ice: 2 };
+export const COST = { cliff: null, bank: 2, slope: 2, shallow: 2, deep: 3, ice: 2, rough: 2 };
+/**
+ * Each square plainly one terrain or the other (L14): a region that slows a walker is laid on whole squares, a square
+ * in it when this share of it is covered (a bank, slope or cliff face's band less, so a narrow band crossing a square
+ * on the slant still leaves no gap), and the props that make a square rough: undergrowth and loose rock.
+ */
+export const SQUARES = { share: 0.5, band: 0.34, rough: { bush: "Undergrowth", fern: "Undergrowth", rock: "Rubble" }, kind: { Undergrowth: "plants", Rubble: "rubble" } };
 /** The words each region is named by in the scene's region list. */
 const FACE_NAME = { cliff: "Cliff Face (Climb)", bank: "Steep Bank", slope: "Slope" };
 
@@ -147,7 +153,78 @@ export function heightRegions(layout) {
     const dp = deep.length ? withHoles(clip(offDecks(deep))) : [];
     if (dp.length) out.push({ kind: "deep", name: titleCase(`Deep water (${name}, swim)`), polys: dp, top: surface, cost: COST.deep });
   }
+  // Rough ground: each square a bush, a fern or loose rock stands on, as difficult terrain (on the ground's level there)
+  const rough = new Map();
+  for (const i of items.filter((x) => x.kind === "prop" && SQUARES.rough[x.class] && Number.isFinite(x.x) && Number.isFinite(x.y) && !(x.floor > 0))) {
+    const name = SQUARES.rough[i.class], x = Math.floor(i.x), y = Math.floor(i.y);
+    if (x < 0 || y < 0 || (W && x >= W) || (H && y >= H)) continue;
+    if (!rough.has(name)) rough.set(name, new Map());
+    rough.get(name).set(`${x},${y}`, [x, y]);
+  }
+  for (const [name, cells] of rough) {
+    const rects = runsOf([...cells.values()]);
+    out.push({ kind: "rough", rough: SQUARES.kind[name], name: `${name} (Difficult Terrain)`, polys: rects.map(([x0, y0, x1, y1]) => ({ points: [[x0, y0], [x1, y0], [x1, y1], [x0, y1]], hole: false })), squares: rects, top: null, cost: COST.rough });
+  }
   return out;
+}
+
+/** Squares as rectangles, each a run along a row: [[x0, y0, x1, y1]]. cells: [x, y] of each square. */
+export function runsOf(cells) {
+  const rows = new Map();
+  for (const [x, y] of cells) { if (!rows.has(y)) rows.set(y, new Set()); rows.get(y).add(x); }
+  const out = [];
+  for (const [y, xs] of [...rows].sort((a, b) => a[0] - b[0])) {
+    const sorted = [...xs].sort((a, b) => a - b);
+    let start = sorted[0], prev = sorted[0];
+    for (const x of [...sorted.slice(1), Infinity]) { if (x === prev + 1) { prev = x; continue; } out.push([start, y, prev + 1, y + 1]); start = prev = x; }
+  }
+  return out;
+}
+
+/**
+ * A region's polygons laid on whole squares: each square of the map whose share covered (read on a four by four grid
+ * of points in it) is at least share. polys: [{ points, hole }] read even-odd. join: two squares meeting only at a
+ * corner get the more covered of the squares between them, so a narrow band on the slant leaves no gap to step
+ * through; skip(p): a square whose middle it says is left out (a bridge's deck over water). Returns [[x, y]].
+ */
+export function cellsOf(polys, W, H, share = SQUARES.share, { join = false, skip = null } = {}) {
+  const rings = polys.map((q) => q.points ?? q).filter((r) => r.length >= 3);
+  if (!rings.length) return [];
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const r of rings) for (const [x, y] of r) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
+  const cover = new Map(), key = (x, y) => y * 100000 + x;
+  const share16 = (x, y) => { const k = key(x, y); if (!cover.has(k)) { let n = 0; for (let j = 0; j < 4; j++) for (let i = 0; i < 4; i++) if (inRings(rings, [x + (i + 0.5) / 4, y + (j + 0.5) / 4])) n++; cover.set(k, n / 16); } return cover.get(k); };
+  const inMap = (x, y) => x >= 0 && y >= 0 && x < W && y < H;
+  const ok = (x, y) => inMap(x, y) && !(skip && skip([x + 0.5, y + 0.5]));
+  const got = new Map();
+  for (let y = Math.max(0, Math.floor(y0)); y < Math.min(H, Math.ceil(y1)); y++) for (let x = Math.max(0, Math.floor(x0)); x < Math.min(W, Math.ceil(x1)); x++) if (ok(x, y) && share16(x, y) >= share) got.set(key(x, y), [x, y]);
+  if (join) for (const [x, y] of [...got.values()]) for (const dx of [-1, 1]) {
+    const has = (a, b) => got.has(key(a, b));
+    if (!has(x + dx, y + 1) || has(x + dx, y) || has(x, y + 1)) continue;
+    const pick = [[x + dx, y], [x, y + 1]].filter(([a, b]) => ok(a, b)).sort((p, q) => share16(q[0], q[1]) - share16(p[0], p[1]))[0];
+    if (pick) got.set(key(pick[0], pick[1]), pick);
+  }
+  return [...got.values()];
+}
+
+/** cellsOf as rectangles, each a run along a row (runsOf). */
+export function squaresOf(polys, W, H, share = SQUARES.share, opts = {}) {
+  return runsOf(cellsOf(polys, W, H, share, opts));
+}
+
+/** Where a battle layout's bridge decks lie: p => whether a point is on one. regions: heightRegions(layout). */
+export function onDeckOf(regions) {
+  const decks = regions.filter((r) => r.kind === "ground" && r.over);
+  return (p) => decks.some((d) => inZone(d, p));
+}
+
+/** How the scene lays a slowing region on squares: its share, and whether diagonal joints are filled (deep water's). */
+export const squaringOf = (r) => ({ share: r.kind === "face" ? SQUARES.band : SQUARES.share, join: r.kind === "deep" });
+
+/** The squares a layout's deep water lies on as the scene lays it: [[x, y]]. regions: heightRegions(layout). */
+export function deepSquares(regions, W, H) {
+  const skip = onDeckOf(regions);
+  return regions.filter((r) => r.kind === "deep").flatMap((r) => cellsOf(r.polys, W, H, squaringOf(r).share, { join: true, skip }));
 }
 
 /** Whether a point is in a zone ({ polys: [{ points }] }, read even-odd). */

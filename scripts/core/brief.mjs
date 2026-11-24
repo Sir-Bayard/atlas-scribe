@@ -18,6 +18,7 @@ import { PLAN_VERSION } from "./plan.mjs";
 import { CHARACTERS } from "./character.mjs";
 import { turnOf, turnPlan } from "./turn.mjs";
 import { edgeSpan } from "./layout/terrain.mjs";
+import { shapeToPolygon, pointInPolygon } from "./geom.mjs";
 
 /** The choices, the first of each the default. features and scatter levels as below. */
 export const BRIEF = {
@@ -27,7 +28,7 @@ export const BRIEF = {
   time: ["day", "dawn", "dusk", "night", "dark"],
   weather: ["season", "none", "rain", "fog", "snow"],
   ground: ["forest", "clearing", "open", "hills"],
-  features: ["road", "sunken", "stream", "pond", "cliff", "rise", "hollow"],
+  features: ["road", "sunken", "stream", "pond", "cliff", "sheer", "rise", "hollow"],
   trees: ["open", "none", "sparse", "thick", "dense"],
   litter: ["some", "none", "few", "lots"],
   rocks: ["few", "none", "some", "lots"],
@@ -55,7 +56,7 @@ export const BRIEF_LABELS = {
   time: { day: "Day", dawn: "Dawn", dusk: "Dusk", night: "Night (moonlit)", dark: "Dark night" },
   weather: { season: "Season's own", none: "None", rain: "Rain", fog: "Fog", snow: "Snow" },
   ground: { forest: "Forest", clearing: "Clearing", open: "Open", hills: "Hills" },
-  features: { road: "Road", sunken: "Sunken road", stream: "Stream", pond: "Pond", cliff: "Cliff", rise: "Rise", hollow: "Hollow" },
+  features: { road: "Road", sunken: "Sunken road", stream: "Stream", pond: "Pond", cliff: "Cliff", sheer: "Sheer cliff", rise: "Rise", hollow: "Hollow" },
   trees: { none: "None", sparse: "Sparse", open: "Open", thick: "Thick", dense: "Dense" },
   litter: { none: "None", few: "A few", some: "Some", lots: "Lots" },
   rocks: { none: "None", few: "A few", some: "Some", lots: "Lots" },
@@ -76,14 +77,16 @@ export const BRIEF_LABELS = {
  * it, with why.
  */
 export const SITE_LACKS = {
-  castle: { pond: "A castle's walls and yard leave no room for a pond", cliff: "A castle's walls and yard leave no room for a cliff", sunken: "A castle's gate road runs at the ground's level" },
+  castle: { pond: "A castle's walls and yard leave no room for a pond", cliff: "A castle's walls and yard leave no room for a cliff", sheer: "A castle's walls and yard leave no room for a cliff", sunken: "A castle's gate road runs at the ground's level" },
   street: { rise: "A street's houses leave no room for a rise", hollow: "A street's houses leave no room for a hollow", sunken: "A street's houses front it at the ground's level" },
   roadside: { sunken: "Its building fronts the road at the ground's level" },
-  cave: Object.fromEntries(["road", "sunken", "stream", "pond", "cliff", "rise", "hollow"].map((f) => [f, "Underground, in solid rock"])),
-  dungeon: Object.fromEntries(["road", "sunken", "stream", "pond", "cliff", "rise", "hollow"].map((f) => [f, "Underground, in solid rock"])),
+  cave: Object.fromEntries(["road", "sunken", "stream", "pond", "cliff", "sheer", "rise", "hollow"].map((f) => [f, "Underground, in solid rock"])),
+  dungeon: Object.fromEntries(["road", "sunken", "stream", "pond", "cliff", "sheer", "rise", "hollow"].map((f) => [f, "Underground, in solid rock"])),
 };
 /** A sunken road's depth, in feet. */
 const SUNKEN_FT = 10;
+/** The room a sunken road's cut faces take beside it, in squares, past the road's own edge (a site keeps off them). */
+const SUNKEN_ROOM = 2;
 /** A battle map's roads across, in feet: wide enough to fight on (L8). */
 export const ROAD_FT = { track: 15, highway: 25 };
 /** The map in squares, by size. */
@@ -149,7 +152,9 @@ export function normalizeBrief(input = {}) {
   const site = oneOf(BRIEF.site, b.site);
   const d = SITE_DEFAULTS[site];
   const seed = Number.isFinite(Number(b.seed)) && Number(b.seed) >= 1 ? Math.floor(Number(b.seed)) : 1;
-  const features = Array.isArray(b.features) ? BRIEF.features.filter((f) => b.features.includes(f)) : [...(d.features ?? [])];
+  // (a sheer cliff is a cliff: asking for it alone asks for the cliff)
+  const asked = Array.isArray(b.features) ? b.features : d.features ?? [];
+  const features = BRIEF.features.filter((f) => asked.includes(f) || (f === "cliff" && asked.includes("sheer")));
   const bl = b.building ?? {};
   return {
     site,
@@ -225,12 +230,14 @@ export function briefPlan(input = {}, opts = {}) {
   let campTop = 0;
   if (b.site === "camp" && has("cliff")) {
     const d = campDims(b, W, H), least = d.kind === "soldiers" ? 2 * d.span : 2 * (d.span - d.R + RING_LEAST);
-    campTop = Math.min(H * 0.2 + 4.5, (has("road") ? H - 3 - 1.4 - 3.5 : H - 2) - least);
+    // (a sunken road's cut faces take another two squares beside it)
+    const cut = has("sunken") && !SITE_LACKS[b.site]?.sunken ? SUNKEN_ROOM : 0;
+    campTop = Math.min(H * 0.2 + 4.5, (has("road") || cut ? H - 3 - 1.4 - 3.5 - cut : H - 2) - least);
     if (campTop < 8.5) campTop = 0;
   }
   // (a roadside's road low enough for its building behind it, and for a cliff above that when one's asked for)
   const roadsideY = () => { const dep = BUILDINGS[b.building.use].dims[b.building.size][1]; return Math.min(H - 2.5, Math.max(H * 0.66, (has("cliff") ? 1 + 3.5 + 4.5 : 1) + dep + 3.5 + 2 + 1.4)); };
-  const roadY = b.site === "roadside" ? roadsideY() : b.site === "camp" ? Math.min(H - 3, Math.max(H * 0.5, campTop + 2 * campDims(b, W, H).span + 4.5 + r.range(0, 2))) : H * r.range(0.42, 0.6);
+  const roadY = b.site === "roadside" ? roadsideY() : b.site === "camp" ? Math.min(H - 3, Math.max(H * 0.5, campTop + 2 * campDims(b, W, H).span + 4.5 + (has("sunken") && !SITE_LACKS[b.site]?.sunken ? SUNKEN_ROOM : 0) + r.range(0, 2))) : H * r.range(0.42, 0.6);
   // (a sunken road is a road in a cut ten feet deep, its faces either side kept clear too)
   const sunken = has("sunken") && !SITE_LACKS[b.site]?.sunken;
   // (a wilderness's road, cliff and stream are composed together, around where they meet)
@@ -239,7 +246,7 @@ export function briefPlan(input = {}, opts = {}) {
   if ((has("road") || sunken) && b.site !== "street" && b.site !== "castle" && !wild) {
     const cls = b.site === "roadside" ? "highway" : "track";
     // (wide enough to fight on, L8: a track three squares, a highway five)
-    road = { path: wander(r, roadY, W, 1.4), cls, width: cls === "highway" ? ROAD_FT.highway : ROAD_FT.track };
+    road = { path: wander(r, roadY, W, 1.4), cls, width: cls === "highway" ? ROAD_FT.highway : ROAD_FT.track, sunken };
     features.push({ id: "road", type: "road", class: cls, surface: "dirt", width: road.width, path: road.path.map(pt), ...(sunken ? { sunken: SUNKEN_FT } : {}) });
     taken.push({ path: road.path, half: road.width / 10 + 0.8 + (sunken ? 1 : 0) });
   }
@@ -264,20 +271,22 @@ export function briefPlan(input = {}, opts = {}) {
   r = base.fork("cliff");
   // 3. A cliff: high ground along the map's top, its edge wandering across it (along the bottom when the site leaves
   // more room there; left out when there's room for neither)
-  let cliffEdge = null, cliffTop = true, cliffFt = 0;
+  let cliffEdge = null, cliffTop = true, cliffFt = 0, cliffFeat = null, streamPool = null;
   if (has("cliff") && !wild) {
     // (top or foot by a coin of its own when both have room, else the side with more)
     const want = H * r.range(0.24, 0.34), both = roomTop >= want + 4.5 && roomBottom >= want + 4.5;
     const top = both ? r.fork("cliff-side").chance(0.5) : roomTop >= roomBottom || roomTop >= want + 3.5, room = top ? roomTop : roomBottom;
     cliffTop = top;
-    const depth = Math.min(want, room - 4.5);
+    // (its height first: the art of a higher cliff's face reaches farther onto the low ground, kept off the site too)
+    cliffFt = 5 * r.int(3) + 15;
+    const depth = Math.min(want, room - 4.5 - edgeSpan({ drop: cliffFt, style: "cliff" }));
     if (depth < 3.5) noRoom("a cliff");
     else {
       const edge = wander(r, top ? depth : H - depth, W, Math.max(0.5, Math.min(2.2, (room - 3.5 - depth) / 2)));
       cliffEdge = edge;
-      const shape = top ? [[-2, -2], [W + 2, -2], ...edge.slice().reverse()] : [[-2, H + 2], ...edge, [W + 2, H + 2]];
-      cliffFt = 5 * r.int(3) + 15;
-      features.push({ id: "cliff", type: "height", name: "The Cliff", height: cliffFt, edge: "cliff", shape: shape.map(pt) });
+      const shape = cliffShape(edge, [], top, W, H).shape;
+      cliffFeat = { id: "cliff", type: "height", name: "The Cliff", height: cliffFt, edge: "cliff", shape: shape.map(pt), ...(has("sheer") ? { sheer: true } : {}) };
+      features.push(cliffFeat);
       taken.push({ path: edge, half: 2.5 });
       const mid = top ? depth * 0.5 : H - depth * 0.5;
       for (let x = 0; x <= W; x += 2) taken.push({ at: [x, mid], r: depth * 0.5 + 0.5 });
@@ -311,7 +320,7 @@ export function briefPlan(input = {}, opts = {}) {
       if (fall) {
         const P = awayFrom([fall[0], fall[1] + (cliffTop ? 1 : -1) * poolOff(cliffFt, POOL.r)], cliffEdge, poolOff(cliffFt, POOL.r), cliffTop ? 1 : -1);
         const clear = P[1] > POOL.r + 0.5 && P[1] < H - POOL.r - 0.5 && sitePts.every((q) => Math.hypot(q[0] - P[0], q[1] - P[1]) > POOL.r + 3 + (q[2] ?? 0)) && (!road || nearPath(P, road.path) > roadBand + POOL.r + 0.8);
-        if (clear) pool = P;
+        if (clear) pool = streamPool = P;
       }
       // (it rises on the high ground: a cliff along the map's foot has its stream run up the map)
       if (fall && !cliffTop) path = path.slice().reverse();
@@ -323,6 +332,19 @@ export function briefPlan(input = {}, opts = {}) {
       const hit = road && crossingOf(road.path, path);
       if (hit) features.push({ id: "crossing", type: "crossing", class: road.cls === "highway" ? "bridge" : "footbridge", at: pt(hit) });
     }
+  }
+  // Ways up (B3): a cliff not asked to be sheer can be climbed somewhere, by a ramp clear of the site, the stream and
+  // its pool; a wide map gets two, far apart, so the first isn't the only way (a wilderness's climbing road counts)
+  const cliff = wild?.cliff ?? (cliffFeat ? { feature: cliffFeat, edge: cliffEdge, top: cliffTop, ways: [] } : null);
+  if (cliff && !has("sheer")) {
+    const streamF = features.find((f) => f.id === "stream"), poolAt = wild?.pool ?? streamPool;
+    const added = moreWays(cliff, W, H, base.fork("ways"), (foot, x, top) =>
+      sitePts.every((q) => Math.hypot(q[0] - foot[0], q[1] - foot[1]) > 4 + (q[2] ?? 0)) &&
+      (!streamF || nearPath(foot, streamF.path) > WAY.hw + 3.5 && nearPath(top, streamF.path) > WAY.hw + 3) &&
+      (!poolAt || (Math.hypot(poolAt[0] - foot[0], poolAt[1] - foot[1]) > POOL.r * 1.3 + WAY.hw + 2.5 && Math.abs(poolAt[0] - x) > POOL.r * 1.3 + WAY.hw + 2)));
+    for (const w of added) taken.push({ at: w.foot, r: 3.5 });
+    // (no room for any way up: said, and the cliff is sheer, so the layout doesn't say its top can't be reached)
+    if (!cliff.ways.length) { cliff.feature.sheer = true; notes.push(`There's no room for a way up the cliff clear of the ${b.site === "camp" ? "camp" : b.site === "roadside" ? "building" : "stream"} on a ${b.size} map, so it's sheer: a bigger one may have room.`); }
   }
   // (a copse may stand at the map's edge, half off it, and come nearer what's placed: the woods keep their trees off
   // roads and buildings themselves)
@@ -345,7 +367,14 @@ export function briefPlan(input = {}, opts = {}) {
 
   // (a street's main street, cross street and district)
   r = base.fork("street");
-  if (b.site === "street") street(b, r, W, H, features, taken, has);
+  // (its notable building kept off the cliff: a little way below the cliff's face, or above its edge; the quarter's
+  // houses keep off it themselves)
+  const quarterShape = cliffFeat ? (() => {
+    const off = edgeSpan({ drop: cliffFt, style: "cliff" }) + 0.8, d = cliffTop ? 1 : -1;
+    const line = cliffEdge.map(([x, y]) => [x, y + d * off]);
+    return (cliffTop ? [...line, [W + 2, H + 2], [-2, H + 2]] : [[-2, -2], [W + 2, -2], ...line.slice().reverse()]).map(pt);
+  })() : null;
+  if (b.site === "street") street(b, r, W, H, features, taken, has, quarterShape);
 
   r = base.fork("rises");
   // 5. Rises and hollows (hills bring a few low rises of their own), kept off what's placed
@@ -395,6 +424,13 @@ export function briefPlan(input = {}, opts = {}) {
   scatter(b.litter, ["stump", "log", "log", "stump", "branch"], "litter");
   scatter(b.rocks, ["rock", "rock", "rock", "boulder"], "rocks");
   scatter(b.brush, b.season === "winter" ? ["bush"] : ["bush", "fern", "fern"], "brush");
+
+  // 8. Cover (B3): no open ground far from something to stand behind. Where a square lies more than a gap from cover
+  // (a rock, boulder, log, stump or bush; woods; a building, tent or wagon; the foot of the cliff), a cluster of two or
+  // three of the scatter asked for is laid there, rocks before bushes before logs, until none is that far or enough
+  // clusters are laid; with none of the three asked for, none
+  // (a street's houses and a castle's walls are its cover: they're laid after the brief, so none is laid there)
+  if (b.site !== "street" && b.site !== "castle") coverFill(b, features, taken, free, W, H, rng(b.seed, "brief", "cover"));
 
   return finish(b, features, notes, W, H, site, opts);
 }
@@ -471,9 +507,12 @@ function unknownKeys(input, b) {
  * unbroken); a gully's depth into the high ground and the least the high ground's depth for one; scatter's least share
  * kept far from the map's focus.
  */
-const POOL = { r: 3, gap: 0.3, stream: 15 };
-/** How far a pool's middle lies below a cliff's edge of ft feet: the cliff's art on its low side, the gap, the pool's radius. */
-const poolOff = (ft, rad) => edgeSpan({ drop: ft, style: "cliff" }) + POOL.gap + rad;
+const POOL = { r: 3, gap: 0.3, stream: 15, step: 0.5 };
+/**
+ * How far a pool's middle lies below a cliff's edge of ft feet: the cliff's art on its low side, the gap, the pool's
+ * radius, and a step of the stream's path (the pool's width is held from one point of it to the next).
+ */
+const poolOff = (ft, rad) => edgeSpan({ drop: ft, style: "cliff" }) + POOL.gap + rad + POOL.step;
 const GULLY = { depth: 6, least: 9.5 };
 const SCATTER_FOCUS = { least: 0.3 };
 
@@ -488,7 +527,9 @@ function poolStream(path, P, rad) {
     const near = nearPath(P, [a, b]) < rad + 1.5, n = near ? Math.max(1, Math.ceil(L / 0.5)) : 1;
     for (let k = 1; k <= n; k++) out.push([a[0] + ((b[0] - a[0]) * k) / n, a[1] + ((b[1] - a[1]) * k) / n]);
   }
-  const widths = out.map((q) => { const d = Math.hypot(q[0] - P[0], q[1] - P[1]); return Math.round(Math.max(POOL.stream, d < rad ? 10 * Math.sqrt(rad * rad - d * d) : 0)); });
+  // (a point's width reaches along the path as well as across it, so its half is no more than its way to the rim: the
+  // pool reaches its radius every way)
+  const widths = out.map((q) => { const d = Math.hypot(q[0] - P[0], q[1] - P[1]); return Math.round(Math.max(POOL.stream, d < rad ? 10 * Math.min(Math.sqrt(rad * rad - d * d), rad - d) : 0)); });
   return { path: out, widths };
 }
 /** P moved along y by dy steps until it lies at least need from a line (a cliff's edge winding back toward it). */
@@ -533,6 +574,117 @@ function through(r, pts, amp = 1, step = 7) {
 }
 
 /**
+ * Cover on open ground: the farthest a square may lie from cover, by the most scatter asked for (a few, some, lots),
+ * the most clusters laid, and the props that aren't cover (a branch and a fern are too low).
+ */
+export const COVER = { gap: { few: 8, some: 6, lots: 5 }, most: 10, low: ["branch", "fern"] };
+
+/** Lays cover where open ground lies far from it (step 8 of briefPlan). free(p, r): whether p is clear of what's laid. */
+function coverFill(b, features, taken, free, W, H, r) {
+  const kinds = [...(b.rocks !== "none" ? [["boulder", "rock", "boulder"]] : []), ...(b.brush !== "none" ? [["bush"]] : []), ...(b.litter !== "none" ? [["log", "stump"]] : [])];
+  if (!kinds.length) return;
+  const level = ["lots", "some", "few"].find((l) => [b.rocks, b.brush, b.litter].includes(l)) ?? "few";
+  const gap = COVER.gap[level];
+  // (what's cover: points to measure from, a wood's or a building's outline sampled every square, inside one is 0)
+  const pts = [], inside = [];
+  const sample = (ring) => { for (let k = 0; k < ring.length; k++) { const a = ring[k], c = ring[(k + 1) % ring.length], n = Math.max(1, Math.ceil(Math.hypot(c[0] - a[0], c[1] - a[1]))); for (let t = 0; t < n; t++) pts.push([a[0] + ((c[0] - a[0]) * t) / n, a[1] + ((c[1] - a[1]) * t) / n]); } };
+  for (const f of features) {
+    if (f.type === "prop" && Array.isArray(f.at) && !COVER.low.includes(f.class)) pts.push(f.at);
+    else if ((f.type === "area" && f.class === "woods") || f.type === "building") { const ring = shapeToPolygon(f.shape, f.rot ?? 0); if (ring.length >= 3) { inside.push(ring); sample(ring); } }
+    else if (f.type === "height" && f.edge === "cliff" && Array.isArray(f.shape)) sample(f.shape);
+  }
+  const distTo = (p) => (inside.some((ring) => pointInPolygon(p, ring)) ? 0 : Math.min(Infinity, ...pts.map((q) => Math.hypot(q[0] - p[0], q[1] - p[1]))));
+  const open = [];
+  for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) { const p = [x + 0.5, y + 0.5]; if (free(p, 0.5)) open.push(p); }
+  for (let n = 0; n < COVER.most; n++) {
+    let far = null, farD = gap;
+    for (const p of open) { const d = distTo(p); if (d > farD) { farD = d; far = p; } }
+    if (!far) return;
+    const set = kinds[n % kinds.length];
+    let laid = 0;
+    for (let k = 0; k < 12 && laid < 2 + (r.chance(0.5) ? 1 : 0); k++) {
+      const q = laid ? [far[0] + r.range(-1.6, 1.6), far[1] + r.range(-1.6, 1.6)] : far;
+      if (!free(q, 0.6)) continue;
+      const cls = r.pick(set);
+      features.push({ id: `cover-${n + 1}-${laid + 1}`, type: "prop", class: cls, at: pt(q), rot: Math.round(r.next() * 360) });
+      taken.push({ at: q, r: cls === "log" ? 1.2 : 0.7 });
+      pts.push(q);
+      laid++;
+    }
+    // (a spot nothing would go on is dropped from the open ground, so the next farthest is tried)
+    if (!laid) open.splice(open.indexOf(far), 1);
+  }
+}
+
+/** How far past the map's edges a cliff's outline runs, in squares (its corners rounded off the map). */
+const CLIFF_OFF = 6;
+
+/** A ramp up a cliff with no road: its half width along the edge in squares (its slope runs about five squares out). */
+const WAY = { hw: 2, apart: 10 };
+
+/**
+ * A cliff's outline from its edge line (left to right, past both map edges) and its ways up, each { x, hw, gully,
+ * depth }: a ramp, a stretch of the edge 2 hw wide made a slope, or a gully, a notch depth squares into the high
+ * ground with a slope across its head. top: the high ground above the line (it runs off the map's top), else below.
+ * Returns { shape, edges (the slope stretches, by the outline's point numbers), line (the edge as drawn) }.
+ */
+function cliffShape(edge, ways, top, W, H) {
+  const yAt = (x) => roadAt(edge, x).p[1], d = top ? -1 : 1;
+  const sorted = [...ways].sort((a, b) => a.x - b.x);
+  const within = (x) => sorted.some((w) => x >= w.x - w.hw && x <= w.x + w.hw);
+  const parts = edge.filter((p) => !within(p[0])).map((p) => ({ x: p[0], pts: [p], slope: null }));
+  for (const w of sorted) {
+    const x0 = w.x - w.hw, x1 = w.x + w.hw, A = [x0, yAt(x0)], B = [x1, yAt(x1)], hy = yAt(w.x) + d * (w.depth ?? GULLY.depth);
+    const pts = w.gully ? [A, [x0 + 0.4, hy], [x1 - 0.4, hy], B] : [A, B];
+    // (the slope: A to B for a ramp, across the gully's head)
+    parts.push({ x: x0, pts, slope: w.gully ? 1 : 0 });
+  }
+  parts.sort((a, b) => a.x - b.x);
+  const line = [], stretches = [];
+  for (const p of parts) { if (p.slope !== null) stretches.push(line.length + p.slope); line.push(...p.pts); }
+  // (the line carried on level past both map edges, and the outline's far corners well off the map, so the rounding of
+  // its corners never reaches onto it)
+  const O = CLIFF_OFF, run = [[-O, line[0][1]], ...line, [W + O, line.at(-1)[1]]], n = run.length;
+  // (along the top the line runs reversed in the outline, its point j the outline's 2 + n - 1 - j; along the foot it
+  // runs forward, its point j the outline's 1 + j; the line's own points are one on in the run)
+  const shape = top ? [[-O, -O], [W + O, -O], ...run.slice().reverse()] : [[-O, H + O], ...run, [W + O, H + O]];
+  const edges = stretches.map((j) => j + 1).map((j) => (top ? { from: 2 + n - 1 - (j + 1), to: 2 + n - 1 - j, edge: "slope" } : { from: 1 + j, to: 2 + j, edge: "slope" }));
+  return { shape, edges, line };
+}
+
+/**
+ * More ways up a cliff: one when it has none, two in all on a map 40 squares or more wide, each a ramp at least
+ * WAY.apart squares from the others (the second as far from them as it can be), where ok(foot, x, top) says the ground at
+ * its foot is clear. cliff: { feature, edge, top, ways }, its feature's shape and edges rebuilt. Returns the ways added.
+ */
+function moreWays(cliff, W, H, r, ok) {
+  const want = W >= 40 ? 2 : 1, added = [];
+  const yAt = (x) => roadAt(cliff.edge, x).p[1], d = cliff.top ? 1 : -1;
+  for (let k = cliff.ways.length; k < want; k++) {
+    const xs = [];
+    for (let x = 4; x <= W - 4; x += 0.5) {
+      const foot = [x, yAt(x) + d * 3];
+      if (foot[1] < 1 || foot[1] > H - 1) continue;
+      const far = Math.min(Infinity, ...cliff.ways.map((w) => Math.abs(w.x - x)));
+      // (its top: a little way onto the high ground, kept clear too)
+      if (far < Math.max(WAY.apart, cliff.ways.length ? W * 0.3 : 0) || !ok(foot, x, [x, yAt(x) - d * 1.5])) continue;
+      xs.push({ x, foot, far });
+    }
+    if (!xs.length) break;
+    const best = cliff.ways.length ? xs.reduce((a, b) => (b.far > a.far ? b : a)) : r.pick(xs);
+    const w = { x: best.x, hw: WAY.hw, gully: false, foot: best.foot };
+    cliff.ways.push(w);
+    added.push(w);
+  }
+  if (added.length) {
+    const { shape, edges } = cliffShape(cliff.edge, cliff.ways, cliff.top, W, H);
+    cliff.feature.shape = shape.map(pt);
+    if (edges.length) cliff.feature.edges = edges;
+  }
+  return added;
+}
+
+/**
  * A wilderness's road, cliff and stream composed around a focus about a third along the map (B1, L1, L7), the whole
  * map turned or mirrored later (B2):
  *   - the road straight across, on a diagonal, bending off the map's top or foot, forking there, or crossed by a
@@ -549,15 +701,16 @@ function composeWild(b, base, W, H, has, noRoom) {
   const out = { road: null, features: [], taken: [], meets: [], pond: false };
   const r = base.fork("focus");
   const sunken = has("sunken") && !SITE_LACKS[b.site]?.sunken;
-  const wantRoad = has("road") || sunken, wantStream = has("stream"), wantCliff = has("cliff");
+  const wantRoad = has("road") || sunken, wantStream = has("stream"), wantCliff = has("cliff"), sheer = has("sheer");
   const fx = W * r.range(0.3, 0.4);
   const width = ROAD_FT.track, half = width / 10, band = half + 0.8 + (sunken ? 1 : 0);
   const roadY = wantCliff ? H * r.range(0.6, 0.68) : H * r.range(0.42, 0.6);
   // (a sunken road runs straight or on a diagonal: a second road would meet its cut at its bank, and its cut can't climb
   // a cliff)
-  const arrangement = wantRoad ? r.fork("arrangement").pick(sunken ? ["straight", "diagonal"] : wantCliff ? ["fork", "crossing", "bend"] : ["straight", "diagonal", "bend", "fork", "crossing"]) : null;
+  // (with a sheer cliff a road never climbs it: no crossing, and a fork or a bend leaves by the map's foot)
+  const arrangement = wantRoad ? r.fork("arrangement").pick(sunken ? ["straight", "diagonal"] : sheer ? ["straight", "diagonal", "bend", "fork"] : wantCliff ? ["fork", "crossing", "bend"] : ["straight", "diagonal", "bend", "fork", "crossing"]) : null;
   // (a fork's or a bend's road leaves by the map's top, up the cliff when there's one, else by a coin)
-  const up = (wantCliff && !sunken) || r.fork("up").chance(0.5);
+  const up = !sheer && ((wantCliff && !sunken) || r.fork("up").chance(0.5));
   // (where the stream crosses the road: at the focus, or past a fork's or a crossing's second road)
   const sx = Math.min(W - 4, arrangement === "fork" || arrangement === "crossing" ? fx + r.range(7, 11) : fx);
   const bendX = Math.min(W - 5, fx + r.range(6, 10));
@@ -572,7 +725,7 @@ function composeWild(b, base, W, H, has, noRoom) {
     if (depth < 3.5) noRoom("a cliff");
     else {
       edge = wander(rc, depth, W, Math.max(0.5, Math.min(1.4, depth - 3.5)));
-      gully = wantRoad && !sunken && depth >= GULLY.least && rc.fork("gully").chance(0.5);
+      gully = wantRoad && !sunken && !sheer && depth >= GULLY.least && rc.fork("gully").chance(0.5);
     }
   }
   const yE = (x) => roadAt(edge, x).p[1];
@@ -617,20 +770,12 @@ function composeWild(b, base, W, H, has, noRoom) {
   // The cliff, its edge with a ramp or a gully where the road climbs it
   if (edge) {
     const hit = climb && crossingOf(climb, edge);
-    let line = edge, slope = null;
-    if (hit) {
-      const x0 = hit[0] - hw, x1 = hit[0] + hw, A = [x0, yE(x0)], B = [x1, yE(x1)];
-      const head = gully ? [[x0 + 0.4, hit[1] - GULLY.depth], [x1 - 0.4, hit[1] - GULLY.depth]] : [];
-      line = [...edge.filter((p) => p[0] < x0), A, ...head, B, ...edge.filter((p) => p[0] > x1)];
-      // (the stretch that's a slope, by its points in the line: A to B for a ramp, across the gully's head)
-      const j = line.indexOf(gully ? head[1] : B);
-      slope = j;
-      out.meets.push({ kind: gully ? "gully" : "ramp", at: hit });
-    }
-    const n = line.length, shape = [[-2, -2], [W + 2, -2], ...line.slice().reverse()];
-    // (the line runs reversed in the outline: its point j is the outline's 2 + n - 1 - j)
-    const edges = slope !== null ? [{ from: 2 + n - 1 - slope, to: 2 + n - slope, edge: "slope" }] : null;
-    out.features.push({ id: "cliff", type: "height", name: "The Cliff", height: cliffFt, edge: "cliff", shape: shape.map(pt), ...(edges ? { edges } : {}) });
+    const ways = hit ? [{ x: hit[0], hw, gully, depth: GULLY.depth, foot: hit }] : [];
+    if (hit) out.meets.push({ kind: gully ? "gully" : "ramp", at: hit });
+    const { shape, edges, line } = cliffShape(edge, ways, true, W, H);
+    const feature = { id: "cliff", type: "height", name: "The Cliff", height: cliffFt, edge: "cliff", shape: shape.map(pt), ...(edges.length ? { edges } : {}), ...(sheer ? { sheer: true } : {}) };
+    out.features.push(feature);
+    out.cliff = { feature, edge, top: true, ways };
     out.taken.push({ path: line, half: 2.5 });
     for (let x = 0; x <= W; x += 2) out.taken.push({ at: [x, depth * 0.5], r: depth * 0.5 + 0.5 });
     edge = line;
@@ -666,6 +811,7 @@ function composeWild(b, base, W, H, has, noRoom) {
     if (pool) {
       out.taken.push({ at: pool, r: poolR + 1 });
       out.pond = has("pond");
+      out.pool = pool;
     }
     const fall = edge && crossingOf(path, edge);
     if (fall) out.meets.push({ kind: "fall", at: fall });
@@ -678,7 +824,7 @@ function composeWild(b, base, W, H, has, noRoom) {
   }
   // (two or more of them asked for and none meeting: said)
   if ([wantRoad, wantStream, !!edge].filter(Boolean).length >= 2 && !out.meets.some((m) => ["ramp", "gully", "fall", "crossing"].includes(m.kind)))
-    out.notes = [sunken && edge && !wantStream ? "A sunken road can't climb a cliff, so the road and the cliff run apart." : `The ${[wantRoad && "road", wantStream && "stream", edge && "cliff"].filter(Boolean).join(" and the ")} couldn't be brought together on a ${b.size} map, so they run apart.`];
+    out.notes = [sheer && edge && !wantStream ? "A sheer cliff has no way up, so the road keeps below it." : sunken && edge && !wantStream ? "A sunken road can't climb a cliff, so the road and the cliff run apart." : `The ${[wantRoad && "road", wantStream && "stream", edge && "cliff"].filter(Boolean).join(" and the ")} couldn't be brought together on a ${b.size} map, so they run apart.`];
   return out;
 }
 
@@ -860,7 +1006,7 @@ function castle(b, r, W, H, features, taken, crossRoad) {
 const STREET_NOTABLE = { homes: "inn", market: "inn", poor: "inn", crafts: "inn", merchants: "guildhall", docks: "warehouse", nobles: "mansion", temple: "temple", garrison: "barracks" };
 
 /** A street site: the main street across, a lane or cross street off it, a square where a town's meet, the district over all. */
-function street(b, r, W, H, features, taken, has) {
+function street(b, r, W, H, features, taken, has, quarterShape = null) {
   const { place, quarter } = b.street;
   const big = place === "town" || place === "city";
   const surface = place === "city" ? "flagstone" : place === "town" ? "cobble" : b.season === "winter" ? "slush" : "dirt";
@@ -877,9 +1023,12 @@ function street(b, r, W, H, features, taken, has) {
   const use = STREET_NOTABLE[quarter] ?? "inn";
   if (W >= 30 && H >= 24) {
     const [len, dep] = use === "temple" ? [9, 14] : [13, 9];
-    const nx = x < W / 2 ? W * 0.76 : W * 0.24, na = roadAt(main, nx), n = [na.u[1], -na.u[0]];
-    const c = add(na.p, mul(n, 2.6 + dep / 2)), rot = r2((Math.atan2(na.u[1], na.u[0]) * 180) / Math.PI);
-    if (c[1] - dep / 2 > 1 && c[0] - len / 2 > 1 && c[0] + len / 2 < W - 1) {
+    const nx = x < W / 2 ? W * 0.76 : W * 0.24, na = roadAt(main, nx), rot = r2((Math.atan2(na.u[1], na.u[0]) * 180) / Math.PI);
+    // (on the street's far side from the cliff when the near one runs onto it: inside the quarter, inside the map)
+    const fits = (c) => c[1] - dep / 2 > 1 && c[1] + dep / 2 < H - 1 && c[0] - len / 2 > 1 && c[0] + len / 2 < W - 1 &&
+      (!quarterShape || shapeToPolygon({ rect: [c[0] - len / 2, c[1] - dep / 2, c[0] + len / 2, c[1] + dep / 2] }, rot).every((q) => pointInPolygon(q, quarterShape)));
+    const c = [1, -1].map((k) => add(na.p, mul([k * na.u[1], -k * na.u[0]], 2.6 + dep / 2))).find(fits);
+    if (c) {
       const name = use === "inn" ? innName(r) : "";
       features.push({ id: "notable", type: "building", use, rot, ...(name ? { name } : {}), shape: [[c[0] - len / 2, c[1] - dep / 2], [c[0] + len / 2, c[1] - dep / 2], [c[0] + len / 2, c[1] + dep / 2], [c[0] - len / 2, c[1] + dep / 2]].map(pt) });
       taken.push({ at: c, r: Math.hypot(len, dep) / 2 + 1 });
@@ -900,7 +1049,7 @@ function camp(b, r, W, H, road, features, taken, topFrom = 0) {
     const x = W * 0.5;
     let top = Infinity;
     for (let dx = -span - 1; dx <= span + 1; dx += 1) top = Math.min(top, roadAt(road.path, x + dx).p[1]);
-    room = top - road.width / 10 - 1.5 - 1 - topFrom;
+    room = top - road.width / 10 - 1.5 - 1 - (road.sunken ? SUNKEN_ROOM : 0) - topFrom;
     c = [x, 1 + topFrom + room / 2];
   } else {
     room = H - 2 - topFrom;

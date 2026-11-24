@@ -116,6 +116,7 @@ export const TYPES = {
       climbDC: { ...num(null, { min: 1, max: 60, integer: true }), fallback: "15, or 20 with sharp corners (a cut or built face)" },
       rot: num(0, { unit: "deg" }),
       straight: bool(false), // its corners kept sharp (a quarry's cut, a built terrace); else rounded as ground lies
+      sheer: bool(false), // no way up is wanted: the layout doesn't say its top can't be reached on foot
     },
   },
   dock: {

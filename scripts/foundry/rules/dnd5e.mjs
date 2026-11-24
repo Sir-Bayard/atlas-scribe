@@ -16,7 +16,7 @@ import { roughOf } from "../../core/rules.mjs";
 import { groundSurfaces } from "../../core/height.mjs";
 
 /** The system's kind of difficult terrain for each rough ground. */
-export const TERRAIN_5E = { slope: "slope", water: "liquid", ice: "ice" };
+export const TERRAIN_5E = { slope: "slope", water: "liquid", ice: "ice", plants: "plants", rubble: "rubble" };
 
 /** A surface a token stands on and nothing else: no wall to sight, light or sound, no roof to fade. */
 const floor = { type: "defineSurface", name: "Floor", system: { placement: "bottom", light: false, move: true, sight: false, sound: false, occlusion: false, exposure: false, culling: false } };

@@ -29,8 +29,8 @@ export function climbDC(edge) {
 /** What kind of rough ground each slowing region is (a face by its style, water by its kind); deep water is none. */
 export const ROUGH = { bank: "slope", slope: "slope", shallow: "water", ice: "ice" };
 
-/** The rough ground a height region is (a region spec from height.mjs), or null. */
-export const roughOf = (r) => (r?.kind === "face" ? ROUGH[r.style] ?? null : ROUGH[r?.kind] ?? null);
+/** The rough ground a height region is (a region spec from height.mjs; undergrowth "plants", loose rock "rubble"), or null. */
+export const roughOf = (r) => (r?.kind === "face" ? ROUGH[r.style] ?? null : r?.kind === "rough" ? r.rough ?? null : ROUGH[r?.kind] ?? null);
 
 /** The walls a creature can take cover behind (a battle wall's kind): each a waist-high obstacle. */
 export const COVER = { fence: "low", "low-wall": "low", parapet: "low" };
