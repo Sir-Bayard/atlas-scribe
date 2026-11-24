@@ -261,6 +261,17 @@ export function terrainOf({ plan, items, sq, pick }) {
     if (!rings.length) continue;
     const rock = ROCKS.includes(f.rock) ? f.rock : pick(w.from ?? w.id).fork("rock").pick(ROCKS);
     levels.push({ id: `${w.id}/bed`, from: w.from ?? w.id, name: null, rings, elevation: base - depth, style, rock, bed: true, water: w.id, waterClass: w.class, ...(f.climbDC != null ? { climbDC: f.climbDC } : {}) });
+    // (where it rises on a height above the ground it runs over, its source (its first end) there, its bed runs on top,
+    // its depth below the height, and falls over the height's edge to the bed below; a stream that crosses a height,
+    // in at one side and out at the other, or runs onto one downstream, cuts a gorge through it as above)
+    const source = along[Math.min(4, along.length - 1)];
+    for (const k of [...new Set(ks.filter((k) => k >= 0 && !levels[k].cut && levels[k].elevation > base))].sort((a, b) => a - b)) {
+      const L = levels[k];
+      if (top(source, before) !== k) continue;
+      const over = levels.slice(k + 1, before).flatMap((x) => x.rings);
+      const seen = intersect(rings, over.length ? difference(L.rings, over) : L.rings).filter((r) => r.length >= 3);
+      if (seen.length) levels.push({ id: `${w.id}/top-${L.id}`, from: w.from ?? w.id, name: null, rings: seen, elevation: L.elevation - depth, style, rock, bed: true, water: w.id, waterClass: w.class, ...(f.climbDC != null ? { climbDC: f.climbDC } : {}) });
+    }
     // (each hollow it runs through fills as a pool its depth below the hollow's floor, the hollow's edge its shore;
     // inner hollows over outer ones, and only where it's the ground seen)
     // (where it crosses a sunken road, its bed sinks its depth below the cut's floor, the road crossing it there)
