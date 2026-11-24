@@ -348,14 +348,23 @@ export function briefPlan(input = {}, opts = {}) {
   }
   // (a copse may stand at the map's edge, half off it, and come nearer what's placed: the woods keep their trees off
   // roads and buildings themselves)
-  const blob = (id, type, rad, extra, { edge = false } = {}) => {
+  const blob = (id, type, rad, extra, { edge = false, lobed = false, loose = false, off = false } = {}) => {
     for (let k = 0; k < 60; k++) {
-      const m = edge ? -rad * 0.4 : rad + 2, c = [r.range(m, W - m), r.range(m, H - m)];
+      const m = edge ? -rad * 0.4 : rad + 2;
+      let c = [r.range(m, W - m), r.range(m, H - m)];
+      // (off: its middle near one of the map's sides, so it runs off the map there)
+      if (off) { const side = r.int(4), t = r.range(-rad * 0.3, rad * 0.3); c = side === 0 ? [t, c[1]] : side === 1 ? [W - t, c[1]] : side === 2 ? [c[0], t] : [c[0], H - t]; }
       const inside = [Math.min(W - 1.5, Math.max(1.5, c[0])), Math.min(H - 1.5, Math.max(1.5, c[1]))];
-      if (!free(inside, edge ? rad * 0.5 : rad + 1) || (!edge && sitePts.some((q) => Math.hypot(q[0] - c[0], q[1] - c[1]) < rad * 1.15 + 1.5))) continue;
-      const shape = Array.from({ length: 10 }, (_, i) => { const a = (i / 10) * 2 * Math.PI, d = rad * r.range(0.8, 1.15); return pt([c[0] + Math.cos(a) * d, c[1] + Math.sin(a) * d]); });
+      // (loose: smooth ground may run up to things and under a road, so only its middle keeps clear; a lobed shore
+      // reaches farther than a round one)
+      if (!free(inside, edge || loose ? rad * 0.5 : rad * (lobed ? 1.4 : 1) + 1) || (!edge && sitePts.some((q) => Math.hypot(q[0] - c[0], q[1] - c[1]) < rad * 1.15 + 1.5))) continue;
+      // (lobed: a pond's shore in bays and points, two and three waves around it, not a round blob)
+      const [p2, p3, a2, a3] = lobed ? [r.next() * 6.3, r.next() * 6.3, r.range(0.12, 0.24), r.range(0.06, 0.14)] : [0, 0, 0, 0];
+      const n = lobed ? 16 : 10;
+      const shape = Array.from({ length: n }, (_, i) => { const a = (i / n) * 2 * Math.PI, d = rad * (lobed ? (1 + a2 * Math.sin(2 * a + p2) + a3 * Math.sin(3 * a + p3)) * r.range(0.93, 1.07) : r.range(0.8, 1.15)); return pt([c[0] + Math.cos(a) * d, c[1] + Math.sin(a) * d]); });
       features.push({ id, type, ...extra, shape });
-      taken.push({ at: c, r: rad + 1 });
+      // (smooth ground stays open to scatter and cover: it's walked on like any ground)
+      if (!loose) taken.push({ at: c, r: rad + 1 });
       return c;
     }
     return null;
@@ -363,7 +372,7 @@ export function briefPlan(input = {}, opts = {}) {
   // (a smaller pond where a full one won't go)
   r = base.fork("pond");
   const pondR = r.range(3, 4.5);
-  if (has("pond") && !wild?.pond && ![1, 0.8, 0.65].some((k) => blob("pond", "water", pondR * k, { class: "pond" }))) noRoom("a pond");
+  if (has("pond") && !wild?.pond && ![1, 0.8, 0.65].some((k) => blob("pond", "water", pondR * k, { class: "pond" }, { lobed: true }))) noRoom("a pond");
 
   // (a street's main street, cross street and district)
   r = base.fork("street");
@@ -382,7 +391,12 @@ export function briefPlan(input = {}, opts = {}) {
   const riseR = r.range(5, 7.5), hollowR = r.range(4, 6);
   if (has("rise") && ![1, 0.8, 0.6].some((k) => blob("rise", "height", riseR * k, { height: 10, edge: "slope" }))) noRoom("a rise");
   if (has("hollow") && ![1, 0.8, 0.6].some((k) => blob("hollow", "height", hollowR * k, { height: -10, edge: "bank" }))) noRoom("a hollow");
-  if (b.ground === "hills") for (let k = 0; k < 3; k++) blob(`hill-${k + 1}`, "height", r.range(4, 7), { height: 5 * r.int(2) + 5, edge: "slope" });
+  // (hills: low smooth ground over much of the map, some running off its sides, 5 to 15 ft)
+  // (smaller where a full one won't go)
+  if (b.ground === "hills") for (let k = 0; k < HILLS.count; k++) {
+    const rad = r.range(...HILLS.r), height = 5 * r.int(3) + 5;
+    [1, 0.75, 0.55].some((f) => blob(`hill-${k + 1}`, "height", rad * f, { height, edge: "slope" }, { off: k >= HILLS.count - HILLS.off, loose: true }));
+  }
 
   r = base.fork("woods");
   // 6. Woods by the ground: a forest all over (cleared around a site), a clearing's ring around an open middle, a few
@@ -507,6 +521,8 @@ function unknownKeys(input, b) {
  * unbroken); a gully's depth into the high ground and the least the high ground's depth for one; scatter's least share
  * kept far from the map's focus.
  */
+/** Hills ground: how many smooth hills, how many of them run off the map's sides, and their size (squares across, half). */
+const HILLS = { count: 5, off: 2, r: [5, 9] };
 const POOL = { r: 3, gap: 0.3, stream: 15, step: 0.5 };
 /**
  * How far a pool's middle lies below a cliff's edge of ft feet: the cliff's art on its low side, the gap, the pool's

@@ -8,6 +8,7 @@
 import { shapeToPolygon, pointInPolygon, distanceToPath } from "../geom.mjs";
 import { bands, difference, intersect, offset, union } from "../lots/poly.mjs";
 import { makeNoise } from "../noise.mjs";
+import { groundItem, bandLevels } from "./ground.mjs";
 
 /**
  * Sizes in squares and feet. tier: feet of drop per tier of art; step: how far each tier lies past the one above;
@@ -208,12 +209,28 @@ export function heightGround(plan) {
 /**
  * The levels and edges of a battle plan's ground. plan: smoothed; items: the layout's so far (water as laid); sq:
  * feet a square; pick(id): a feature's random stream. Returns { levels: [{ id, from, name, rings, elevation, style,
- * rock, bed, water, waterClass, within, styles, cut }], edges, elevAt(p), notes } (within: the hollow a stream's pool fills;
- * styles: each side of each ring's own edge where a height's stretches give one; cut: a sunken road's cut).
+ * rock, bed, water, waterClass, within, styles, cut, grade }], edges, elevAt(p), notes, ground } (within: the hollow a
+ * stream's pool fills; styles: each side of each ring's own edge where a height's stretches give one; cut: a sunken
+ * road's cut; grade: a band of smooth ground; ground: the smooth ground's slopes item, or null).
  */
 export function terrainOf({ plan, items, sq, pick }) {
   const levels = [], notes = [];
-  for (const { f, h, style, rings, styles, joined } of heightGround(plan)) {
+  // (a height whose whole edge is a walkable slope is smooth ground: a mound in the ground's field, cut into bands
+  // for elevation, under the plan's other heights (ground.mjs). Not one standing on a height of hard edges before it
+  // in the plan (mostly within it), which it would end up under, nor a hollow a stream runs into, which it fills as
+  // a pool)
+  const all = heightGround(plan), smooth = [], hard = [];
+  const streams = items.filter((i) => i.kind === "water" && Array.isArray(i.path) && i.path.length >= 2).map((w) => resample(w.path, 0.5));
+  for (const x of all) {
+    let ok = isSmooth(x);
+    if (ok && x.h < 0 && streams.some((pts) => pts.some((p) => inLevel(x, p)))) ok = false;
+    if (ok && hard.some((o) => ringsArea(intersect(o.rings, x.rings)) > 0.5 * ringsArea(x.rings))) ok = false;
+    (ok ? smooth : hard).push(x);
+  }
+  const [W, H] = plan.size?.squares ?? [0, 0];
+  const ground = smooth.length && W > 0 && H > 0 ? groundItem(smooth.map(({ f, h, rings }) => ({ id: f.id, name: f.name ?? null, rings, h })), W, H) : null;
+  if (ground) levels.push(...bandLevels(ground));
+  for (const { f, h, style, rings, styles, joined } of all.filter((x) => !smooth.includes(x))) {
     const rock = ROCKS.includes(f.rock) ? f.rock : pick(f.id).fork("rock").pick(ROCKS);
     // (a joined piece takes its rock and name from its first shape, and the first Climb DC any of them gives)
     const climbDC = joined.find((x) => x.climbDC != null)?.climbDC;
@@ -282,7 +299,7 @@ export function terrainOf({ plan, items, sq, pick }) {
     // its depth below the height, and falls over the height's edge to the bed below; a stream that crosses a height,
     // in at one side and out at the other, or runs onto one downstream, cuts a gorge through it as above)
     const source = along[Math.min(4, along.length - 1)];
-    for (const k of [...new Set(ks.filter((k) => k >= 0 && !levels[k].cut && levels[k].elevation > base))].sort((a, b) => a - b)) {
+    for (const k of [...new Set(ks.filter((k) => k >= 0 && !levels[k].cut && !levels[k].grade && levels[k].elevation > base))].sort((a, b) => a - b)) {
       const L = levels[k];
       if (top(source, before) !== k) continue;
       const over = levels.slice(k + 1, before).flatMap((x) => x.rings);
@@ -299,15 +316,24 @@ export function terrainOf({ plan, items, sq, pick }) {
       const along = seen.length ? alongPath(w.path, seen.flat().reduce((a, p) => [a[0] + p[0] / seen.flat().length, a[1] + p[1] / seen.flat().length], [0, 0])) : 0;
       if (seen.length) levels.push({ id: `${w.id}/under-${C.id}`, from: w.from ?? w.id, name: null, rings: seen, elevation: Math.min(base, C.elevation) - depth, style, rock, bed: true, water: w.id, waterClass: w.class, under: { path: w.path, at: along }, ...(f.climbDC != null ? { climbDC: f.climbDC } : {}) });
     }
-    for (const k of [...new Set(ks.filter((k) => k >= 0 && !levels[k].cut && levels[k].elevation < base))].sort((a, b) => a - b)) {
+    for (const k of [...new Set(ks.filter((k) => k >= 0 && !levels[k].cut && !levels[k].grade && levels[k].elevation < base))].sort((a, b) => a - b)) {
       const H = levels[k], over = levels.slice(k + 1, before).flatMap((x) => x.rings);
       const seen = over.length ? difference(H.rings, over) : H.rings.map((r) => r.map((p) => [...p]));
       if (!seen.length) continue;
       levels.push({ id: `${w.id}/pool-${H.id}`, from: w.from ?? w.id, name: null, rings: seen, elevation: H.elevation - depth, style: H.style, rock: H.rock, bed: true, water: w.id, waterClass: w.class, within: H.id, shore: base - (H.elevation - depth), ...(H.climbDC != null ? { climbDC: H.climbDC } : {}), ...(H.built ? { built: true } : {}) });
     }
   }
-  return { levels, edges: edgesOf(levels), elevAt, notes };
+  return { levels, edges: edgesOf(levels), elevAt, notes, ground };
 }
+
+/** The ground some rings cover (a ring inside another a hole), in squares. */
+function ringsArea(rings) {
+  const area = (r) => { let a = 0; for (let i = 0; i < r.length; i++) { const p = r[i], q = r[(i + 1) % r.length]; a += p[0] * q[1] - q[0] * p[1]; } return Math.abs(a) / 2; };
+  return rings.filter((r) => r.length >= 3).reduce((t, r) => t + (rings.filter((o) => o !== r && o.length >= 3 && pointInPolygon(r[0], o)).length % 2 ? -1 : 1) * area(r), 0);
+}
+
+/** Whether a height is smooth ground: its edge a slope all around (no stretch of its own a cliff or bank), not straight. */
+export const isSmooth = (x) => x.style === "slope" && !x.f.straight && !(x.styles ?? []).some((r) => r.some((st) => st && st !== "slope"));
 
 /**
  * The edges between levels: each level's outline walked every TERRAIN.sample squares, and wherever the ground either
@@ -320,6 +346,9 @@ export function edgesOf(levels) {
   const nearRing = (k, p) => levels[k].rings.some((ring) => distanceToPath(p, [...ring, ring[0]]) < 0.08);
   const out = [];
   levels.forEach((L, li) => {
+    // (smooth ground's bands have no edge: where a band meets another or the plain ground the ground just slopes on;
+    // a height over a band draws the edge between them)
+    if (L.grade) return;
     let n = 0;
     L.rings.forEach((ring, ri) => {
       if (ring.length < 3) return;

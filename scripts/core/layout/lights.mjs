@@ -303,9 +303,10 @@ export function mistOf(items, seed, { fog = false } = {}) {
     if (!w) continue;
     along(w.path, step).forEach(({ p }, k) => add(L.id, [p[0] + r.range(-0.6, 0.6), p[1] + r.range(-0.6, 0.6)], k + 1));
   }
-  // Over each pool, and in each hollow (not one a pool fills, nor a sunken road's cut): a few across each of its pieces
+  // Over each pool, and in each hollow (not one a pool fills, nor a sunken road's cut; a smooth dip by its outer band
+  // only, which covers the deeper ones): a few across each of its pieces
   const filled = new Set(items.filter((i) => i.kind === "level" && i.within).map((i) => i.within));
-  for (const L of items.filter((i) => i.kind === "level" && !i.cut && ((i.bed && i.within) || (!i.bed && i.elevation < 0 && !filled.has(i.id))))) {
+  for (const L of items.filter((i) => i.kind === "level" && !i.cut && ((i.bed && i.within) || (!i.bed && i.elevation < 0 && !filled.has(i.id) && (!i.grade || i.elevation === -5))))) {
     const inside = (q) => (L.rings ?? []).filter((r) => r.length >= 3 && pointInPolygon(q, r)).length % 2 === 1;
     let k = 0;
     for (const ring of (L.rings ?? []).filter((r) => r.length >= 3)) {

@@ -93,7 +93,8 @@ export function heightRegions(layout) {
     const polys = withHoles(clip(L.rings));
     if (!polys.length) return;
     // (a name the GM gave a rise or hollow is kept as written)
-    const what = L.bed ? `${L.waterClass === "river" ? "River" : L.waterClass === "canal" ? "Canal" : "Stream"} Bed` : L.cut ? "Sunken Road" : L.name ?? (L.elevation < 0 ? "Hollow" : "Rise");
+    // (smooth ground's bands as a hill's or a dip's, by the name of the rise or hollow they're mostly of)
+    const what = L.bed ? `${L.waterClass === "river" ? "River" : L.waterClass === "canal" ? "Canal" : "Stream"} Bed` : L.cut ? "Sunken Road" : L.name ?? (L.grade ? (L.elevation < 0 ? "Dip" : "Hill") : L.elevation < 0 ? "Hollow" : "Rise");
     out.push({ kind: "ground", name: `${what} (${L.elevation} ft)`, polys, elevation: L.elevation, order, over: false });
   });
   // A bridge's deck: ground at its banks' height, over the bed it spans (a footbridge's as a road bridge's)

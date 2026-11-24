@@ -79,3 +79,39 @@ export function shoreLife({ body, r, docks = [], seed = 1, W, H, winter = false 
   }
   return { reeds, lilies };
 }
+
+/**
+ * Reeds along a battle map's stream (D5): clumps in the shallows along both banks where the clumping noise runs
+ * high, none near a crossing, a fall or the map's edge. w: the stream's water item ({ id, path, width, widths });
+ * r: its stream; avoid: [[x, y, clear]] points to keep clear of. Returns [{ x, y, rot, s, variant }].
+ */
+export const STREAM_REEDS = { step: 0.4, cut: 0.22, chance: 0.55, reach: 0.4 };
+export function streamReeds({ w, r, seed = 1, W, H, avoid = [] }) {
+  const out = [];
+  if (!Array.isArray(w?.path) || w.path.length < 2) return out;
+  const ws = Array.isArray(w.widths) && w.widths.length === w.path.length ? w.widths : null;
+  const clump = makeNoise(seed, `${w.id}/reeds`, { scale: 3, octaves: 2 });
+  const rr = r.fork("reeds"), S = STREAM_REEDS;
+  for (let i = 1; i < w.path.length; i++) {
+    const [ax, ay] = w.path[i - 1], [bx, by] = w.path[i], l = Math.hypot(bx - ax, by - ay);
+    if (l < 1e-6) continue;
+    const ux = (bx - ax) / l, uy = (by - ay) / l, n = Math.max(1, Math.round(l / S.step));
+    for (let k = 0; k < n; k++) {
+      const t = (k + 0.5) / n, px = ax + (bx - ax) * t, py = ay + (by - ay) * t;
+      const half = (ws ? ws[i - 1] + (ws[i] - ws[i - 1]) * t : w.width ?? 1) / 2;
+      for (const side of [-1, 1]) {
+        // (drawn the same number of times whatever is kept, so one clump kept or not changes no other)
+        const count = 1 + rr.int(2), some = rr.next(), picks = [0, 1].map(() => [rr.next(), rr.next(), rr.next(), rr.int(12)]);
+        const ex = px - uy * side * half, ey = py + ux * side * half;
+        if (clump(ex, ey) < S.cut || some > S.chance) continue;
+        for (let c = 0; c < count; c++) {
+          const [u, v, z, variant] = picks[c], d = 0.05 + u * S.reach;
+          const x = ex + uy * side * d + ux * (v - 0.5) * S.step, y = ey - ux * side * d + uy * (v - 0.5) * S.step;
+          if (x < 0.3 || y < 0.3 || x > W - 0.3 || y > H - 0.3 || avoid.some(([qx, qy, q]) => Math.hypot(x - qx, y - qy) < q)) continue;
+          out.push({ x, y, rot: z * 360, s: 0.9 + z * 0.4, variant });
+        }
+      }
+    }
+  }
+  return out;
+}

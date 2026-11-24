@@ -19,7 +19,8 @@ export function battleHeights(ctx) {
   if (battle) {
     const t = terrainOf({ plan, items, sq, pick: streamFor });
     notes.push(...t.notes);
-    for (const L of t.levels) items.push({ kind: "level", id: L.id, from: L.from, name: L.name, rings: L.rings, elevation: L.elevation, style: L.style, rock: L.rock, bed: L.bed, water: L.water ?? null, waterClass: L.waterClass ?? null, within: L.within ?? null, ...(L.shore ? { shore: L.shore } : {}), ...(L.cut ? { cut: true } : {}) });
+    for (const L of t.levels) items.push({ kind: "level", id: L.id, from: L.from, name: L.name, rings: L.rings, elevation: L.elevation, style: L.style, rock: L.rock, bed: L.bed, water: L.water ?? null, waterClass: L.waterClass ?? null, within: L.within ?? null, ...(L.shore ? { shore: L.shore } : {}), ...(L.cut ? { cut: true } : {}), ...(L.grade ? { grade: true } : {}) });
+    if (t.ground) items.push(t.ground);
     for (const e of t.edges) {
       items.push(e);
       // (a walkable slope is ground like any: trees and houses may stand on it)

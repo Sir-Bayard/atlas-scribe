@@ -128,7 +128,7 @@ export function playOf(items, size, plan) {
 
   // Notes: what can't be reached, by what it lies on or in
   const byId = new Map((plan?.features ?? []).map((f) => [f.id, f]));
-  const levels = items.filter((i) => i.kind === "level" && !i.bed && !i.cut), cuts = items.filter((i) => i.kind === "level" && i.cut);
+  const levels = items.filter((i) => i.kind === "level" && !i.bed && !i.cut && !i.grade), cuts = items.filter((i) => i.kind === "level" && i.cut);
   const inLevel = (L, p) => { let n = 0; for (const r of L.rings ?? []) if (inRing(p, r)) n++; return n % 2 === 1; };
   const edgesOf = items.filter((i) => i.kind === "edge" && i.style === "cliff" && Array.isArray(i.path));
   const shells = items.filter((i) => i.kind === "shell" && !i.closed && (i.floor ?? 0) === 0);

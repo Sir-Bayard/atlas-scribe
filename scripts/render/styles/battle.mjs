@@ -18,9 +18,10 @@ import { hashAt } from "../../core/rng.mjs";
 import { footprint, roofHeight } from "../../core/layout/battle.mjs";
 import { FURNITURE } from "../../core/layout/rooms.mjs";
 import { tiersOf, shelfOf, edgeSpan, shiftRight, resample, waterBand, TERRAIN } from "../../core/layout/terrain.mjs";
+import { fieldOf } from "../../core/layout/ground.mjs";
 import { paintRoof } from "./textured.mjs";
 import { groundOf, levelAt, deckOf } from "../../core/height.mjs";
-import { union, offset, difference } from "../../core/lots/poly.mjs";
+import { union, offset, difference, intersect, bands } from "../../core/lots/poly.mjs";
 import { distanceToPath, pointInPolygon } from "../../core/geom.mjs";
 import { offsetPath } from "../../core/layout/walls.mjs";
 import { CASTLE } from "../../core/layout/castle.mjs";
@@ -61,6 +62,20 @@ const ART_PX = 200;
  *   its half width, if longer; tip wide there), bare earth (bare of its width) down the middle, ragged by noise
  * - props: a prop's drop shadow (a boulder's longer) and a soft contact shadow under it (ao, aoSize)
  * - tether: a picket line's stakes, every so many squares, their radius
+ * - water: open water's wet line along its shore, its clear shallows (the bed showing under water at alpha), the
+ *   water thicker toward its middle (a share of a stream's width, or in squares in from a pond's shore) and darker
+ *   in its deep middle (a stream's shallower), ripples (one by chance every step squares) and white water over
+ *   stones (at most every so many squares, by chance, where it's no wider than widest)
+ * - ford: the water over a way at a ford (alpha, and a dark tint), the shade and white water (lip wide) along its
+ *   downstream side, ripples across it (rows rippleStep apart), and stepping stones (radius, every stoneStep squares)
+ * - ramp: a way up a drop: worn earth (alpha), and hachures every step squares down it (wide at the top, reaching a
+ *   long or short share of its span by turns)
+ * - falls: a waterfall: the wet rock behind a tall one's curtain (dark at behind), the rings, churn and spray at its
+ *   foot, and its curtain: streaks every streak squares down it, the smooth glassy water just over its brink, the
+ *   brink's light line and the foam where it breaks lower down
+ * - hills: smooth ground's shading (sampled every sample squares, as dark and as light as its grade, in feet a foot,
+ *   times dark and light, never past most; blurred) and each band's outline (contour), a thin dark line with a lit
+ *   one beside it on its uphill side
  * - trail: a plan's trail of prints: their color in snow and in mud, alpha, a print's size and how far to each side of
  *   the line, the step between prints by kind (squares), and a cart's ruts (gauge apart, rut wide)
  */
@@ -72,11 +87,105 @@ export const BLEND = {
   tether: { every: 2.5, stake: 0.09 },
   trail: { snow: "rgb(96,118,146)", mud: "rgb(54,40,26)", alpha: 0.6, size: 0.42, side: 0.12, step: { foot: 0.55, hoof: 0.8, paw: 0.45 }, gauge: 0.95, rut: 0.13 },
   rise: { dark: 0.5, light: 0.45, reach: 0.4 },
+  water: { wet: { width: 0.16, color: "rgb(38,32,22)", blur: 0.12, alpha: 0.45 }, clear: { alpha: 0.45, blur: 0.12 }, mid: { share: 0.7, in: 0.7, alpha: 0.45, blur: 0.35 }, deep: { share: 0.4, in: 1.6, color: "rgb(8,38,52)", blur: 0.6, alpha: 0.4, stream: 0.22 }, ripple: { step: 0.6, chance: 0.45, len: 0.55, width: 0.03, alpha: 0.35 }, riffle: { every: 5, chance: 0.35, widest: 2.6, stone: 0.12, width: 0.05, alpha: 0.75 } },
+  ford: { water: 0.55, tint: 0.12, shade: 0.3, lip: 0.14, foam: 0.85, ripple: 0.3, rippleStep: 0.55, stone: 0.17, stoneStep: 0.5 },
+  ramp: { step: 0.3, worn: 0.5, wide: 0.045, long: 0.8, short: 0.5, hachure: 0.5 },
+  falls: { behind: 0.6, rings: 0.3, churn: 0.55, spray: 0.3, streak: 0.085, glass: 0.22, brink: 0.6, foam: 0.5 },
+  hills: { sample: 0.125, dark: 1.25, light: 1.5, most: 0.45, blur: 0.12, contour: { width: 0.04, alpha: 0.4, light: 0.25 } },
   drop: { face: { dark: 0.38, light: 0.3 }, foot: { alphas: [0.34, 0.22, 0.12], reach: 0.5, most: 1.8 } },
   quarter: { alpha: 0.6, scale: 4, cut: 0.05, soft: 0.3, lift: 0.8, gain: 1.5 },
   deadEnd: { reach: 2.6, perHalf: 2.2, tip: 0.35, blur: 0.35, alpha: 0.85, bare: 0.75, rag: 0.7, cut: -0.45 },
   ice: { shadow: { width: 0.4, blur: 0.14, alpha: 0.5 }, cracked: 0.55, snow: 0.6, edge: 0.95, edgeWidth: 0.5, drift: { step: 1.3, chance: 0.5, floe: 0.85, icechunk: 0.55, foam: 0.75, foamAlpha: 0.85 } },
 };
+
+/**
+ * A waterfall's curtain is an overhead tile of its own (Foundry fades it when a token goes behind) when it falls at
+ * least tile feet; spill: how far past its face's foot the curtain reaches, in squares, where it hits the water.
+ */
+export const FALLS = { tile: 10, spill: 0.45 };
+
+/**
+ * A fall's curtain: where its water goes over the edge, from the brink (the edge's line) down its face to its foot
+ * and a little past. e: the fall's edge; w: its water. Returns { rings, lip, foot, down (the way it falls, a unit
+ * vector), half (its half width at the brink), churn: [[x, y, r]] (white water at its foot) }, or null.
+ */
+export function fallCurtain(e, w) {
+  if (!Array.isArray(e?.path) || e.path.length < 2 || !Array.isArray(w?.path)) return null;
+  const span = edgeSpan(e) + FALLS.spill;
+  const lip = resample(e.path, 0.2), foot = shiftRight(lip, span);
+  const sheet = [...lip, ...[...foot].reverse()];
+  const rings = intersect([sheet], waterBand(w, 0.08)).filter((r) => r.length >= 3);
+  if (!rings.length) return null;
+  const a = lip[0], b = lip.at(-1), L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, down = [-(b[1] - a[1]) / L, (b[0] - a[0]) / L];
+  // (its brink and foot only across its water)
+  const wet = (p) => rings.some((r) => pointInPolygon(p, r)) || waterBand(w, 0.1).some((r) => pointInPolygon(p, r));
+  const lipIn = lip.filter((p, i) => wet(shiftRight(lip, 0.05)[i]) || wet(p)), footIn = foot.filter((p) => wet(p));
+  const mid = footIn.length ? footIn : foot;
+  let x0 = Infinity, x1 = -Infinity;
+  for (const p of lipIn.length ? lipIn : lip) { const t = (p[0] - a[0]) * (b[0] - a[0]) / L + (p[1] - a[1]) * (b[1] - a[1]) / L; x0 = Math.min(x0, t); x1 = Math.max(x1, t); }
+  const half = Math.max(0.3, (x1 - x0) / 2);
+  const c = mid[Math.floor(mid.length / 2)], u = [(b[0] - a[0]) / L, (b[1] - a[1]) / L];
+  // (the churn: blobs of white water across its foot and a little below, seeded by where it falls)
+  const churn = [];
+  for (let k = 0; k < 26; k++) {
+    const h1 = hashAt(c[0], c[1], 90 + k), h2 = hashAt(c[1], c[0], 120 + k), h3 = hashAt(c[0] + 3, c[1], 150 + k);
+    const t = (h1 - 0.5) * 2 * half * 1.05, d = -0.15 + h2 * h2 * 1.4;
+    churn.push([c[0] + u[0] * t + down[0] * d, c[1] + u[1] * t + down[1] * d, 0.07 + h3 * 0.16 * (1 - d / 1.6)]);
+  }
+  return { rings, lip: lipIn.length >= 2 ? lipIn : lip, foot: mid, down, half, churn, len: span };
+}
+
+/**
+ * A fall's curtain drawn: its water, streaked white down its face, smooth and glassy just over its brink with a line
+ * of light along the brink, breaking into foam lower down. g: the canvas; cu: fallCurtain's; w: its water; X, Y:
+ * squares to pixels; water: a fill for its water.
+ */
+export function paintFalls(g, cu, w, { X, Y, pp, water, seed = 1 }) {
+  const FL = BLEND.falls;
+  const trace = (r) => { r.forEach(([x, y], i) => (i ? g.lineTo(X(x), Y(y)) : g.moveTo(X(x), Y(y)))); g.closePath(); };
+  const [a, b] = [cu.lip[0], cu.lip.at(-1)], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, u = [(b[0] - a[0]) / L, (b[1] - a[1]) / L];
+  const len = cu.len + 0.1, d = cu.down, m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+  g.save();
+  // (its sides feathered: a wider, fainter sheet first, then the curtain itself)
+  g.beginPath(); for (const r of cu.rings) trace(r); g.clip("evenodd");
+  g.globalAlpha = 0.92; g.fillStyle = water; g.beginPath(); for (const r of cu.rings) trace(r); g.fill("evenodd"); g.globalAlpha = 1;
+  // (dark and glassy over the brink, streaked lower, white where it breaks at the foot)
+  const grad = g.createLinearGradient(X(m[0]), Y(m[1]), X(m[0] + d[0] * len), Y(m[1] + d[1] * len));
+  grad.addColorStop(0, `rgba(14,52,62,${FL.glass + 0.15})`); grad.addColorStop(0.3, "rgba(14,52,62,0)"); grad.addColorStop(0.55, "rgba(236,244,246,0.1)"); grad.addColorStop(1, `rgba(240,246,248,${FL.foam + 0.1})`);
+  g.fillStyle = grad; g.beginPath(); for (const r of cu.rings) trace(r); g.fill("evenodd");
+  g.lineCap = "round";
+  // (streaks down its face, each its own brightness, width and start, faint near the brink)
+  for (let t = -0.2; t <= L + 0.2; t += FL.streak) {
+    const h = hashAt(a[0] + t, a[1], 7, seed), h2 = hashAt(a[1] + t, a[0], 8, seed), h3 = hashAt(a[0], a[1] + t, 9, seed);
+    const s0 = 0.1 + h3 * 0.4 * len, x = a[0] + u[0] * t, y = a[1] + u[1] * t;
+    const sg = g.createLinearGradient(X(x + d[0] * s0), Y(y + d[1] * s0), X(x + d[0] * len), Y(y + d[1] * len));
+    sg.addColorStop(0, "rgba(236,246,250,0)"); sg.addColorStop(0.35, `rgba(236,246,250,${0.15 + h * 0.4})`); sg.addColorStop(1, `rgba(244,250,252,${0.3 + h * 0.5})`);
+    g.strokeStyle = sg; g.lineWidth = Math.max(1, (0.03 + h2 * 0.07) * pp);
+    g.beginPath(); g.moveTo(X(x + d[0] * s0), Y(y + d[1] * s0)); g.lineTo(X(x + d[0] * len), Y(y + d[1] * len)); g.stroke();
+  }
+  // (the brink: water bulging over the edge, a line of light along it)
+  const bulge = (k) => cu.lip.map(([x, y], i) => { const t = cu.lip.length > 1 ? i / (cu.lip.length - 1) : 0.5, bow = Math.sin(t * Math.PI) * 0.08; return [x + d[0] * (k + bow), y + d[1] * (k + bow)]; });
+  const line = (pts, wd, color) => { g.strokeStyle = color; g.lineWidth = wd * pp; g.beginPath(); pts.forEach(([x, y], i) => (i ? g.lineTo(X(x), Y(y)) : g.moveTo(X(x), Y(y)))); g.stroke(); };
+  line(bulge(0.05), 0.08, `rgba(244,250,252,${FL.brink})`);
+  // (foam where it breaks, thicker toward its foot)
+  for (let k = 0; k < 120; k++) {
+    const h1 = hashAt(a[0], a[1], 200 + k, seed), h2 = hashAt(a[1], a[0], 300 + k, seed), h3 = hashAt(a[0] + 1, a[1], 400 + k, seed);
+    const dd = len * (0.55 + 0.45 * Math.sqrt(h2)), t = -0.15 + h1 * (L + 0.3), r = (0.04 + h3 * 0.09) * (0.6 + dd / len);
+    g.fillStyle = `rgba(240,246,248,${FL.foam * (0.3 + 0.7 * (dd / len))})`;
+    g.beginPath(); g.arc(X(a[0] + u[0] * t + d[0] * dd), Y(a[1] + u[1] * t + d[1] * dd), r * pp, 0, 2 * Math.PI); g.fill();
+  }
+  g.restore();
+  // (spray off its sides, soft, outside the clip)
+  g.save(); g.filter = `blur(${Math.max(1, 0.08 * pp)}px)`; g.lineCap = "round";
+  for (const [p, sg] of [[a, -1], [b, 1]]) {
+    g.strokeStyle = "rgba(236,244,246,0.4)"; g.lineWidth = 0.1 * pp;
+    g.beginPath(); g.moveTo(X(p[0] + d[0] * 0.25), Y(p[1] + d[1] * 0.25)); g.lineTo(X(p[0] + u[0] * sg * 0.12 + d[0] * len), Y(p[1] + u[1] * sg * 0.12 + d[1] * len)); g.stroke();
+  }
+  g.restore();
+}
+
+/** A layout's seed as a number (a seed in words hashed), for the hash every tile draws its small choices from. */
+const seedNumber = (L) => (Number.isFinite(Number(L.seed ?? 1)) ? Number(L.seed ?? 1) : [...String(L.seed)].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 2147483647, 7));
 
 /** A grave's length in squares, laid across its row. */
 const GRAVE_SQUARES = 1.4;
@@ -284,6 +393,7 @@ export function rolesFor(layout) {
     if (isQuarter(i)) roles.add(quarterRole(i, s));
     if (i.kind === "surface" && i.garden) roles.add(`surface.dirt.${s}`);
     if (i.kind === "water") roles.add(i.frozen ? "water.ice" : `water.${i.class}`);
+    if (i.kind === "water" && !i.frozen) roles.add(`surface.bed.${s}`);
     if (i.kind === "water" && i.shelves?.length) for (const r of ["water.ice", "water.ice.cracked", "overlay.snow", "edge.ice.winter", "prop.floe", "prop.icechunk", "prop.foam"]) roles.add(r);
     if (i.kind === "crossing" && i.class !== "ford") roles.add(s === "winter" && i.class === "bridge" ? "surface.flagstone.winter" : "surface.flagstone");
     if (i.kind === "building") {
@@ -359,7 +469,7 @@ function brushOf(ctx) {
   const X = (x) => (x - x0) * pp, Y = (y) => (y - y0) * pp;
   /** A number from 0 to 1 for a place on the map (and a key), the same in every tile. */
   // (a seed in words as a number)
-  const seedN = Number.isFinite(Number(L.seed ?? 1)) ? Number(L.seed ?? 1) : [...String(L.seed)].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 2147483647, 7);
+  const seedN = seedNumber(L);
   const hashHere = (a, b, k = 0) => hashAt(a, b, k, seedN);
   /**
    * A clip around a piece drawn turned about its middle (w by h squares), so its shadow is worked out only near it
@@ -671,7 +781,7 @@ function brushOf(ctx) {
     progress(1, f < 0 ? "Cellars" : "Upper floors");
   }
   return {
-    ctx, H, L, W, X, Y, art, bboxOf, boxAround, clipNear, curlStairs, curls, curtains, dark, feet, fill, gb, hashHere, items, line, masonry, meets, noiseMask, paintFloor, poly, pp, progress, q, rectAt, s, snowCap, soft, strip, stripPath, stroke, sub, tex, wallTops, ways, wx1, wy1, x0, y0,
+    ctx, H, L, W, X, Y, art, bboxOf, boxAround, clipNear, seedN, curlStairs, curls, curtains, dark, feet, fill, gb, hashHere, items, line, masonry, meets, noiseMask, paintFloor, poly, pp, progress, q, rectAt, s, snowCap, soft, strip, stripPath, stroke, sub, tex, wallTops, ways, wx1, wy1, x0, y0,
     get g() { return g; },
     setG(v) { g = v; return v; },
   };
@@ -805,15 +915,28 @@ function waterPass(brush) {
   const { H, L, W, X, Y, art, bboxOf, boxAround, clipNear, fill, hashHere, items, levels, meets, noiseMask, poly, pp, progress, s, soft, strip, stripPath, stroke, sub, tex, trodden } = brush;
   let g = brush.g;
   progress(0.15, "Water");
+  // (open water: a wet line along the shore, its bed of stones and gravel showing through the clear shallows, the
+  // water thicker and darker toward its deep middle, ripples drifting with a stream, white water where it runs over
+  // stones; frozen water as ice over all)
+  const W5 = BLEND.water;
   for (const w of items("water")) {
-    const role = w.frozen ? "water.ice" : `water.${w.class}`;
+    const role = w.frozen ? "water.ice" : `water.${w.class}`, open = !w.frozen;
     if (Array.isArray(w.poly) && w.poly.length >= 3) {
       const bb = bboxOf(w.poly), box = [bb[0] - 1.3, bb[1] - 1.3, bb[2] + 1.3, bb[3] + 1.3];
       if (!meets(box, 2)) continue;
       const ring = [...w.poly, w.poly[0]];
+      const fillIn = (rings) => (k) => { k.beginPath(); for (const r of rings) sub(k, r); k.fill("evenodd"); };
       soft((k) => { poly(k, w.poly); k.fill(); stroke(k, ring, 2.4); }, trodden, { blur: 0.5, alpha: 0.7, box });
-      soft((k) => { poly(k, w.poly); k.fill(); stroke(k, ring, 1); }, tex(`stone.rough.${s}`), { blur: 0.25, box });
-      soft((k) => { poly(k, w.poly); k.fill(); }, tex(role), { blur: 0.06, box });
+      if (!open) {
+        soft((k) => { poly(k, w.poly); k.fill(); stroke(k, ring, 1); }, tex(`stone.rough.${s}`), { blur: 0.25, box });
+        soft((k) => { poly(k, w.poly); k.fill(); }, tex(role), { blur: 0.06, box });
+        continue;
+      }
+      soft((k) => stroke(k, ring, W5.wet.width * 2), W5.wet.color, { blur: W5.wet.blur, alpha: W5.wet.alpha, box });
+      soft((k) => { poly(k, w.poly); k.fill(); stroke(k, ring, 0.2); }, tex(`surface.bed.${s}`), { blur: 0.1, box });
+      soft((k) => { poly(k, w.poly); k.fill(); }, tex(role), { blur: W5.clear.blur, alpha: W5.clear.alpha, box });
+      soft(fillIn(offset([w.poly], -W5.mid.in)), tex(role), { blur: W5.mid.blur, alpha: W5.mid.alpha, box });
+      soft(fillIn(offset([w.poly], -W5.deep.in)), W5.deep.color, { blur: W5.deep.blur, alpha: W5.deep.alpha, box });
     } else if (Array.isArray(w.path) && w.path.length >= 2) {
       const width = w.width ?? 1, bb = bboxOf(w.path), r = width / 2 + 1.3, box = [bb[0] - r, bb[1] - r, bb[2] + r, bb[3] + r];
       if (!meets(box, 3)) continue;
@@ -822,11 +945,71 @@ function waterPass(brush) {
       // (its own width at each point: a battle map's stream wanders, a river widens)
       const band = (add, share = 1) => (k) => { k.beginPath(); for (const r of waterBand(w, add, share)) sub(k, r); k.fill("evenodd"); };
       if (!inBed) soft(band(1.2), trodden, { blur: 0.5, alpha: 0.7, box });
-      soft(band(inBed ? 0.25 : 0.5), tex(`stone.rough.${s}`), { blur: 0.25, alpha: inBed ? 0.6 : 1, box });
-      soft(band(0), tex(role), { blur: 0.06, box });
-      if (!w.frozen) soft(band(0, 0.5), "rgb(8,40,52)", { blur: 1, alpha: 0.3, box });
+      if (!open) {
+        soft(band(inBed ? 0.25 : 0.5), tex(`stone.rough.${s}`), { blur: 0.25, alpha: inBed ? 0.6 : 1, box });
+        soft(band(0), tex(role), { blur: 0.06, box });
+        continue;
+      }
+      soft(band(W5.wet.width), W5.wet.color, { blur: W5.wet.blur, alpha: W5.wet.alpha, box });
+      soft(band(0.08), tex(`surface.bed.${s}`), { blur: 0.08, box });
+      soft(band(0), tex(role), { blur: W5.clear.blur, alpha: W5.clear.alpha, box });
+      soft(band(0, W5.mid.share), tex(role), { blur: W5.mid.blur, alpha: W5.mid.alpha, box });
+      soft(band(0, W5.deep.share), W5.deep.color, { blur: W5.deep.blur, alpha: w.class === "stream" ? W5.deep.stream : W5.deep.alpha, box });
+      // (in winter, ice along its banks: ripples and white water only in the open channel between)
+      flowMarks(w, box);
       if (w.shelves?.length) iceAlong(w, box);
     }
+  }
+  /**
+   * Ripples drifting down a running water (short light strokes along its flow, now and then) and white water where
+   * it runs over stones: a broken band of foam across it with a stone or two showing, every so often by chance.
+   */
+  function flowMarks(w, box) {
+    const R = W5.ripple, F = W5.riffle, pts = resample(w.path, R.step);
+    const ws = Array.isArray(w.widths) && w.widths.length === w.path.length ? w.widths : null;
+    const widthAt = (p) => { if (!ws) return w.width ?? 1; let best = Infinity, at = 0; w.path.forEach((q, i) => { const d = Math.hypot(q[0] - p[0], q[1] - p[1]); if (d < best) { best = d; at = i; } }); return ws[at]; };
+    const strokes = [], foam = [], stones = [];
+    // (where the white water lies is worked out along the whole water, the same in every tile; only what's near this
+    // tile is drawn)
+    let since = 0;
+    for (let i = 1; i < pts.length - 1; i++) {
+      const p = pts[i];
+      since += R.step;
+      const riffle = since >= F.every && hashHere(p[0], p[1], 35) < F.chance && widthAt(p) <= F.widest;
+      if (riffle) since = 0;
+      if (!meets([p[0], p[1], p[0], p[1]], 2)) continue;
+      const a = Math.atan2(pts[i + 1][1] - pts[i - 1][1], pts[i + 1][0] - pts[i - 1][0]), u = [Math.cos(a), Math.sin(a)], n = [-u[1], u[0]], wd = widthAt(p);
+      if (hashHere(p[0], p[1], 31) < R.chance) {
+        const off = (hashHere(p[0], p[1], 32) - 0.5) * wd * 0.6, len = R.len * (0.6 + hashHere(p[0], p[1], 33) * 0.8), c = [p[0] + n[0] * off, p[1] + n[1] * off];
+        const bend = (hashHere(p[0], p[1], 34) - 0.5) * 0.12;
+        strokes.push([[c[0] - u[0] * len / 2, c[1] - u[1] * len / 2], [c[0] + n[0] * bend, c[1] + n[1] * bend], [c[0] + u[0] * len / 2, c[1] + u[1] * len / 2]]);
+      }
+      // (white water at most every F.every squares, by chance, where the water is narrow enough to run fast)
+      if (riffle) {
+        const k = 3 + Math.floor(hashHere(p[0], p[1], 36) * 3);
+        for (let j = 0; j < k; j++) {
+          const t = ((j + 0.5) / k - 0.5) * wd * 0.85, d = (hashHere(p[0], p[1], 40 + j) - 0.5) * 0.5, c = [p[0] + n[0] * t + u[0] * d, p[1] + n[1] * t + u[1] * d];
+          // (a chevron of foam pointing downstream around each stone)
+          const r0 = F.stone * (0.6 + hashHere(p[0], p[1], 50 + j) * 0.8);
+          stones.push({ c, r: r0, rot: hashHere(p[0], p[1], 60 + j) * 3 });
+          foam.push([[c[0] - u[0] * r0 * 0.3 + n[0] * r0 * 1.6, c[1] - u[1] * r0 * 0.3 + n[1] * r0 * 1.6], [c[0] + u[0] * r0 * 1.4, c[1] + u[1] * r0 * 1.4], [c[0] - u[0] * r0 * 0.3 - n[0] * r0 * 1.6, c[1] - u[1] * r0 * 0.3 - n[1] * r0 * 1.6]]);
+          foam.push([[c[0] + u[0] * r0 * 1.6 + n[0] * r0, c[1] + u[1] * r0 * 1.6 + n[1] * r0], [c[0] + u[0] * r0 * 3, c[1] + u[1] * r0 * 3], [c[0] + u[0] * r0 * 1.6 - n[0] * r0, c[1] + u[1] * r0 * 1.6 - n[1] * r0]]);
+        }
+      }
+    }
+    g.save();
+    g.beginPath();
+    if (w.shelves?.length && Array.isArray(w.channel) && w.channel.length >= 3) sub(g, w.channel); else for (const r of waterBand(w, -0.04)) sub(g, r);
+    g.clip("evenodd");
+    if (strokes.length) soft((k) => { for (const st of strokes) stroke(k, st, R.width); }, "rgb(236,246,250)", { blur: 0.03, alpha: R.alpha, box });
+    if (foam.length) soft((k) => { for (const f of foam) stroke(k, f, F.width); }, "rgb(240,246,248)", { blur: 0.05, alpha: F.alpha, box });
+    for (const st of stones) {
+      g.save(); g.translate(X(st.c[0]), Y(st.c[1])); g.rotate(st.rot);
+      g.fillStyle = "rgb(92,88,80)"; g.beginPath(); g.ellipse(0, 0, st.r * 1.25 * pp, st.r * pp, 0, 0, 2 * Math.PI); g.fill();
+      g.fillStyle = "rgba(220,226,222,0.35)"; g.beginPath(); g.ellipse(-st.r * 0.25 * pp, -st.r * 0.25 * pp, st.r * 0.7 * pp, st.r * 0.5 * pp, 0, 0, 2 * Math.PI); g.fill();
+      g.restore();
+    }
+    g.restore();
   }
   /**
    * Ice along a stream's banks (the layout's shelves either side of its open channel): the shelves' shadow on the
@@ -867,8 +1050,13 @@ function waterPass(brush) {
     const w = L.items.find((i) => i.id === Lv.water);
     const role = w?.frozen ? "water.ice" : `water.${w?.class ?? "stream"}`, box = boxAround(Lv.rings.map(bboxOf), 0.5);
     const inner = offset(Lv.rings, -(edgeSpan({ drop: Lv.shore ?? 10, style: Lv.style }) - 0.1));
-    soft((k) => { k.beginPath(); for (const r of inner) sub(k, r); k.fill("evenodd"); }, tex(role), { blur: 0.06, box });
-    if (!w?.frozen) soft((k) => { k.beginPath(); for (const r of offset(Lv.rings, -1.6)) sub(k, r); k.fill("evenodd"); }, "rgb(8,40,52)", { blur: 1, alpha: 0.3, box });
+    const fillIn = (rings) => (k) => { k.beginPath(); for (const r of rings) sub(k, r); k.fill("evenodd"); };
+    if (w?.frozen) { soft(fillIn(inner), tex(role), { blur: 0.06, box }); continue; }
+    // (as open water anywhere: its bed showing through the shallows, thicker and darker toward the middle)
+    soft(fillIn(inner), tex(`surface.bed.${s}`), { blur: 0.08, box });
+    soft(fillIn(inner), tex(role), { blur: W5.clear.blur, alpha: W5.clear.alpha, box });
+    soft(fillIn(offset(inner, -W5.mid.in)), tex(role), { blur: W5.mid.blur, alpha: W5.mid.alpha, box });
+    soft(fillIn(offset(Lv.rings, -W5.deep.in)), W5.deep.color, { blur: W5.deep.blur, alpha: W5.deep.alpha, box });
   }
 
   // 3a. Reeds along a pond's shallows and lily pads on its water (none when frozen)
@@ -937,6 +1125,21 @@ function waterPass(brush) {
     // (shaded as its downhill side turns from the sun, a little lighter facing it)
     lightFace(e, edgeSpan(e), Math.min(0.75, 0.42 * tiersOf(e.drop)), 0.4, part);
     if (part === "light") return;
+    // (a way up a drop of the ground, a ramp in a cliff or a cut's side: worn earth, and hachures down it, thick at
+    // the top and running to a point, so it reads as a way up at a glance)
+    if (onLand(e)) {
+      const R = BLEND.ramp, span = edgeSpan(e), pts = resample(e.path, R.step), far = shiftRight(pts, span);
+      const bb = boxAround([bboxOf(pts), bboxOf(far)], 0.4);
+      soft((k) => { poly(k, [...pts, ...[...far].reverse()]); k.fill(); }, trodden, { blur: 0.3, alpha: R.worn, noise: () => noiseMask(`ramp-${e.id}`, 1.2, -0.2, 0.4), box: bb });
+      soft((k) => {
+        const top = shiftRight(pts, 0.08);
+        for (let i = 1; i < pts.length - 1; i++) {
+          const dx = pts[i + 1][0] - pts[i - 1][0], dy = pts[i + 1][1] - pts[i - 1][1], Ln = Math.hypot(dx, dy) || 1, u = [dx / Ln, dy / Ln];
+          const reach = span * (i % 2 ? R.long : R.short), t = top[i], tip = [t[0] - u[1] * reach, t[1] + u[0] * reach];
+          poly(k, [[t[0] - u[0] * R.wide, t[1] - u[1] * R.wide], [t[0] + u[0] * R.wide, t[1] + u[1] * R.wide], tip]); k.fill();
+        }
+      }, "rgb(52,40,26)", { blur: 0.02, alpha: R.hachure, box: bb });
+    }
     // (the brow: longer grass a little down from the top; in winter a soft ridge of snow)
     const grass = art(s === "winter" ? "edge.slope.winter" : "edge.grass", 0);
     if (grass) { g.save(); g.globalAlpha = s === "winter" ? 0.8 : 0.55; stripPath(grass, tierPath(e, 0.35, 1)); g.restore(); }
@@ -1077,20 +1280,161 @@ function waterPass(brush) {
     g.drawImage(layer, rx, ry, rw, rh, rx, ry, rw, rh);
     layer.width = layer.height = 1;
   }
-  // (the fall itself: dark water just below the step, white water broken along it)
-  for (const e of edges.filter((x) => x.fall)) {
-    const wb = fallWater(e);
-    if (!wb) continue;
-    g.save(); g.beginPath();
-    for (const r of wb) { r.forEach(([x, y], i) => (i ? g.lineTo(X(x), Y(y)) : g.moveTo(X(x), Y(y)))); g.closePath(); }
-    g.clip();
-    const box = boxAround([bboxOf(e.path)], 1.5), drop = Math.min(1.2, 0.3 + e.drop / 25);
-    soft((kk) => stroke(kk, tierPath(e, drop / 2 + 0.1, 2), drop, "butt"), "rgb(6,14,22)", { blur: 0.25, alpha: 0.35, box });
-    soft((kk) => stroke(kk, tierPath(e, drop + 0.3, 3), 0.8, "butt"), "rgb(214,228,230)", { blur: 0.2, alpha: 0.35, noise: noiseMask("battle-fall2", 0.35, 0.15, 0.5), box });
-    soft((kk) => stroke(kk, tierPath(e, 0.12, 2), 0.3, "butt"), "rgb(232,240,240)", { blur: 0.07, alpha: 0.8, noise: noiseMask("battle-fall", 0.3, -0.05, 0.45), box });
+  // (the fall itself: a tall one's curtain is an overhead tile of its own (overheads), so the map shows the wet rock
+  // behind it, where a token can stand hidden; a low one's is drawn here. Under either, white water churning at its
+  // foot, rings spreading from it, and spray)
+  for (const e of edges.filter((x) => x.fall && meets(bboxOf(x.path), 3))) {
+    // (a frozen fall is ice like the rest of its water)
+    const w = waterOf.get(e.water), cu = w && !w.frozen ? fallCurtain(e, w) : null;
+    if (!cu) continue;
+    const box = boxAround([bboxOf(cu.rings.flat())], 2.5), FL = BLEND.falls;
+    const fillIn = (rings) => (k) => { k.beginPath(); for (const r of rings) sub(k, r); k.fill("evenodd"); };
+    if (e.drop >= FALLS.tile) soft(fillIn(cu.rings), "rgb(16,20,22)", { blur: 0.08, alpha: FL.behind, box });
+    else paintFalls(g, cu, w, { X, Y, pp, water: tex(`water.${w.class}`), seed: brush.seedN });
+    g.save();
+    g.beginPath(); for (const r of waterBand(w, 0.05)) sub(g, r); g.clip("evenodd");
+    const [fx, fy] = cu.foot[Math.floor(cu.foot.length / 2)], half = cu.half;
+    // (spreading rings below it, then the churn and the spray)
+    soft((k) => { for (let i = 1; i <= 3; i++) { k.beginPath(); k.ellipse(X(fx + cu.down[0] * i * 0.35), Y(fy + cu.down[1] * i * 0.35), (half + i * 0.45) * pp, (half * 0.6 + i * 0.4) * pp, Math.atan2(cu.down[1], cu.down[0]) + Math.PI / 2, 0, 2 * Math.PI); k.lineWidth = 0.04 * pp; k.stroke(); } }, "rgb(236,246,250)", { blur: 0.04, alpha: FL.rings, box });
+    soft((k) => { for (const [x, y, r] of cu.churn) { k.beginPath(); k.arc(X(x), Y(y), r * pp, 0, 2 * Math.PI); k.fill(); } }, "rgb(240,246,248)", { blur: 0.06, alpha: FL.churn, box });
     g.restore();
+    soft((k) => { k.beginPath(); k.ellipse(X(fx + cu.down[0] * 0.3), Y(fy + cu.down[1] * 0.3), (half + 0.6) * pp, (half * 0.7 + 0.5) * pp, Math.atan2(cu.down[1], cu.down[0]) + Math.PI / 2, 0, 2 * Math.PI); k.fill(); }, "rgb(236,244,246)", { blur: 0.45, alpha: FL.spray, box });
   }
   Object.assign(brush, { plain, drops: land.length ? { edges: land, draw: drops } : null });
+}
+
+/**
+ * 4. A ford: where a way runs through open water, the water runs over it, shallow, so the way shows under it; ripples
+ * across it, white water spilling off its downstream side, and a line of stepping stones along its upstream side.
+ */
+function fordsPass(brush) {
+  const { X, Y, bboxOf, hashHere, items, meets, pp, soft, stroke, sub, tex, ways } = brush;
+  const fords = items("crossing").filter((c) => c.class === "ford" && Array.isArray(c.at) && !c.frozen && meets([c.at[0], c.at[1], c.at[0], c.at[1]], 4));
+  if (!fords.length) return;
+  const F = BLEND.ford, g = brush.g;
+  const running = items("water").filter((w) => !w.frozen && Array.isArray(w.path) && w.path.length >= 2);
+  for (const c of fords) {
+    const near = (path) => distanceToPath(c.at, path);
+    const w = running.filter((x) => near(x.path) < (x.width ?? 1) / 2 + 1.5).sort((a, b) => near(a.path) - near(b.path))[0];
+    if (!w) continue;
+    const way = ways.filter((x) => near(x.path) < (x.width ?? 1) / 2 + 1).sort((a, b) => near(a.path) - near(b.path))[0];
+    // (the way's line through the ford, or the crossing's own across the water)
+    const a = ((c.angle ?? 0) * Math.PI) / 180, hl = (c.length ?? 2) / 2 + (w.width ?? 1);
+    const line = way ? way.path : [[c.at[0] - Math.cos(a) * hl, c.at[1] - Math.sin(a) * hl], [c.at[0] + Math.cos(a) * hl, c.at[1] + Math.sin(a) * hl]];
+    const hw = way ? (way.width ?? 1) / 2 : (c.width ?? 2) / 2;
+    const reach = (w.width ?? 1) / 2 + hw + 1.5, around = [[c.at[0] - reach, c.at[1] - reach], [c.at[0] + reach, c.at[1] - reach], [c.at[0] + reach, c.at[1] + reach], [c.at[0] - reach, c.at[1] + reach]];
+    const water = intersect(waterBand(w, 0.02), [around]);
+    const wet = intersect(water, bands([{ path: line, half: hw + 0.1 }]));
+    if (!wet.length) continue;
+    const box = [c.at[0] - reach, c.at[1] - reach, c.at[0] + reach, c.at[1] + reach];
+    const fillIn = (rings) => (k) => { k.beginPath(); for (const r of rings) sub(k, r); k.fill("evenodd"); };
+    // (the water over the way: thin, the way under it)
+    soft(fillIn(wet), tex(`water.${w.class}`), { blur: 0.12, alpha: F.water, box });
+    soft(fillIn(wet), "rgb(8,38,52)", { blur: 0.2, alpha: F.tint, box });
+    // (which way the water runs here, and the way's two sides: the downstream one, where it spills off, and the other)
+    let best = Infinity, at = 1;
+    for (let i = 1; i < w.path.length; i++) { const d = distanceToPath(c.at, [w.path[i - 1], w.path[i]]); if (d < best) { best = d; at = i; } }
+    const flow = [w.path[at][0] - w.path[at - 1][0], w.path[at][1] - w.path[at - 1][1]], fl = Math.hypot(...flow) || 1;
+    const fine = resample(line, 0.25).filter((p) => distanceToPath(p, [c.at, c.at]) < reach + 1);
+    if (fine.length < 2) continue;
+    const right = shiftRight(fine, hw), mid = fine[Math.floor(fine.length / 2)], rm = right[Math.floor(right.length / 2)];
+    const down = ((rm[0] - mid[0]) * flow[0] + (rm[1] - mid[1]) * flow[1]) / fl > 0 ? 1 : -1;
+    const lip = shiftRight(fine, down * (hw + 0.02)), upper = shiftRight(fine, -down * (hw - 0.25));
+    g.save();
+    g.beginPath(); for (const r of water) sub(g, r); g.clip("evenodd");
+    // (white water broken along the downstream side, and a darker line just past it where it falls off the bar)
+    soft((k) => stroke(k, shiftRight(fine, down * (hw + 0.28)), 0.3, "butt"), "rgb(8,38,52)", { blur: 0.15, alpha: F.shade, box });
+    soft((k) => stroke(k, lip, F.lip, "butt"), "rgb(240,246,248)", { blur: 0.06, alpha: F.foam, noise: () => brush.noiseMask("battle-ford", 0.25, -0.05, 0.4), box });
+    // (ripples across the ford, upstream to down)
+    const u = [flow[0] / fl, flow[1] / fl], n = [-u[1], u[0]];
+    const rip = [];
+    for (let t = -hw + 0.3; t < hw - 0.1; t += F.rippleStep) {
+      const row = shiftRight(fine, t);
+      for (let i = 0; i < row.length; i += 3) {
+        const o = row[i];
+        if (hashHere(o[0], o[1], 71) > 0.55) continue;
+        rip.push([[o[0] - n[0] * 0.22, o[1] - n[1] * 0.22], [o[0] + u[0] * 0.07, o[1] + u[1] * 0.07], [o[0] + n[0] * 0.22, o[1] + n[1] * 0.22]]);
+      }
+    }
+    if (rip.length) soft((k) => { for (const r of rip) stroke(k, r, 0.03); }, "rgb(236,246,250)", { blur: 0.03, alpha: F.ripple, box });
+    g.restore();
+    // (stepping stones along its upstream side, across the water only)
+    const inWater = (p) => water.some((r) => pointInPolygon(p, r));
+    for (const p of resample(upper, F.stoneStep)) {
+      if (!inWater(p) || !meets([p[0], p[1], p[0], p[1]], 1)) continue;
+      const r0 = F.stone * (0.8 + hashHere(p[0], p[1], 81) * 0.45), rot = hashHere(p[0], p[1], 82) * 3;
+      g.save(); g.translate(X(p[0]), Y(p[1])); g.rotate(rot);
+      g.shadowColor = "rgba(6,16,24,0.45)"; g.shadowBlur = pp * 0.06; g.shadowOffsetX = SHADOW[0] * pp * 0.05; g.shadowOffsetY = SHADOW[1] * pp * 0.05;
+      g.fillStyle = "rgb(112,106,96)"; g.beginPath(); g.ellipse(0, 0, r0 * 1.15 * pp, r0 * pp, 0, 0, 2 * Math.PI); g.fill();
+      g.shadowColor = "transparent";
+      g.fillStyle = "rgba(226,230,224,0.35)"; g.beginPath(); g.ellipse(-r0 * 0.25 * pp, -r0 * 0.25 * pp, r0 * 0.65 * pp, r0 * 0.5 * pp, 0, 0, 2 * Math.PI); g.fill();
+      g.strokeStyle = "rgba(236,246,250,0.5)"; g.lineWidth = Math.max(1, pp * 0.025); g.beginPath(); g.ellipse(0, 0, r0 * 1.3 * pp, r0 * 1.15 * pp, 0, 0.3, 2.6); g.stroke();
+      g.restore();
+    }
+  }
+}
+
+/**
+ * 4a. Smooth ground (ground.mjs): its field shaded as it turns to the sun or from it, over the ground and the ways on
+ * it (not over water, a stream's bed, a cut or a height of hard edges, each flat ground of its own), then each band's
+ * outline, so a token's elevation steps can be read: a thin dark line, lit on its uphill side.
+ */
+function hillsPass(brush) {
+  const { H, L, W, X, Y, bboxOf, items, meets, pp, sub, x0, y0, wx1, wy1 } = brush;
+  const ground = L.items.find((i) => i.kind === "slopes" && Array.isArray(i.mounds));
+  if (!ground || !ground.mounds.some((m) => m.rings.some((r) => meets(bboxOf(r), m.reach + 1)))) return;
+  const F = fieldOf(ground), B = BLEND.hills, st = B.sample;
+  const ax = Math.floor(x0 / st) * st - 2 * st, ay = Math.floor(y0 / st) * st - 2 * st;
+  const nx = Math.ceil((wx1 - ax) / st) + 3, ny = Math.ceil((wy1 - ay) / st) + 3;
+  const dark = new OffscreenCanvas(nx, ny), light = new OffscreenCanvas(nx, ny);
+  const di = dark.getContext("2d").createImageData(nx, ny), li = light.getContext("2d").createImageData(nx, ny);
+  // (the sun's way: shadows fall toward SHADOW)
+  const sun = [-SHADOW[0] / Math.hypot(...SHADOW), -SHADOW[1] / Math.hypot(...SHADOW)], h = 0.4;
+  let any = false;
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+    const x = ax + i * st, y = ay + j * st;
+    // (the grade in feet a foot, downhill: a square is 5 ft)
+    const gx = (F.at(x + h, y) - F.at(x - h, y)) / (2 * h * 5), gy = (F.at(x, y + h) - F.at(x, y - h)) / (2 * h * 5);
+    if (!gx && !gy) continue;
+    any = true;
+    const lit = -(gx * sun[0] + gy * sun[1]), k = (j * nx + i) * 4;
+    di.data[k] = 14; di.data[k + 1] = 20; di.data[k + 2] = 34; di.data[k + 3] = Math.min(B.most, Math.max(0, -lit * B.dark)) * 255;
+    li.data[k] = 255; li.data[k + 1] = 246; li.data[k + 2] = 214; li.data[k + 3] = Math.min(B.most, Math.max(0, lit * B.light)) * 255;
+  }
+  if (!any) return;
+  dark.getContext("2d").putImageData(di, 0, 0); light.getContext("2d").putImageData(li, 0, 0);
+  const g = brush.g;
+  g.save();
+  // (kept off water, beds, cuts and hard-edged heights)
+  const flat = items("level").filter((Lv) => !Lv.grade && meets(bboxOf(Lv.rings.flat()), 1)).flatMap((Lv) => Lv.rings);
+  const wet = items("water").flatMap((w) => (Array.isArray(w.poly) && w.poly.length >= 3 ? [w.poly] : Array.isArray(w.path) && w.path.length >= 2 ? waterBand(w, 0.1) : []));
+  const off = [...flat, ...wet].filter((r) => r.length >= 3);
+  if (off.length) { g.beginPath(); g.rect(0, 0, W, H); for (const r of union(off)) sub(g, r); g.clip("evenodd"); }
+  g.imageSmoothingEnabled = true;
+  g.filter = `blur(${Math.max(0.5, B.blur * pp)}px)`;
+  const at = [X(ax) - (st * pp) / 2, Y(ay) - (st * pp) / 2, nx * st * pp, ny * st * pp];
+  g.drawImage(dark, ...at);
+  g.globalCompositeOperation = "soft-light";
+  g.drawImage(light, ...at);
+  g.filter = "none"; g.globalCompositeOperation = "source-over";
+  dark.width = dark.height = light.width = light.height = 1;
+  // Each band's outline, in the same clip: dark, with a lit line just uphill of it
+  const C = B.contour;
+  for (const Lv of items("level").filter((x) => x.grade && meets(bboxOf(x.rings.flat()), 1))) {
+    for (const r of Lv.rings) {
+      const ring = [...r, r[0]];
+      // (uphill is inside a ring, but outside a hole, and the other way around for a dip's band: which side is in, by
+      // the ring's own turn)
+      const hole = Lv.rings.filter((o) => o !== r && pointInPolygon(r[0], o)).length % 2 === 1;
+      let a = 0; for (let i = 0; i < r.length; i++) { const p = r[i], q = r[(i + 1) % r.length]; a += p[0] * q[1] - q[0] * p[1]; }
+      const into = ((a > 0) !== hole ? 1 : -1) * (Lv.elevation < 0 ? -1 : 1);
+      g.save(); g.lineJoin = "round"; g.lineWidth = C.width * pp;
+      g.strokeStyle = `rgba(255,248,220,${C.light})`; g.beginPath(); shiftRight(ring, into * C.width * 1.5).forEach(([x, y], i) => (i ? g.lineTo(X(x), Y(y)) : g.moveTo(X(x), Y(y)))); g.stroke();
+      g.strokeStyle = `rgba(40,34,22,${C.alpha})`; g.beginPath(); ring.forEach(([x, y], i) => (i ? g.lineTo(X(x), Y(y)) : g.moveTo(X(x), Y(y)))); g.stroke();
+      g.restore();
+    }
+  }
+  g.restore();
 }
 
 /**
@@ -1774,7 +2118,7 @@ function farmsAndDocksPass(brush) {
   }
 }
 
-const PASSES = [groundPass, undergroundPass, reliefPass, wornPass, waterPass, farmsAndDocksPass, waysPass, dropsPass, squaresPass, gardensPass, yardsPass, fountainsPass, buildingsPass, propsPass, gradePass];
+const PASSES = [groundPass, undergroundPass, reliefPass, wornPass, waterPass, farmsAndDocksPass, waysPass, fordsPass, hillsPass, dropsPass, squaresPass, gardensPass, yardsPass, fountainsPass, buildingsPass, propsPass, gradePass];
 
 
 /**
@@ -1817,6 +2161,19 @@ export function overheads(layout) {
     // (crowns above the highest ground their trees stand on)
     const up = Math.max(0, ...ts.map((t) => levelAt(levelItems, [t.x, t.y])));
     if (ok(box)) out.push({ name: `canopy-${String(++n).padStart(3, "0")}`, kind: "canopy", box, ids: ts.map((t) => t.id), elevation: OVERHEAD_ELEVATION.canopy + up });
+  }
+  // (a tall waterfall's curtain, at the height of the ground at its top: a token below it or behind it is under it)
+  n = 0;
+  const waters = new Map(layout.items.filter((i) => i.kind === "water" && Array.isArray(i.path)).map((w) => [w.id, w]));
+  const dry = levelItems.filter((Lv) => !Lv.bed);
+  for (const e of layout.items.filter((i) => i.kind === "edge" && i.fall && i.drop >= FALLS.tile)) {
+    const w = waters.get(e.water), cu = w && !w.frozen ? fallCurtain(e, w) : null;
+    if (!cu) continue;
+    const pts = cu.rings.flat(), box = clip([Math.min(...pts.map((p) => p[0])) - 0.1, Math.min(...pts.map((p) => p[1])) - 0.1, Math.max(...pts.map((p) => p[0])) + 0.1, Math.max(...pts.map((p) => p[1])) + 0.1]);
+    // (the top: the highest ground beside its brink, a little way up from it on either side of the water)
+    const m = cu.lip[Math.floor(cu.lip.length / 2)], u = [cu.down[1], -cu.down[0]];
+    const top = Math.max(e.high, ...[-1, 1].map((sg) => levelAt(dry, [m[0] + u[0] * sg * (cu.half + 1.2) - cu.down[0] * 0.6, m[1] + u[1] * sg * (cu.half + 1.2) - cu.down[1] * 0.6])));
+    if (ok(box)) out.push({ name: `falls-${String(++n).padStart(3, "0")}`, kind: "falls", box, ids: [e.id], elevation: top });
   }
   return out;
 }
@@ -1899,6 +2256,17 @@ export function paintOverhead(ctx, piece) {
       g.shadowColor = `rgba(16,24,40,${BLEND.props.alpha})`; g.shadowBlur = pp * BLEND.props.blur; g.shadowOffsetX = SHADOW[0] * pp * BLEND.props.offset * 3; g.shadowOffsetY = SHADOW[1] * pp * BLEND.props.offset * 3;
       g.drawImage(im, (-w / 2) * pp, (-h / 2) * pp, w * pp, h * pp);
       g.restore();
+    }
+    return;
+  }
+  if (piece.kind === "falls") {
+    for (const e of L.items.filter((i) => i.kind === "edge" && ids.has(i.id))) {
+      const w = L.items.find((i) => i.kind === "water" && i.id === e.water), cu = w ? fallCurtain(e, w) : null;
+      if (!cu) continue;
+      const im = art(`water.${w.class}`, 0);
+      let water = "rgb(70,112,124)";
+      if (im) { water = g.createPattern(im, "repeat"); water.setTransform(new DOMMatrix().translate(-x0 * pp, -y0 * pp).scale(pp / ART_PX)); }
+      paintFalls(g, cu, w, { X, Y, pp, water, seed: seedNumber(L) });
     }
     return;
   }

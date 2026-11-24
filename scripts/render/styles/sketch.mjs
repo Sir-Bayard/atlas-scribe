@@ -138,7 +138,8 @@ export function paint(ctx) {
   const boundWidth = { hedge: 0.08, balk: 0.12, clipped: 0.16 };
   for (const b of items("boundary")) stroke(b.path, boundWidth[b.class] ?? 0.04, boundColor[b.class] ?? boundColor.fence);
   for (const w of items("wall").filter((w) => !w.thickness && w.class !== "watergate")) stroke(w.path, 0.13, mix(col(`stone.rough.${s}`), [60, 60, 60], 0.2), 1.5);
-  // Height on a battle map: each level's ground lighter the higher it stands and darker the lower, then each edge as
+  // Height on a battle map: each level's ground lighter the higher it stands and darker the lower (smooth ground's
+  // bands outlined), then each edge as
   // a band toward its low side (a cliff in its rock's color, a bank in earth, a slope as a faint shade), the top of
   // a cliff or bank drawn hard
   for (const Lv of items("level")) {
@@ -147,6 +148,12 @@ export function paint(ctx) {
     g.beginPath();
     for (const ring of Lv.rings) ring.forEach(([x, y], i) => (i ? g.lineTo(X(x), Y(y)) : g.moveTo(X(x), Y(y))));
     g.fill("evenodd");
+    // (smooth ground's bands outlined thin, as contours)
+    if (Lv.grade) {
+      g.save(); g.strokeStyle = "rgba(70,60,44,0.45)"; g.lineWidth = Math.max(1, 0.04 * pp); g.beginPath();
+      for (const ring of Lv.rings) { ring.forEach(([x, y], i) => (i ? g.lineTo(X(x), Y(y)) : g.moveTo(X(x), Y(y)))); g.closePath(); }
+      g.stroke(); g.restore();
+    }
   }
   const ROCK = { earthy: "rgb(150,136,116)", slate: "rgb(128,130,134)", mossy: "rgb(118,128,104)" };
   const edges = items("edge");

@@ -101,7 +101,8 @@ export const TYPES = {
   },
   height: {
     // On a battle map: ground standing higher or lower than around it (a rise, a ledge, a hollow), its height in feet
-    // (below the ground around for a hollow), its edge a cliff, a steep bank or a walkable slope
+    // (below the ground around for a hollow), its edge a cliff, a steep bank or a walkable slope (a slope all around
+    // makes it smooth ground: layout/ground.mjs)
     geometry: "shape",
     fields: {
       name: str(),

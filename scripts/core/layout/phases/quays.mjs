@@ -2,14 +2,14 @@
 import { bandPieces } from "../walls.mjs";
 import { layDock, shoreRuns } from "../docks.mjs";
 import { seedOf } from "../../seeds.mjs";
-import { shoreLife } from "../shores.mjs";
+import { shoreLife, streamReeds } from "../shores.mjs";
 
 /**
  * Quays and wharves along the water's edge (ways that houses front and streets start from), piers and jetties out
  * into it; then each lake's or sea's shore where no quay covers it, and the reeds and lily pads along it
  */
 export function quays(ctx) {
-  const { H, W, bodies, items, notes, plan, space, sq, streamFor, ways, winter } = ctx;
+  const { H, W, battle, bodies, items, notes, plan, space, sq, streamFor, ways, winter } = ctx;
   const runsSq = items.filter((i) => i.kind === "water" && i.path);
   const quayEdges = [];
   const docks = []; ctx.docks = docks;
@@ -43,5 +43,15 @@ export function quays(ctx) {
     const life = shoreLife({ body: b, r: streamFor(b.id).fork("life"), docks, seed: seedOf(plan, b.id), W, H, winter });
     life.reeds.forEach((t, k) => items.push({ kind: "reed", id: `${b.id}/r${k + 1}`, from: b.id, ...t }));
     life.lilies.forEach((t, k) => items.push({ kind: "lily", id: `${b.id}/l${k + 1}`, from: b.id, ...t }));
+  }
+  // On a battle map, reeds along a stream's banks, clear of its crossings and falls
+  if (battle) {
+    const avoid = [
+      ...items.filter((i) => i.kind === "crossing" && Array.isArray(i.at)).map((c) => [c.at[0], c.at[1], Math.max(c.length ?? 2, c.width ?? 2) / 2 + 1]),
+      ...items.filter((i) => i.kind === "edge" && i.fall).flatMap((e) => e.path.map((p) => [p[0], p[1], 2.2])),
+    ];
+    for (const w of runsSq.filter((x) => x.class === "stream" && Array.isArray(x.path))) {
+      streamReeds({ w, r: streamFor(w.id).fork("reeds"), seed: seedOf(plan, w.id), W, H, avoid }).forEach((t, k) => items.push({ kind: "reed", id: `${w.id}/r${k + 1}`, from: w.id, ...t }));
+    }
   }
 }
