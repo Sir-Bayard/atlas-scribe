@@ -309,15 +309,17 @@ export function briefPlan(input = {}, opts = {}) {
       const fall = cliffEdge && crossingOf(path, cliffEdge);
       let pool = null;
       if (fall) {
-        const P = [fall[0], fall[1] + (cliffTop ? 1 : -1) * poolOff(cliffFt, POOL.r)];
+        const P = awayFrom([fall[0], fall[1] + (cliffTop ? 1 : -1) * poolOff(cliffFt, POOL.r)], cliffEdge, poolOff(cliffFt, POOL.r), cliffTop ? 1 : -1);
         const clear = P[1] > POOL.r + 0.5 && P[1] < H - POOL.r - 0.5 && sitePts.every((q) => Math.hypot(q[0] - P[0], q[1] - P[1]) > POOL.r + 3 + (q[2] ?? 0)) && (!road || nearPath(P, road.path) > roadBand + POOL.r + 0.8);
-        if (clear) { pool = P; path = poolOn(path, P, POOL.r); }
+        if (clear) pool = P;
       }
       // (it rises on the high ground: a cliff along the map's foot has its stream run up the map)
       if (fall && !cliffTop) path = path.slice().reverse();
-      features.push({ id: "stream", type: "water", class: "stream", path: path.map(pt) });
+      const w = pool ? poolStream(path, pool, POOL.r) : null;
+      if (w) path = w.path;
+      features.push({ id: "stream", type: "water", class: "stream", path: path.map(pt), ...(w ? { widths: w.widths } : {}) });
       taken.push({ path, half: 2.4 });
-      if (pool) { features.push({ id: "pool", type: "height", height: POOL.ft, edge: "bank", shape: roundish(r, pool, POOL.r) }); taken.push({ at: pool, r: POOL.r + 1 }); }
+      if (pool) taken.push({ at: pool, r: POOL.r + 1 });
       const hit = road && crossingOf(road.path, path);
       if (hit) features.push({ id: "crossing", type: "crossing", class: road.cls === "highway" ? "bridge" : "footbridge", at: pt(hit) });
     }
@@ -464,19 +466,36 @@ function unknownKeys(input, b) {
 }
 
 /**
- * A plunge pool where a stream falls over a cliff: its radius and its gap below the cliff's edge in squares, and its
- * floor in feet (a hollow the stream fills); a gully's depth into the high ground and the least the high ground's
- * depth for one; scatter's least share kept far from the map's focus.
+ * A pool on a stream (where it falls over a cliff, or a pond asked for): its radius and its gap below the cliff's edge
+ * in squares, and the stream's own width in feet (the pool is the stream widened, so its bed, banks and water run on
+ * unbroken); a gully's depth into the high ground and the least the high ground's depth for one; scatter's least share
+ * kept far from the map's focus.
  */
-const POOL = { r: 2.2, gap: 0.3, ft: -5 };
-/** How far a pool's middle lies below a cliff's edge of ft feet: the cliff's art on its low side, the gap, the pool's rim at its widest. */
-const poolOff = (ft, rad) => edgeSpan({ drop: ft, style: "cliff" }) + POOL.gap + rad * 1.12;
+const POOL = { r: 3, gap: 0.3, stream: 15 };
+/** How far a pool's middle lies below a cliff's edge of ft feet: the cliff's art on its low side, the gap, the pool's radius. */
+const poolOff = (ft, rad) => edgeSpan({ drop: ft, style: "cliff" }) + POOL.gap + rad;
 const GULLY = { depth: 6, least: 9.5 };
 const SCATTER_FOCUS = { least: 0.3 };
 
-/** A rough round shape of ten corners about c, its radius rad give or take a little. */
-function roundish(r, c, rad) {
-  return Array.from({ length: 10 }, (_, i) => { const a = (i / 10) * 2 * Math.PI, d = rad * r.range(0.85, 1.12); return pt([c[0] + Math.cos(a) * d, c[1] + Math.sin(a) * d]); });
+/**
+ * A stream through a pool at P of radius rad: its path through P with points every half square near it, and a width
+ * in feet at each point, swelling from the stream's own to the pool's across. Returns { path, widths }.
+ */
+function poolStream(path, P, rad) {
+  const through = poolOn(path, P, rad), out = [through[0]];
+  for (let i = 1; i < through.length; i++) {
+    const a = through[i - 1], b = through[i], L = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    const near = nearPath(P, [a, b]) < rad + 1.5, n = near ? Math.max(1, Math.ceil(L / 0.5)) : 1;
+    for (let k = 1; k <= n; k++) out.push([a[0] + ((b[0] - a[0]) * k) / n, a[1] + ((b[1] - a[1]) * k) / n]);
+  }
+  const widths = out.map((q) => { const d = Math.hypot(q[0] - P[0], q[1] - P[1]); return Math.round(Math.max(POOL.stream, d < rad ? 10 * Math.sqrt(rad * rad - d * d) : 0)); });
+  return { path: out, widths };
+}
+/** P moved along y by dy steps until it lies at least need from a line (a cliff's edge winding back toward it). */
+function awayFrom(P, line, need, dy) {
+  const q = [...P];
+  for (let k = 0; k < 40 && nearPath(q, line) < need; k++) q[1] += 0.2 * dy;
+  return q;
 }
 /** A path through P: its points within rad of P dropped and P put where it falls along the path. */
 function poolOn(path, P, rad) {
@@ -521,8 +540,8 @@ function through(r, pts, amp = 1, step = 7) {
  *     cliff's edge a slope) or a gully (a notch into the high ground with a slope at its head);
  *   - the cliff along the map's top, deep enough to leave room under it;
  *   - the stream down the map, rising on the cliff and falling over its edge into a pool, then crossing the road (a
- *     footbridge) at the focus, or past a fork's or a crossing's second road; a pond asked for is the pool, or
- *     lies on the stream.
+ *     footbridge) at the focus, or past a fork's or a crossing's second road; the pool is the stream widened; a pond
+ *     asked for is the pool made bigger, or a pool on the stream.
  * Returns { road, features, taken, meets: [{ kind, at }], pond (whether the pond is made) }; noRoom(what) says what
  * was left out.
  */
@@ -548,7 +567,7 @@ function composeWild(b, base, W, H, has, noRoom) {
   let edge = null, depth = 0, gully = false, cliffFt = 0;
   if (wantCliff) {
     cliffFt = 5 * rc.int(3) + 15;
-    const roomAbove = (wantRoad ? roadY - band - 1 : H * 0.75) - (wantStream ? poolOff(cliffFt, POOL.r) + POOL.r * 1.12 + 1 : 3);
+    const roomAbove = (wantRoad ? roadY - band - 1 : H * 0.75) - (wantStream ? poolOff(cliffFt, POOL.r) + POOL.r + 1 : 3);
     depth = Math.min(H * rc.range(0.24, 0.32), roomAbove);
     if (depth < 3.5) noRoom("a cliff");
     else {
@@ -628,23 +647,23 @@ function composeWild(b, base, W, H, has, noRoom) {
       let xE = sx + rs.range(-1.5, 1.5);
       if (ramp && Math.abs(xE - ramp.at[0]) < hw + POOL.r + 2.5) xE = ramp.at[0] + Math.sign(xE - ramp.at[0] || 1) * (hw + POOL.r + 2.5);
       xE = Math.max(3, Math.min(W - 3, xE));
-      if (has("pond")) poolR = POOL.r * 1.35;
-      const room = (R) => { const P = [xE, yE(xE) + poolOff(cliffFt, R)]; return P[1] + R * 1.12 + 0.8 < (main ? S[1] - band : H - 1) ? P : null; };
+      if (has("pond")) poolR = POOL.r * 1.3;
+      const room = (R) => { const P = awayFrom([xE, yE(xE) + poolOff(cliffFt, R)], edge, poolOff(cliffFt, R), 1); return P[1] + R + 0.8 < (main ? S[1] - band : H - 1) ? P : null; };
       pool = room(poolR) ?? (poolR > POOL.r ? room((poolR = POOL.r)) : null);
       pts = [[xE + rs.range(-2, 2), -2], [xE, yE(xE) - 2], ...(pool ? [pool] : [[xE, yE(xE) + 2]]), ...(main ? [S] : []), [sx + rs.range(-4, 4), H + 2]];
     } else pts = [[sx + rs.range(-4, 4), -2], ...(main ? [S] : [[sx, H / 2]]), [sx + rs.range(-4, 4), H + 2]];
     let path = through(rs, pts, 0.9);
     // (a pond asked for with no cliff to fall from lies on the stream, clear of the road)
     if (!edge && has("pond")) {
-      const R = rs.range(2.6, 3.6);
+      const R = rs.range(3.2, 4.2);
       const at = path.filter((p) => p[1] > R + 1.5 && p[1] < H - R - 1.5 && p[0] > R + 1 && p[0] < W - R - 1 && (!main || nearPath(p, main) > band + R + 2) && (!second || nearPath(p, second) > half + R + 2));
       if (at.length) { pool = rs.pick(at); poolR = R; }
     }
-    if (pool) path = poolOn(path, pool, poolR);
-    out.features.push({ id: "stream", type: "water", class: "stream", path: path.map(pt) });
+    const w = pool ? poolStream(path, pool, poolR) : null;
+    if (w) path = w.path;
+    out.features.push({ id: "stream", type: "water", class: "stream", path: path.map(pt), ...(w ? { widths: w.widths } : {}) });
     out.taken.push({ path, half: 2.4 });
     if (pool) {
-      out.features.push({ id: has("pond") ? "pond" : "pool", type: "height", height: POOL.ft, edge: "bank", shape: roundish(rs, pool, poolR) });
       out.taken.push({ at: pool, r: poolR + 1 });
       out.pond = has("pond");
     }
