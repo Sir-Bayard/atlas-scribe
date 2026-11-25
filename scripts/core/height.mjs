@@ -154,6 +154,12 @@ export function heightRegions(layout) {
     const dp = deep.length ? withHoles(clip(offDecks(deep))) : [];
     if (dp.length) out.push({ kind: "deep", name: titleCase(`Deep water (${name}, swim)`), polys: dp, top: surface, cost: COST.deep });
   }
+  // A flood (a battle map's state, chunk 11): its water over the ground outside the buildings, up to its depth; deep
+  // enough to swim at 5 ft
+  for (const f of items.filter((i) => i.kind === "flood" && Array.isArray(i.rings) && i.rings.length)) {
+    const polys = withHoles(clip(offDecks(f.rings))), deep = (f.depth ?? 0) >= 5;
+    if (polys.length) out.push({ kind: deep ? "deep" : "shallow", name: deep ? `Floodwater (${f.depth} ft, swim)` : `Floodwater (${f.depth} ft)`, polys, top: f.depth ?? 0, cost: deep ? COST.deep : COST.shallow });
+  }
   // Rough ground: each square a bush, a fern or loose rock stands on, as difficult terrain (on the ground's level there)
   const rough = new Map();
   for (const i of items.filter((x) => x.kind === "prop" && SQUARES.rough[x.class] && Number.isFinite(x.x) && Number.isFinite(x.y) && !(x.floor > 0))) {

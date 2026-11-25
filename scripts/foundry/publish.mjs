@@ -79,7 +79,8 @@ export async function publish({ plan, image, width, height, folder, layout = nul
   // (a battle map is one by its layout, or by its plan when it couldn't be laid out again for a publish by path)
   const battle = (layout?.kind ?? plan.kind) === "battle";
   let weather = opts.weather ?? (battle && (layout?.season ?? plan.season) === "winter" ? "snow" : "");
-  if (weather === "none") weather = "";
+  // (an overcast sky is in the picture only: Foundry has no effect for it)
+  if (weather === "none" || weather === "overcast") weather = "";
   if (weather && !(weather in (CONFIG.weatherEffects ?? {}))) {
     warnings.push(`The weather "${weather}" isn't one this world offers, so the scene has none.`);
     weather = "";
@@ -855,6 +856,8 @@ export function battleRoofs(layout, sceneX, sceneY, pps, plan) {
   const pts = (ring) => ring.flatMap(([x, y]) => [Math.round(sceneX + x * pps), Math.round(sceneY + y * pps)]);
   const out = [];
   for (const parts of groups.values()) {
+    // (a ruin's or a burned building's roof has fallen in: open to the sky, no roof and no indoors)
+    if (parts.every((b) => b.roofless)) continue;
     const pieces = shapes(union(parts.map(footprint))).filter((p) => p.outer.length >= 3);
     if (!pieces.length) continue;
     // (its roof at its height above the ground it stands on: a house on a rise has its roof up with it)

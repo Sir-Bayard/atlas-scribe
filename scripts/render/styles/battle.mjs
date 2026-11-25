@@ -23,7 +23,7 @@ import { fieldOf } from "../../core/layout/ground.mjs";
 import { TRUNK } from "../../core/layout/trunks.mjs";
 import { firesOf } from "../../core/layout/paths.mjs";
 import { paintRoof } from "./textured.mjs";
-import { groundOf, levelAt, deckOf } from "../../core/height.mjs";
+import { groundOf, levelAt, deckOf, SQUARES } from "../../core/height.mjs";
 import { union, offset, difference, intersect, bands } from "../../core/lots/poly.mjs";
 import { distanceToPath, pointInPolygon, segmentNearPath } from "../../core/geom.mjs";
 import { offsetPath } from "../../core/layout/walls.mjs";
@@ -100,7 +100,14 @@ export const BLEND = {
   worn: { path: 0.7, blur: 0.3, fire: 2.3, bare: 0.75 },
   mud: { rut: 0.45, step: 2.6, spring: 0.08, autumn: 0.07, summer: 0.02 },
   ford: { water: 0.55, tint: 0.12, shade: 0.3, lip: 0.14, foam: 0.85, ripple: 0.3, rippleStep: 0.55, stone: 0.17, stoneStep: 0.5 },
-  trunk: { broad: ["rgb(96,74,52)", "rgb(70,52,36)", "rgb(138,112,84)"], conifer: ["rgb(104,66,48)", "rgb(74,46,34)", "rgb(146,104,78)"], shadow: 0.35, snow: 0.55 },
+  trunk: { broad: ["rgb(96,74,52)", "rgb(70,52,36)", "rgb(138,112,84)"], conifer: ["rgb(104,66,48)", "rgb(74,46,34)", "rgb(146,104,78)"], charred: ["rgb(40,34,30)", "rgb(24,20,18)", "rgb(70,62,56)"], shadow: 0.35, snow: 0.55 },
+  // (chunk 11's weather and states: rain's puddles (a cell of the lattice they lie on, their chance on a way and on
+  // other bare ground, their size, darkness and the sky's pale reflection in them); a flood's water (its strength,
+  // shallow and deep, its edge's wet line); a fire's scorch (its darkness and blur, its ash) and a ruin's dusty floor)
+  puddle: { cell: 1.6, way: 0.32, bare: 0.2, size: [0.3, 0.75], dark: 0.62, sky: 0.24 },
+  flood: { shallow: 0.6, deep: 0.82, edge: 0.4, deepTint: 0.35 },
+  scorch: { alpha: 0.4, blur: 0.6, floor: 0.6, ash: 0.3 },
+  dust: { alpha: 0.5, inset: 0.22 },
   ramp: { path: 0.55, past: 0.7, sway: 0.35, worn: 0.6, round: 0.45, least: 0.3, shadow: 0.3 },
   falls: { rings: 0.3, churn: 0.55, spray: 0.3, glass: 0.22, brink: 0.6 },
   hills: { sample: 0.125, dark: 1.25, light: 1.5, most: 0.45, blur: 0.12, contour: { width: 0.04, alpha: 0.4, light: 0.25 } },
@@ -111,6 +118,27 @@ export const BLEND = {
   ditch: { blur: 0.2, earth: 0.92, sunk: 0.22, floor: 0.45, floorBlur: 0.35, floorAlpha: 0.4, bankBlur: 0.18, lit: 0.22, shade: 0.6, lip: 0.08, lipAlpha: 0.55 },
   deadEnd: { reach: 2.6, perHalf: 2.2, tip: 0.35, blur: 0.35, alpha: 0.85, bare: 0.75, rag: 0.7, cut: -0.45 },
   ice: { shadow: { width: 0.4, blur: 0.14, alpha: 0.5 }, cracked: 0.55, snow: 0.6, edge: 0.95, edgeWidth: 0.5, drift: { step: 1.3, chance: 0.5, floe: 0.85, icechunk: 0.55, foam: 0.75, foamAlpha: 0.85 } },
+  // (D7: a ragged edge between materials: fine noise moves each edge within its blur, so it wanders at the scale of a
+  // footprint; its scale in squares, how far it moves the edge, how much sharper the edge is kept; an unpaved way's
+  // edge blur, and the pebbles along its edges: how often one may lie, its chance, its size and how far off the edge)
+  rag: { scale: 0.6, amount: 3.2, gain: 2.6, way: 0.3, verge: 0.4, pebble: { step: 0.32, chance: 0.22, size: [0.035, 0.075], spread: 0.2 } },
+  // (B14: the ground laid again turned a quarter in broad patches, so its repeat doesn't show across a field)
+  again: { alpha: 0.55, scale: 9, cut: 0.05, soft: 0.35 },
+  // (D8, L5: ground cover by place: the grass muted a little, broad lusher and drier patches, lusher near water and in
+  // the shade north of a building, drier on a rise)
+  cover: { mute: 0.12, lush: { color: "rgb(150,184,116)", alpha: 0.3, scale: 15, cut: 0.15, soft: 0.35 }, dry: { color: "rgb(206,192,126)", alpha: 0.16, scale: 19, cut: 0.25, soft: 0.35 }, water: { reach: 2.4, alpha: 0.34, blur: 0.9 }, shade: { reach: 1.8, alpha: 0.28, blur: 0.7 }, rise: { alpha: 0.22, blur: 0.6 } },
+  // (L5: a small accent set on open grass, per season: clusters of flowers or fallen leaves on a lattice of cells, none
+  // within clear of a building, way, yard, quarter or water; each cluster's flowers and their size)
+  accent: { cell: 1.7, chance: 0.24, clear: 1.1, spread: 0.3, flowers: [3, 7], size: [0.025, 0.048], leaf: 1.7 },
+  // (L14: rough ground painted on the squares its region lies on: its strength, edge blur and how far past a square)
+  rough: { alpha: 0.5, blur: 0.25, grow: 0.08 },
+};
+
+/** L5: each season's accents: flower colors (spring, summer) or fallen leaves (autumn); none in winter. */
+export const ACCENTS = {
+  spring: { kind: "flower", colors: ["rgb(246,244,232)", "rgb(240,222,120)", "rgb(214,180,226)", "rgb(250,206,214)"] },
+  summer: { kind: "flower", colors: ["rgb(242,206,74)", "rgb(176,128,206)", "rgb(244,242,230)", "rgb(220,96,84)"] },
+  autumn: { kind: "leaf", colors: ["rgb(196,104,40)", "rgb(170,62,40)", "rgb(206,158,62)", "rgb(124,82,46)"] },
 };
 
 /**
@@ -357,7 +385,16 @@ export const OVERHEAD_ELEVATION = { canopy: 30, lower: 20 };
 const CANOPY_CELL = 24;
 
 /** A tree's art role in a season (as the textured style's). */
-const treeRole = (t, s) => (t.species === "bare" ? (s === "winter" ? "tree.bare.winter" : `tree.deciduous.${s}`) : `tree.conifer.${t.size ?? "large"}.${s}`);
+const treeRole = (t, s) => (t.charred ? "tree.bare.winter" : t.species === "bare" ? (s === "winter" ? "tree.bare.winter" : `tree.deciduous.${s}`) : `tree.conifer.${t.size ?? "large"}.${s}`);
+/** A piece of art burned black (a charred tree's bare crown, a charred beam): its own shape, darkened. Kept per image. */
+const CHARRED = new WeakMap();
+function charredOf(im) {
+  if (CHARRED.has(im)) return CHARRED.get(im);
+  const c = new OffscreenCanvas(im.width, im.height), k = c.getContext("2d");
+  k.drawImage(im, 0, 0); k.globalCompositeOperation = "source-atop"; k.fillStyle = "rgba(24,18,14,0.78)"; k.fillRect(0, 0, im.width, im.height);
+  CHARRED.set(im, c);
+  return c;
+}
 /**
  * Where a path art strip's band lies across its image: its middle row and its height in rows, measured once from the
  * art (rows whose mean alpha is over half), so a wall can be stretched to its thickness whatever the art's band.
@@ -406,10 +443,25 @@ const treeTurn = (t) => (Number.isFinite(t.rot) ? t.rot : hashAt(t.x, t.y) * 360
  * square's for a 5 ft rise in the ground.
  */
 export const SHADOW = [0.29, -0.95];
+/**
+ * D12: the light by time and weather: the way shadows fall and how long they are (the sun low in the east at dawn, so
+ * long shadows west, a little north; low in the west at dusk, shadows east), and an overcast sky's soft, faint
+ * shadows. Set for each map as its painting starts (aim), so every shadow in the passes follows it.
+ */
+export const SUN = { day: { at: [0.29, -0.95], long: 1 }, dawn: { at: [-0.95, -0.31], long: 2.2 }, dusk: { at: [0.95, -0.31], long: 2.2 } };
+export const SKY = { overcast: { cast: 0.4, blur: 5, gray: 0.22, dim: 0.1 }, rain: { wet: 0.38, dim: 0.08, gray: 0.12 }, warm: { color: "rgb(255,160,96)", alpha: 0.26, shade: "rgb(34,22,62)" } };
+const LIGHT = { long: 1, sky: null, warm: false };
+function aim(L) {
+  const sun = SUN[L?.time] ?? SUN.day;
+  SHADOW[0] = sun.at[0]; SHADOW[1] = sun.at[1];
+  LIGHT.long = sun.long; LIGHT.sky = SKY[L?.weather] ? L.weather : null; LIGHT.warm = L?.time === "dawn" || L?.time === "dusk";
+}
+/** A cast shadow's color, blur and strength now: SHADE's, softer under an overcast sky, cooler at dawn and dusk. */
+const castNow = () => ({ color: LIGHT.warm ? SKY.warm.shade : SHADE.color, blur: SHADE.castBlur * (LIGHT.sky === "overcast" ? SKY.overcast.blur : 1), alpha: SHADE.castAlpha * (LIGHT.sky === "overcast" ? SKY.overcast.cast : 1) });
 /** Whether a battle map is out of doors: no solid rock over its middle (a cave or a dungeon's), only maybe a cave's mouth or a dungeon drawn on part of it. */
 const outdoors = (L) => { const [MW, MH] = L.size?.squares ?? [0, 0], c = [MW / 2, MH / 2]; return !L.items.some((i) => i.kind === "rock" && Array.isArray(i.ring) && pointInPolygon(c, i.ring)); };
 /** A building's cast shadow's length in squares: as it is tall, its floors above counted. */
-const shadowLen = (b) => ((20 + (b.tall ?? 0) * 20 + (b.floorsAbove ?? 0) * 10) / 5) * 0.3;
+const shadowLen = (b) => ((b.roofless ? 10 : 20 + (b.tall ?? 0) * 20 + (b.floorsAbove ?? 0) * 10) / 5) * 0.3 * LIGHT.long;
 /** A box grown on the side its shadow falls by d squares: what a fill of a thing's cast shadow can reach. */
 const shadowBox = (bb, d) => [bb[0] + Math.min(0, SHADOW[0] * d), bb[1] + Math.min(0, SHADOW[1] * d), bb[2] + Math.max(0, SHADOW[0] * d), bb[3] + Math.max(0, SHADOW[1] * d)];
 /**
@@ -446,6 +498,22 @@ const ROOM_FLOOR = { wood: "floor.wood", stone: "floor.stone", dirt: "surface.di
 export const SILL = { over: 0.06, worn: 0.08, edge: 0.03 };
 /** Daylight through a window: how far in it reaches and how much wider it spreads either side, its blur, its strength. */
 export const WINDOW_LIGHT = { reach: 1.6, spread: 0.4, blur: 0.3, alpha: 0.32 };
+/** L14: the ground painted on rough squares: a plants square's leaf litter (in winter, trodden snow), rubble's gravel. */
+const roughRole = (kind, s) => (kind === "rubble" ? `surface.gravel.${s}` : s === "winter" ? "ground.snow.disturbed" : `ground.forest.${s}`);
+/**
+ * L14: the rough squares a layout's ground is painted on, as its Difficult Terrain regions lie (height.mjs: each square a
+ * bush, a fern or loose rock stands on, on the ground floor): Map(role => [[x, y]]).
+ */
+export function roughCells(items, s) {
+  const out = new Map();
+  for (const p of items) {
+    if (p.kind !== "prop" || !SQUARES.rough[p.class] || p.floor > 0 || !Number.isFinite(p.x) || !Number.isFinite(p.y)) continue;
+    const x = Math.floor(p.x), y = Math.floor(p.y), role = roughRole(SQUARES.kind[SQUARES.rough[p.class]], s);
+    if (!out.has(role)) out.set(role, new Map());
+    out.get(role).set(`${x},${y}`, [x, y]);
+  }
+  return new Map([...out].map(([role, cells]) => [role, [...cells.values()]]));
+}
 /** A quarter's own ground (look.ground: a market's paving, a crafts quarter's dirt), or null for lush grass. */
 const isQuarter = (i) => i.kind === "surface" && i.class === "quarter" && !i.lush && Array.isArray(i.poly);
 const quarterRole = (q, s) => PAVING[q.surface] ?? (q.surface === "trodden" ? `surface.trodden.${s}` : s === "winter" ? winterSurface(q.surface) : UNPAVED[q.surface] ?? "surface.dirt");
@@ -589,7 +657,9 @@ export function rolesFor(layout) {
       if (s === "winter" && i.style === "bank") roles.add(bankRole(i.rock, "autumn"));
     }
     if (i.kind === "tree" && i.wild && s !== "winter") roles.add(`ground.forest.${s}`);
+    if (i.kind === "prop" && SQUARES.rough[i.class] && !(i.floor > 0)) roles.add(roughRole(SQUARES.kind[SQUARES.rough[i.class]], s));
     if (i.kind === "tether") roles.add("strip.rope");
+    if (i.kind === "flood") roles.add("water.pond");
     if (i.kind === "prop" && i.class === "fountain") roles.add(s === "winter" ? "water.ice" : "water.pond");
     if (i.kind === "surface" && i.class === "park" && i.basin) roles.add(s === "winter" ? "water.ice" : "water.pond");
     if (i.kind === "rock") { roles.add("stone.rough.summer"); roles.add(i.style === "cave" ? "surface.dirt.summer" : "floor.stone"); }
@@ -611,6 +681,7 @@ export function rolesFor(layout) {
  *        layout, art(role, variant) -> ImageBitmap | null, progress(pct, label) }
  */
 export function paint(ctx) {
+  aim(ctx.layout);
   const brush = brushOf(ctx);
   if (ctx.floor) { brush.paintFloor(ctx.floor); glowPass(brush, ctx.floor); return; }
   for (const pass of PASSES) pass(brush);
@@ -681,7 +752,7 @@ function brushOf(ctx) {
    * at alpha. Only the mask is blurred, so the texture stays sharp. box: [x0, y0, x1, y1] in squares bounding the
    * shapes, so only that part of the tile is worked on (nothing when it misses the tile).
    */
-  const soft = (shape, fill, { blur = 0, alpha = 1, noise: noiseIn = null, op = "source-over", box = null, lift = 0, gain = 1 } = {}) => {
+  const soft = (shape, fill, { blur = 0, alpha = 1, noise: noiseIn = null, op = "source-over", box = null, lift = 0, gain = 1, rag = null } = {}) => {
     let rx = 0, ry = 0, rw = W, rh = H;
     if (box) {
       const m = blur * pp * 3 + 2;
@@ -710,6 +781,7 @@ function brushOf(ctx) {
     }
     // (a noise mask is made for one fill: let go once it's drawn)
     if (noise) { k.globalCompositeOperation = "destination-in"; k.imageSmoothingEnabled = true; k.drawImage(noise.canvas, noise.x, noise.y, noise.w, noise.h); noise.canvas.width = noise.canvas.height = 1; }
+    if (rag) ragEdge(k, rx, ry, rw, rh, rag === true ? {} : rag);
     k.globalCompositeOperation = "source-in";
     k.fillStyle = fill;
     k.fillRect(rx, ry, rw, rh);
@@ -720,6 +792,48 @@ function brushOf(ctx) {
     g.globalCompositeOperation = op;
     g.drawImage(out, rx, ry, rw, rh, rx, ry, rw, rh);
     g.restore();
+  };
+  /**
+   * Fine noise over this tile, from -1 to 1, sampled every f pixels on a lattice anchored to the map so every tile
+   * samples the same points; kept for the tile, one for each key and scale. Returns { data, w, h, f, x, y } (x, y: where
+   * the lattice's first point lies in the tile's pixels).
+   */
+  const fields = new Map();
+  const noiseField = (key, scale) => {
+    const id = `${key}|${scale}`;
+    if (fields.has(id)) return fields.get(id);
+    const n = makeNoise(L.seed ?? 1, key, { scale, octaves: 3 });
+    const f = Math.max(2, Math.min(8, Math.round(pp / 25))), ox = Math.floor((x0 * pp) / f), oy = Math.floor((y0 * pp) / f);
+    const w = Math.ceil(W / f) + 3, h = Math.ceil(H / f) + 3, data = new Float32Array(w * h);
+    for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) data[j * w + i] = Math.max(-1, Math.min(1, n(((ox + i) * f) / pp, ((oy + j) * f) / pp)));
+    const out = { data, w, h, f, x: ox * f - x0 * pp, y: oy * f - y0 * pp };
+    fields.set(id, out);
+    return out;
+  };
+  /**
+   * D7: a soft mask's edge made ragged: each pixel's alpha moved by fine noise (and sharpened by gain), most at the
+   * middle of the soft band and not at all where it's solid or empty, so the boundary wanders at the scale of a
+   * footprint instead of fading evenly, and no speck is thrown far out into the blur's faint tail. The noise is read
+   * from its lattice (bilinear), anchored to the map, so every tile agrees.
+   */
+  const ragEdge = (k, rx, ry, rw, rh, { key = "battle-rag", scale = BLEND.rag.scale, amount = BLEND.rag.amount, gain = BLEND.rag.gain } = {}) => {
+    if (rw <= 0 || rh <= 0) return;
+    const fl = noiseField(key, scale), { data: nd, w: fw, h: fh, f } = fl;
+    let im;
+    try { im = k.getImageData(rx, ry, rw, rh); } catch { return; }
+    const d = im.data;
+    for (let j = 0; j < rh; j++) {
+      const v0 = (ry + j - fl.y) / f, jy = Math.max(0, Math.min(fh - 2, Math.floor(v0))), ty = v0 - jy;
+      for (let i = 0; i < rw; i++) {
+        const q = (j * rw + i) * 4, a = d[q + 3];
+        if (a === 0 || a === 255) continue;
+        const u0 = (rx + i - fl.x) / f, ix = Math.max(0, Math.min(fw - 2, Math.floor(u0))), tx = u0 - ix, b = jy * fw + ix;
+        const n = (nd[b] * (1 - tx) + nd[b + 1] * tx) * (1 - ty) + (nd[b + fw] * (1 - tx) + nd[b + fw + 1] * tx) * ty;
+        const t = a / 255, v = (t - 0.5) * gain + n * 0.5 * amount * 4 * t * (1 - t) + 0.5;
+        d[q + 3] = v <= 0 ? 0 : v >= 1 ? 255 : v * 255;
+      }
+    }
+    k.putImageData(im, rx, ry);
   };
   /**
    * Height blending over a filled layer whose alpha is the soft mask: each pixel's alpha moved by the art's
@@ -961,12 +1075,18 @@ function groundPass(brush) {
   const [gBase, gLight, gThird] = groundRoles(gb, s);
   const B = BLEND.ground;
   g.fillStyle = tex(gBase); g.fillRect(0, 0, W, H);
-  soft((k) => k.fillRect(0, 0, W, H), tex(gLight), { noise: noiseMask("battle-g1", B.second.scale, B.second.cut, B.second.soft), alpha: B.second.alpha });
-  if (art(gThird)) soft((k) => k.fillRect(0, 0, W, H), tex(gThird), { noise: noiseMask("battle-g2", B.third.scale, B.third.cut, B.third.soft), alpha: B.third.alpha });
+  // (B14: the base laid again, another variant turned a quarter, in broad patches, so its repeat doesn't show across a
+  // field; the lighter and third grounds each turned their own way)
+  const A = BLEND.again;
+  soft((k) => k.fillRect(0, 0, W, H), tex(gBase, 1, 90), { noise: noiseMask("battle-g0", A.scale, A.cut, A.soft), alpha: A.alpha });
+  soft((k) => k.fillRect(0, 0, W, H), tex(gLight, 0, 180), { noise: noiseMask("battle-g1", B.second.scale, B.second.cut, B.second.soft), alpha: B.second.alpha });
+  if (art(gThird)) soft((k) => k.fillRect(0, 0, W, H), tex(gThird, 0, 270), { noise: noiseMask("battle-g2", B.third.scale, B.third.cut, B.third.soft), alpha: B.third.alpha });
   // (in winter, rocky snow in ragged patches, the stones showing through first at their edges)
   if (s === "winter" && gb === "grass" && art("ground.snow.rocky")) soft((k) => k.fillRect(0, 0, W, H), tex("ground.snow.rocky"), { noise: noiseMask("battle-g3", B.rocky.scale, B.rocky.cut, B.rocky.soft), alpha: B.rocky.alpha, lift: B.rocky.lift, gain: B.rocky.gain });
   // (broad soft shade, so no wide stretch reads flat)
   soft((k) => k.fillRect(0, 0, W, H), "rgb(40,48,64)", { noise: noiseMask("battle-shade", B.shade.scale, B.shade.cut, B.shade.soft), alpha: B.shade.alpha, op: "multiply" });
+  const levels = items("level").filter((Lv) => Lv.rings.some((r) => r.length >= 3 && meets(bboxOf(r), 2)));
+  coverOf(brush, levels);
 
   // 1b. A quarter's own ground (a market paved, a crafts quarter's dirt), worn into patches
   for (const q of L.items.filter(isQuarter)) {
@@ -981,7 +1101,6 @@ function groundPass(brush) {
 
   // 1c. Height: the lower a level, the darker its ground; a stream's bed of stones under its water; then a forest
   // floor under the woods
-  const levels = items("level").filter((Lv) => Lv.rings.some((r) => r.length >= 3 && meets(bboxOf(r), 2)));
   // (the bed's stones only on its floor: up the banks each tier's top is the ground's own grass)
   for (const Lv of levels.filter((x) => x.bed && !x.within)) {
     const w = L.items.find((i) => i.id === Lv.water && Array.isArray(i.path));
@@ -1000,8 +1119,130 @@ function groundPass(brush) {
   }
   // (a wood's own trees, not a park's or a hedgerow's; none in winter)
   const woods = s === "winter" ? [] : L.items.filter((i) => i.kind === "tree" && i.wild && meets([i.x, i.y, i.x, i.y], 4));
-  if (woods.length && art(`ground.forest.${s}`)) soft((k) => { for (const t of woods) { k.beginPath(); k.arc(X(t.x), Y(t.y), 3.2 * pp, 0, 2 * Math.PI); k.fill(); } }, tex(`ground.forest.${s}`), { blur: 0.9, alpha: 0.4, noise: () => noiseMask("battle-forest", 4, -0.15, 0.3), box: boxAround(woods.map((t) => [t.x, t.y, t.x, t.y]), 3.5) });
-  Object.assign(brush, { levels });
+  if (woods.length && art(`ground.forest.${s}`)) soft((k) => { for (const t of woods) { k.beginPath(); k.arc(X(t.x), Y(t.y), 3.2 * pp, 0, 2 * Math.PI); k.fill(); } }, tex(`ground.forest.${s}`), { blur: 0.9, alpha: 0.4, noise: () => noiseMask("battle-forest", 4, -0.15, 0.3), box: boxAround(woods.map((t) => [t.x, t.y, t.x, t.y]), 3.5), rag: { key: "battle-rag-forest", scale: 1.1 } });
+  // (L14: each rough square's ground, laid on the squares its region lies on, so what slows a walker can be seen where
+  // it does: leaf litter under undergrowth, gravel under rubble, its edges ragged; in clusters of squares near each
+  // other, each worked on in its own box)
+  const R = BLEND.rough, rough = roughCells(L.items, s);
+  for (const [role, all] of rough) {
+    const near = all.filter(([x, y]) => meets([x, y, x + 1, y + 1], 1)), seen = new Set(), key = ([x, y]) => `${x},${y}`, at = new Map(near.map((c) => [key(c), c]));
+    for (const c0 of near) {
+      if (seen.has(key(c0))) continue;
+      const list = [], stack = [c0];
+      seen.add(key(c0));
+      while (stack.length) {
+        const c = stack.pop(); list.push(c);
+        for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) { const n = at.get(`${c[0] + dx},${c[1] + dy}`); if (n && !seen.has(key(n))) { seen.add(key(n)); stack.push(n); } }
+      }
+      const e = R.grow, box = boxAround(list.map(([x, y]) => [x, y, x + 1, y + 1]), 0.3);
+      soft((k) => { k.beginPath(); for (const [x, y] of list) k.rect(X(x - e), Y(y - e), (1 + 2 * e) * pp, (1 + 2 * e) * pp); k.fill(); }, tex(role), { blur: R.blur, alpha: R.alpha, box, rag: { key: "battle-rag-rough" } });
+    }
+  }
+  accentsOf(brush, rough);
+  Object.assign(brush, { levels, rough });
+}
+
+/**
+ * D8, L5: ground cover by place, on grass out of doors: the grass muted a little, broad lusher and drier patches, lusher
+ * and darker near water and in the shade north of each building, paler and drier on a rise; then L5's accents, flowers
+ * or fallen leaves by season in small clusters on open grass. Painted before a quarter's own ground, so a market's
+ * dirt isn't greened.
+ */
+function coverOf(brush, levels) {
+  const { L, X, Y, bboxOf, boxAround, feet, gb, hashHere, items, meets, noiseMask, pp, s, soft, W, H } = brush;
+  if (gb !== "grass" || s === "winter" || items("rock").length) return;
+  const C = BLEND.cover, all = (k) => k.fillRect(0, 0, W, H);
+  { const g = brush.g; g.save(); g.globalAlpha = C.mute; g.globalCompositeOperation = "saturation"; g.fillStyle = "rgb(128,128,128)"; g.fillRect(0, 0, W, H); g.restore(); }
+  soft(all, C.lush.color, { noise: noiseMask("battle-lush", C.lush.scale, C.lush.cut, C.lush.soft), alpha: C.lush.alpha, op: "multiply" });
+  soft(all, C.dry.color, { noise: noiseMask("battle-dry", C.dry.scale, C.dry.cut, C.dry.soft), alpha: C.dry.alpha });
+  // (near water: a band out from each stream and pond's edge)
+  const waters = items("water").filter((w) => !w.frozen && ((Array.isArray(w.path) && w.path.length >= 2) || (Array.isArray(w.poly) && w.poly.length >= 3)));
+  const wbb = (w) => (w.path ? bboxOf(w.path).map((v, i) => v + (i < 2 ? -1 : 1) * ((w.width ?? 1) / 2 + C.water.reach)) : bboxOf(w.poly).map((v, i) => v + (i < 2 ? -1 : 1) * C.water.reach));
+  const near = waters.filter((w) => meets(wbb(w), C.water.blur * 3));
+  if (near.length) soft((k) => {
+    k.lineCap = "round"; k.lineJoin = "round";
+    for (const w of near) {
+      k.beginPath();
+      if (w.path) { w.path.forEach(([x, y], i) => (i ? k.lineTo(X(x), Y(y)) : k.moveTo(X(x), Y(y)))); k.lineWidth = ((w.width ?? 1) + 2 * C.water.reach) * pp; k.stroke(); }
+      else { w.poly.forEach(([x, y], i) => (i ? k.lineTo(X(x), Y(y)) : k.moveTo(X(x), Y(y)))); k.closePath(); k.fill(); k.lineWidth = 2 * C.water.reach * pp; k.stroke(); }
+    }
+  }, C.lush.color, { blur: C.water.blur, alpha: C.water.alpha, op: "multiply", noise: () => noiseMask("battle-lush-water", 3, -0.3, 0.4), box: boxAround(near.map(wbb)) });
+  // (in shade: the ground a building's shadow falls on, a little farther, greener)
+  const shaded = feet.filter(({ bb }) => meets(shadowBox(bb, C.shade.reach), C.shade.blur * 3));
+  if (shaded.length) soft((k) => {
+    for (const { f } of shaded) for (let t = 0; t <= 1.001; t += 0.25) {
+      const dx = SHADOW[0] * C.shade.reach * t, dy = SHADOW[1] * C.shade.reach * t;
+      k.beginPath(); f.forEach(([x, y], i) => (i ? k.lineTo(X(x + dx), Y(y + dy)) : k.moveTo(X(x + dx), Y(y + dy)))); k.closePath(); k.fill();
+    }
+  }, C.lush.color, { blur: C.shade.blur, alpha: C.shade.alpha, op: "multiply", box: boxAround(shaded.map(({ bb }) => shadowBox(bb, C.shade.reach)), 0.5) });
+  // (a rise's top drier and paler)
+  const rises = levels.filter((Lv) => Lv.elevation > 0 && !Lv.bed && !Lv.within);
+  // (once over all of them together: a hill's bands lie one inside the next, and laid one by one they'd stack)
+  if (rises.length) soft((k) => { for (const Lv of rises) { k.beginPath(); for (const r of Lv.rings) { r.forEach(([x, y], i) => (i ? k.lineTo(X(x), Y(y)) : k.moveTo(X(x), Y(y)))); k.closePath(); } k.fill("evenodd"); } }, C.dry.color, { blur: C.rise.blur, alpha: C.rise.alpha, noise: () => noiseMask("battle-dry-rise", 4, -0.2, 0.4), box: boxAround(rises.flatMap((Lv) => Lv.rings.map(bboxOf)), 0.5) });
+}
+
+/**
+ * L5: the season's accents on open grass, out of doors (as coverOf): on a lattice of cells anchored to the map (so every
+ * tile agrees), now and then a small cluster of flowers (spring, summer) or fallen leaves (autumn), kept clear of
+ * buildings, ways, worn paths, every surface (yards, quarters, gardens, squares), water, ditches, fires and the rough
+ * squares. Returns [{ p, r (squares), color, kind, turn }] for the cells over box [x0, y0, x1, y1].
+ */
+export function accentSpots(L, box, rough = roughCells(L.items, L.season)) {
+  const set = ACCENTS[L.season], gb = L.items.find((i) => i.kind === "ground")?.base ?? "grass";
+  if (!set || gb !== "grass" || L.items.some((i) => i.kind === "rock")) return [];
+  const A = BLEND.accent, seedN = seedNumber(L), hash = (a, b, k) => hashAt(a, b, k, seedN);
+  const items = (kind) => L.items.filter((i) => i.kind === kind);
+  const bb = (pts) => pts.reduce((o, [x, y]) => [Math.min(o[0], x), Math.min(o[1], y), Math.max(o[2], x), Math.max(o[3], y)], [Infinity, Infinity, -Infinity, -Infinity]);
+  // (what accents keep clear of: each as a test of a point, with its box to skip it quickly)
+  const away = [];
+  for (const b of items("building")) { const f = footprint(b); away.push({ bb: bb(f), hit: (p) => pointInPolygon(p, f) || distanceToPath(p, [...f, f[0]]) < A.clear }); }
+  for (const w of items("way").filter((w) => !w.faint && Array.isArray(w.path) && w.path.length >= 2)) away.push({ bb: bb(w.path), pad: (w.width ?? 1) / 2 + A.clear, hit: (p) => distanceToPath(p, w.path) < (w.width ?? 1) / 2 + A.clear });
+  for (const w of items("worn").filter((w) => Array.isArray(w.path) && w.path.length >= 2)) away.push({ bb: bb(w.path), pad: (w.width ?? 0.9) / 2 + 0.6, hit: (p) => distanceToPath(p, w.path) < (w.width ?? 0.9) / 2 + 0.6 });
+  for (const sf of items("surface").filter((i) => Array.isArray(i.poly) && i.poly.length >= 3)) away.push({ bb: bb(sf.poly), pad: 0.5, hit: (p) => pointInPolygon(p, sf.poly) || distanceToPath(p, [...sf.poly, sf.poly[0]]) < 0.5 });
+  for (const w of items("water").filter((w) => Array.isArray(w.path) && w.path.length >= 2)) away.push({ bb: bb(w.path), pad: (w.width ?? 1) / 2 + 0.6, hit: (p) => distanceToPath(p, w.path) < (w.width ?? 1) / 2 + 0.6 });
+  for (const w of items("water").filter((w) => Array.isArray(w.poly) && w.poly.length >= 3)) away.push({ bb: bb(w.poly), pad: 0.6, hit: (p) => pointInPolygon(p, w.poly) || distanceToPath(p, [...w.poly, w.poly[0]]) < 0.6 });
+  for (const d of items("ditch").filter((d) => Array.isArray(d.path) && d.path.length >= 2)) away.push({ bb: bb(d.path), pad: (d.width ?? 2) / 2 + 0.4, hit: (p) => distanceToPath(p, d.path) < (d.width ?? 2) / 2 + 0.4 });
+  for (const f of firesOf(L.items)) away.push({ bb: [f.x, f.y, f.x, f.y], pad: BLEND.worn.fire + 0.4, hit: (p) => Math.hypot(p[0] - f.x, p[1] - f.y) < BLEND.worn.fire + 0.4 });
+  const roughAt = new Set([...rough.values()].flat().map(([x, y]) => `${x},${y}`));
+  const clearAt = (p) => !roughAt.has(`${Math.floor(p[0])},${Math.floor(p[1])}`) && !away.some(({ bb: b, pad = A.clear, hit }) => p[0] > b[0] - pad && p[0] < b[2] + pad && p[1] > b[1] - pad && p[1] < b[3] + pad && hit(p));
+  const c = A.cell, m = A.spread + 0.2, out = [];
+  for (let cy = Math.floor((box[1] - m) / c); cy * c < box[3] + m; cy++) for (let cx = Math.floor((box[0] - m) / c); cx * c < box[2] + m; cx++) {
+    if (hash(cx, cy, 401) >= A.chance) continue;
+    const at = [(cx + 0.2 + hash(cx, cy, 402) * 0.6) * c, (cy + 0.2 + hash(cx, cy, 403) * 0.6) * c];
+    if (at[0] < box[0] - m || at[0] > box[2] + m || at[1] < box[1] - m || at[1] > box[3] + m || !clearAt(at)) continue;
+    // (a cluster keeps to one or two of the set's colors)
+    const k0 = Math.floor(hash(cx, cy, 404) * set.colors.length), k1 = Math.floor(hash(cx, cy, 405) * set.colors.length);
+    const n = A.flowers[0] + Math.floor(hash(cx, cy, 406) * (A.flowers[1] - A.flowers[0] + 1));
+    for (let i = 0; i < n; i++) {
+      const a = hash(cx, cy, 410 + i) * 2 * Math.PI, d = Math.sqrt(hash(cx, cy, 430 + i)) * A.spread;
+      const q = [at[0] + Math.cos(a) * d, at[1] + Math.sin(a) * d];
+      // (none of a cluster's flowers on a rough square: its litter or gravel lies over them)
+      if (roughAt.has(`${Math.floor(q[0])},${Math.floor(q[1])}`)) continue;
+      out.push({ p: q, r: (A.size[0] + hash(cx, cy, 450 + i) * (A.size[1] - A.size[0])) * (set.kind === "leaf" ? A.leaf : 1), color: set.colors[hash(cx, cy, 470 + i) < 0.85 ? k0 : k1], kind: set.kind, turn: hash(cx, cy, 490 + i) * Math.PI });
+    }
+  }
+  return out;
+}
+function accentsOf(brush, rough) {
+  const { L, X, Y, pp, wx1, wy1, x0, y0 } = brush;
+  const g = brush.g;
+  for (const { p, r: rs, color, kind, turn } of accentSpots(L, [x0, y0, wx1, wy1], rough)) {
+    const r = rs * pp;
+    g.save();
+    if (kind === "leaf") {
+      // (its shadow the sun's way, then the leaf turned as it fell)
+      g.translate(X(p[0]) + SHADOW[0] * r * 0.4, Y(p[1]) + SHADOW[1] * r * 0.4); g.rotate(turn);
+      g.fillStyle = "rgba(20,24,30,0.3)"; g.beginPath(); g.ellipse(0, 0, r * 1.5, r * 0.75, 0, 0, 2 * Math.PI); g.fill();
+      g.restore(); g.save(); g.translate(X(p[0]), Y(p[1])); g.rotate(turn);
+      g.fillStyle = color; g.beginPath(); g.ellipse(0, 0, r * 1.5, r * 0.75, 0, 0, 2 * Math.PI); g.fill();
+      g.strokeStyle = "rgba(60,30,14,0.45)"; g.lineWidth = Math.max(0.5, r * 0.18); g.beginPath(); g.moveTo(-r * 1.3, 0); g.lineTo(r * 1.3, 0); g.stroke();
+    } else {
+      g.fillStyle = "rgba(20,30,20,0.35)"; g.beginPath(); g.arc(X(p[0]) + SHADOW[0] * r * 0.5, Y(p[1]) + SHADOW[1] * r * 0.5, r * 1.05, 0, 2 * Math.PI); g.fill();
+      g.fillStyle = color; g.beginPath(); g.arc(X(p[0]), Y(p[1]), r, 0, 2 * Math.PI); g.fill();
+      g.fillStyle = "rgba(250,236,150,0.85)"; g.beginPath(); g.arc(X(p[0]), Y(p[1]), r * 0.32, 0, 2 * Math.PI); g.fill();
+    }
+    g.restore();
+  }
 }
 
 /**
@@ -1067,12 +1308,12 @@ function wornPass(brush) {
   const { X, Y, bboxOf, boxAround, feet, items, meets, noiseMask, poly, pp, s, soft, stroke, tex } = brush;
   const trodden = tex(`surface.trodden.${s}`);
   const near = feet.filter(({ bb }) => meets(bb, 4));
-  if (near.length) soft((k) => { k.lineJoin = "round"; k.lineWidth = 2.2 * pp; for (const { f } of near) { poly(k, f); k.stroke(); k.fill(); } }, trodden, { blur: 0.9, noise: noiseMask("battle-yard", 3, -0.2, 0.3), alpha: 0.75, box: boxAround(near.map((x) => x.bb), 1.2) });
+  if (near.length) soft((k) => { k.lineJoin = "round"; k.lineWidth = 2.2 * pp; for (const { f } of near) { poly(k, f); k.stroke(); k.fill(); } }, trodden, { blur: 0.9, noise: noiseMask("battle-yard", 3, -0.2, 0.3), alpha: 0.75, box: boxAround(near.map((x) => x.bb), 1.2), rag: { key: "battle-rag-yard", scale: 0.9 } });
   // (B6: the worn paths between doors, fires, wells and the road, and bare earth around each fire)
   const WP = BLEND.worn, paths = items("worn").filter((w) => Array.isArray(w.path) && meets(bboxOf(w.path), 2));
-  if (paths.length) soft((k) => { for (const w of paths) stroke(k, w.path, w.width ?? 0.9); }, trodden, { blur: WP.blur, alpha: WP.path, noise: noiseMask("battle-worn", 1.1, -0.3, 0.4), box: boxAround(paths.map((w) => bboxOf(w.path)), 1) });
+  if (paths.length) soft((k) => { for (const w of paths) stroke(k, w.path, w.width ?? 0.9); }, trodden, { blur: WP.blur, alpha: WP.path, noise: noiseMask("battle-worn", 1.1, -0.3, 0.4), box: boxAround(paths.map((w) => bboxOf(w.path)), 1), rag: { key: "battle-rag-worn", scale: 0.5 } });
   const fires = firesOf(brush.L.items).filter((p) => meets([p.x, p.y, p.x, p.y], WP.fire + 1));
-  if (fires.length) soft((k) => { for (const f of fires) { k.beginPath(); k.arc(X(f.x), Y(f.y), WP.fire * pp, 0, 2 * Math.PI); k.fill(); } }, trodden, { blur: 0.6, alpha: WP.bare, noise: noiseMask("battle-fire-earth", 1.6, -0.25, 0.4), box: boxAround(fires.map((f) => [f.x, f.y, f.x, f.y]), WP.fire + 1) });
+  if (fires.length) soft((k) => { for (const f of fires) { k.beginPath(); k.arc(X(f.x), Y(f.y), WP.fire * pp, 0, 2 * Math.PI); k.fill(); } }, trodden, { blur: 0.6, alpha: WP.bare, noise: noiseMask("battle-fire-earth", 1.6, -0.25, 0.4), box: boxAround(fires.map((f) => [f.x, f.y, f.x, f.y]), WP.fire + 1), rag: { key: "battle-rag-fire" } });
   Object.assign(brush, { trodden, near });
 }
 
@@ -1094,7 +1335,7 @@ function waterPass(brush) {
       if (!meets(box, 2)) continue;
       const ring = [...w.poly, w.poly[0]];
       const fillIn = (rings) => (k) => { k.beginPath(); for (const r of rings) sub(k, r); k.fill("evenodd"); };
-      soft((k) => { poly(k, w.poly); k.fill(); stroke(k, ring, 2.4); }, trodden, { blur: 0.5, alpha: 0.7, box });
+      soft((k) => { poly(k, w.poly); k.fill(); stroke(k, ring, 2.4); }, trodden, { blur: 0.5, alpha: 0.7, box, rag: { key: "battle-rag-shore" } });
       if (!open) {
         soft((k) => { poly(k, w.poly); k.fill(); stroke(k, ring, 1); }, tex(`stone.rough.${s}`), { blur: 0.25, box });
         soft((k) => { poly(k, w.poly); k.fill(); }, tex(role), { blur: 0.06, box });
@@ -1112,7 +1353,7 @@ function waterPass(brush) {
       const inBed = levels.some((Lv) => Lv.bed && Lv.water === w.id);
       // (its own width at each point: a battle map's stream wanders, a river widens)
       const band = (add, share = 1) => (k) => { k.beginPath(); for (const r of waterBand(w, add, share)) sub(k, r); k.fill("evenodd"); };
-      if (!inBed) soft(band(1.2), trodden, { blur: 0.5, alpha: 0.7, box });
+      if (!inBed) soft(band(1.2), trodden, { blur: 0.5, alpha: 0.7, box, rag: { key: "battle-rag-shore" } });
       if (!open) {
         soft(band(inBed ? 0.25 : 0.5), tex(`stone.rough.${s}`), { blur: 0.25, alpha: inBed ? 0.6 : 1, box });
         soft(band(0), tex(role), { blur: 0.06, box });
@@ -1888,10 +2129,38 @@ function waysPass(brush) {
   // (in winter an unpaved way is trodden snow, laid apart below: snow on snow needs its own marks to read)
   const snowWays = s === "winter" ? ways.filter((w) => !wayPaving(w)) : [];
   const verged = ways.filter((w) => !snowWays.includes(w));
-  if (verged.length) soft((k) => { for (const w of verged) wayStroke(k, w, 0.8); }, trodden, { blur: 0.25, alpha: 0.8, box: wayBox(verged, 0.4) });
+  // (D7: an unpaved way's verge and its dirt each with a ragged edge, tufts reaching in and bare ground reaching out)
+  const RG = BLEND.rag;
+  // (a blur no more than a quarter of a way's width, so a narrow way keeps a solid middle for its edge to wander about)
+  const narrowest = (list, add) => Math.min(...list.map((w) => (w.width ?? 1) + add)) / 4;
+  if (verged.length) soft((k) => { for (const w of verged) wayStroke(k, w, 0.8); }, trodden, { blur: Math.min(RG.verge, narrowest(verged, 0.8)), alpha: 0.8, box: wayBox(verged, 0.6), rag: { key: "battle-rag-verge" } });
   const dirt = new Map();
   for (const w of ways.filter((w) => !wayPaving(w) && !snowWays.includes(w))) { const r = wayRole(w, s); if (!dirt.has(r)) dirt.set(r, []); dirt.get(r).push(w); }
-  for (const [r, list] of dirt) soft((k) => { for (const w of list) wayStroke(k, w, 0); }, tex(r), { blur: 0.15, box: wayBox(list, 0) });
+  for (const [r, list] of dirt) soft((k) => { for (const w of list) wayStroke(k, w, 0); }, tex(r), { blur: Math.min(RG.way, narrowest(list, 0)), box: wayBox(list, 0.4), rag: true });
+  // (and pebbles scattered along its edges, kicked out of the track)
+  const stony = [...dirt.values()].flat().filter((w) => (w.width ?? 1) >= 1);
+  if (stony.length) {
+    const P = RG.pebble, stones = [];
+    for (const w of stony) for (const side of [-1, 1]) {
+      // (each stone off its edge point by its own hash, out across the edge or in onto the track)
+      const along = resample(w.path, P.step), hw = (w.width ?? 1) / 2;
+      along.forEach(([x, y], i) => {
+        if (hashHere(x, y, 301 + side) >= P.chance) return;
+        const e = hw + (hashHere(x, y, 303) - 0.5) * 2 * P.spread, j = (hashHere(y, x, 305) - 0.5) * P.step;
+        const a = along[Math.max(0, i - 1)], b = along[Math.min(along.length - 1, i + 1)], L0 = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+        const u = [(b[0] - a[0]) / L0, (b[1] - a[1]) / L0], q = [x + u[0] * j - u[1] * e * side, y + u[1] * j + u[0] * e * side];
+        if (!meets([q[0], q[1], q[0], q[1]], 0.3)) return;
+        stones.push({ p: q, r: (P.size[0] + hashHere(x, y, 307) * (P.size[1] - P.size[0])) * pp, a: hashHere(x, y, 304) * Math.PI, t: hashHere(x, y, 308) });
+      });
+    }
+    for (const st of stones) {
+      const [px, py] = [X(st.p[0]), Y(st.p[1])];
+      g.fillStyle = "rgba(16,20,30,0.35)"; g.beginPath(); g.ellipse(px + SHADOW[0] * st.r * 0.5, py + SHADOW[1] * st.r * 0.5, st.r, st.r * 0.75, st.a, 0, 2 * Math.PI); g.fill();
+      const v = Math.round(110 + st.t * 60);
+      g.fillStyle = `rgb(${v},${Math.round(v * 0.95)},${Math.round(v * 0.88)})`; g.beginPath(); g.ellipse(px, py, st.r, st.r * 0.75, st.a, 0, 2 * Math.PI); g.fill();
+      g.fillStyle = "rgba(255,250,236,0.25)"; g.beginPath(); g.ellipse(px - SHADOW[0] * st.r * 0.3, py - SHADOW[1] * st.r * 0.3, st.r * 0.45, st.r * 0.3, st.a, 0, 2 * Math.PI); g.fill();
+    }
+  }
   // (B6: an unpaved way with ruts: two worn ruts a cart's width apart, broken here and there, and in a wet season
   // mud and puddles in them now and then)
   const rutted = ways.filter((w) => w.ruts && !wayPaving(w) && !snowWays.includes(w) && (w.width ?? 1) >= 1.4);
@@ -1934,7 +2203,7 @@ function waysPass(brush) {
     const box = boxAround(deadEnds.map((d) => bboxOf(taper(d))), 0.5);
     soft((k) => { for (const d of deadEnds) { poly(k, taper(d)); k.fill(); } }, s === "winter" ? tex("ground.snow.disturbed") : trodden, { blur: E.blur, alpha: E.alpha, box });
     // (bare earth down its middle, so it reads against the grass)
-    if (s !== "winter") soft((k) => { for (const d of deadEnds) { poly(k, taper({ ...d, hw: d.hw * E.bare })); k.fill(); } }, tex(`surface.dirt.${s}`), { blur: E.blur, alpha: E.alpha, noise: noiseMask("battle-dead-end", E.rag, E.cut, 0.35), box });
+    if (s !== "winter") soft((k) => { for (const d of deadEnds) { poly(k, taper({ ...d, hw: d.hw * E.bare })); k.fill(); } }, tex(`surface.dirt.${s}`), { blur: E.blur, alpha: E.alpha, noise: noiseMask("battle-dead-end", E.rag, E.cut, 0.35), box, rag: true });
     // (a curb across the cut end)
     fill((k) => { for (const { p, dir, hw } of deadEnds) { const n = [-dir[1], dir[0]]; stroke(k, [[p[0] + n[0] * (hw + 0.25), p[1] + n[1] * (hw + 0.25)], [p[0] - n[0] * (hw + 0.25), p[1] - n[1] * (hw + 0.25)]], 0.25, "butt"); } }, tex("stone.curb"));
   }
@@ -2107,7 +2376,7 @@ function gardensPass(brush) {
 function yardsPass(brush) {
   const { X, Y, art, bboxOf, boxAround, curtains, fill, items, meets, noiseMask, poly, pp, s, snowCap, soft, stripPath, stroke, tex, trodden, wallTops } = brush;
   const yards = items("surface").filter((i) => (i.class === "backyard" || (i.class === "yard" && i.surface !== "grass")) && Array.isArray(i.poly)).map((y) => ({ y, bb: bboxOf(y.poly) })).filter(({ bb }) => meets(bb, 1.5));
-  if (yards.length) soft((k) => { for (const { y } of yards) { poly(k, y.poly); k.fill(); } }, trodden, { blur: 0.3, noise: noiseMask("battle-yd", 2.5, -0.3, 0.4), alpha: 0.7, box: boxAround(yards.map((x) => x.bb)) });
+  if (yards.length) soft((k) => { for (const { y } of yards) { poly(k, y.poly); k.fill(); } }, trodden, { blur: 0.35, noise: noiseMask("battle-yd", 2.5, -0.3, 0.4), alpha: 0.7, box: boxAround(yards.map((x) => x.bb), 0.4), rag: { key: "battle-rag-yd" } });
   // (rails: a yard's fence and any other fence or wall line; not hedges, balks or a garden's clipped box)
   const isRail = (b) => /\/rail\d$/.test(b.id ?? "");
   const fences = items("boundary").filter((b) => Array.isArray(b.path) && b.path.length >= 2 && b.class !== "hedge" && b.class !== "balk" && b.class !== "clipped" && !isRail(b) && meets(bboxOf(b.path), 1));
@@ -2223,7 +2492,7 @@ function buildingsPass(brush) {
       poly(k, f); k.fill(); poly(k, g2); k.fill();
       f.forEach((p, i) => { const j = (i + 1) % f.length; poly(k, [p, f[j], g2[j], g2[i]]); k.fill(); });
     }
-  }, SHADE.color, { blur: SHADE.castBlur, alpha: SHADE.castAlpha, box: boxAround(feet.map(({ b, bb }) => shadowBox(bb, shadowLen(b)))) });
+  }, castNow().color, { blur: castNow().blur, alpha: castNow().alpha, box: boxAround(feet.map(({ b, bb }) => shadowBox(bb, shadowLen(b)))) });
   // (contact shade (D3): soft dark around every building's walls, so where two stand close, in an alley or a court,
   // their shade meets and the ground between lies deeper in it)
   if (feet.length) soft((k) => { k.lineWidth = SHADE.around * pp; k.lineJoin = "round"; for (const { f } of feet) { poly(k, f); k.stroke(); } }, SHADE.color, { blur: SHADE.aroundBlur, alpha: SHADE.aroundAlpha, box: boxAround(feet.map((x) => x.bb), SHADE.around) });
@@ -2314,6 +2583,8 @@ function buildingsPass(brush) {
     for (const w of sh.walls.filter((x) => x.type === "wall")) {
       if (im) strip(im, w.a, w.b, w.corner?.[0] ? sh.thickness : 0, w.corner?.[1] ? sh.thickness : 0, phase, { width: sh.thickness, clip: w.clip });
       else fill((k) => stroke(k, [w.a, w.b], sh.thickness, w.corner?.[0] || w.corner?.[1] ? "square" : "butt"), "rgb(110,96,78)");
+      // (a burned wall's stub: charred black)
+      if (w.charred) fill((k) => stroke(k, [w.a, w.b], sh.thickness, "butt"), "rgb(26,20,16)", 0.75);
     }
     // (windows after every wall, so each lies whole over the walls either side of its gap)
     for (const w of sh.walls) {
@@ -2382,7 +2653,7 @@ function propsPass(brush) {
   const TB = BLEND.trunk;
   for (const t of items("tree").filter((t) => t.trunk && meets([t.x, t.y, t.x, t.y], 1.5))) {
     const r = t.trunk.r, conifer = t.species !== "bare", n = 4 + Math.floor(hashHere(t.x, t.y, 91) * 3), a0 = hashHere(t.x, t.y, 92) * 6.3;
-    const bark = conifer ? TB.conifer : TB.broad;
+    const bark = t.charred ? TB.charred : conifer ? TB.conifer : TB.broad;
     g.save(); g.translate(X(t.x), Y(t.y));
     // (its shadow, then its roots, tapering out from it, then the trunk lit on the sun's side)
     g.fillStyle = `rgba(14,20,34,${TB.shadow})`; g.beginPath(); g.ellipse(-SHADOW[0] * r * 0.5 * pp, -SHADOW[1] * r * 0.5 * pp, r * 1.25 * pp, r * 1.25 * pp, 0, 0, 2 * Math.PI); g.fill();
@@ -2473,7 +2744,7 @@ function propsPass(brush) {
   for (const { p, im, w, h, flat, turn } of placed.sort((a, b) => order(a) - order(b))) {
     g.save(); g.translate(X(p.x), Y(p.y)); g.rotate((turn * Math.PI) / 180);
     if (!flat && p.class !== "tracks") { clipNear(w, h); const o = (p.class === "boulder" ? P.boulder : P.offset) * pp; g.shadowColor = `rgba(16,24,40,${P.alpha})`; g.shadowBlur = pp * P.blur; g.shadowOffsetX = SHADOW[0] * o; g.shadowOffsetY = SHADOW[1] * o; }
-    g.drawImage(im, (-w / 2) * pp, (-h / 2) * pp, w * pp, h * pp);
+    g.drawImage(p.charred ? charredOf(im) : im, (-w / 2) * pp, (-h / 2) * pp, w * pp, h * pp);
     g.restore();
   }
   if (s === "winter") {
@@ -2506,13 +2777,13 @@ function propsPass(brush) {
   const trees = items("tree").filter((t) => meets([t.x, t.y, t.x, t.y], crownOf(t, s) + 1));
   if (trees.length) soft((k) => {
     for (const t of trees) {
-      const im = art(treeRole(t, s), t.variant ?? 0), size = crownOf(t, s), d = size * 0.18;
+      const im = art(treeRole(t, s), t.variant ?? 0), size = crownOf(t, s), d = size * 0.18 * LIGHT.long;
       k.save(); k.translate(X(t.x + SHADOW[0] * d * 1.4), Y(t.y + SHADOW[1] * d * 1.4)); k.rotate((treeTurn(t) * Math.PI) / 180);
       if (im) k.drawImage(im, (-size / 2) * pp, (-size / 2) * pp, size * pp, size * pp);
       else { k.beginPath(); k.arc(0, 0, (size / 2) * 0.8 * pp, 0, 2 * Math.PI); k.fill(); }
       k.restore();
     }
-  }, SHADE.color, { blur: 0.15, alpha: 0.35, box: boxAround(trees.map((t) => { const r = crownOf(t, s) / 2 + crownOf(t, s) * 0.26; return [t.x - r, t.y - r, t.x + r, t.y + r]; })) });
+  }, castNow().color, { blur: 0.15 * (LIGHT.sky === "overcast" ? SKY.overcast.blur : 1), alpha: 0.35 * (LIGHT.sky === "overcast" ? SKY.overcast.cast : 1), box: boxAround(trees.map((t) => { const r = crownOf(t, s) / 2 + crownOf(t, s) * 0.26 * LIGHT.long; return [t.x - r, t.y - r, t.x + r, t.y + r]; })) });
 }
 
 /**
@@ -2619,7 +2890,20 @@ function gradePass(brush) {
     // (and out of doors its color falling away toward the edges, D13: a gray laid on in saturation, the same soft frame)
     if (near && outdoors(L)) soft(frame, "rgb(128,128,128)", { blur: 1.1, alpha: SHADE.fade, op: "saturation" });
   }
+  skyGrade(brush.g, brush.W, brush.H, L);
   progress(1, "Ground");
+}
+/**
+ * D12: the whole picture graded by its light, out of doors: dawn and dusk warm; an overcast or rainy day grayer and a
+ * little dimmer. On the ground's picture and on every overhead tile alike (paintOverhead), so a roof matches the
+ * ground around it.
+ */
+function skyGrade(g, W, H, L) {
+  if (!outdoors(L)) return;
+  const fill = (color, alpha, op) => { if (alpha <= 0) return; g.save(); g.globalAlpha = alpha; g.globalCompositeOperation = op; g.fillStyle = color; g.fillRect(0, 0, W, H); g.restore(); };
+  if (L.time === "dawn" || L.time === "dusk") fill(SKY.warm.color, SKY.warm.alpha, "soft-light");
+  const w = SKY[L.weather];
+  if (L.weather === "overcast" || L.weather === "rain") { fill("rgb(128,128,128)", w.gray, "saturation"); fill("rgb(120,126,138)", w.dim, "multiply"); }
 }
 
 /** The passes, in the order they're painted. */
@@ -2666,7 +2950,78 @@ function farmsAndDocksPass(brush) {
   }
 }
 
-const PASSES = [groundPass, undergroundPass, reliefPass, wornPass, waterPass, farmsAndDocksPass, waysPass, fordsPass, hillsPass, dropsPass, ditchesPass, squaresPass, gardensPass, yardsPass, fountainsPass, buildingsPass, propsPass, glowPass, roofsPass, gradePass];
+const PASSES = [groundPass, undergroundPass, reliefPass, wornPass, waterPass, farmsAndDocksPass, waysPass, fordsPass, hillsPass, dropsPass, ditchesPass, squaresPass, gardensPass, yardsPass, fountainsPass, wetPass, buildingsPass, ruinPass, propsPass, glowPass, roofsPass, gradePass];
+
+/**
+ * 10a. Chunk 11: rain's wet ground and puddles, and a flood's water, over the ground and its ways, under the buildings
+ * and what stands on the ground.
+ */
+function wetPass(brush) {
+  const { H, L, W, X, Y, bboxOf, boxAround, hashHere, items, meets, noiseMask, pp, s, soft, sub, tex, wx1, wy1, x0, y0 } = brush;
+  if (L.weather === "rain" && s !== "winter" && outdoors(L)) {
+    soft((k) => k.fillRect(0, 0, W, H), "rgb(176,182,194)", { alpha: SKY.rain.wet, op: "multiply" });
+    // (puddles on bare and trodden ground and on paving, on a lattice anchored to the map)
+    const P = BLEND.puddle;
+    const ways = items("way").filter((w) => !w.faint && Array.isArray(w.path) && w.path.length >= 2);
+    const bare = L.items.filter((i) => i.kind === "surface" && Array.isArray(i.poly) && i.poly.length >= 3 && (i.class === "backyard" || i.class === "yard" || i.class === "square" || i.class === "plaza" || i.class === "market" || isQuarter(i)) && i.surface !== "grass");
+    const worn = items("worn").filter((w) => Array.isArray(w.path) && w.path.length >= 2);
+    const low = (brush.levels ?? []).filter((Lv) => Lv.elevation < 0 && !Lv.bed);
+    const feetHere = brush.feet;
+    const chanceAt = (p) => {
+      if (feetHere.some(({ f, bb }) => p[0] > bb[0] - 0.5 && p[0] < bb[2] + 0.5 && p[1] > bb[1] - 0.5 && p[1] < bb[3] + 0.5 && (pointInPolygon(p, f) || distanceToPath(p, [...f, f[0]]) < 0.5))) return 0;
+      if (ways.some((w) => distanceToPath(p, w.path) < (w.width ?? 1) / 2 - 0.2)) return P.way;
+      if (worn.some((w) => distanceToPath(p, w.path) < (w.width ?? 0.9) / 2) || bare.some((b) => pointInPolygon(p, b.poly)) || low.some((Lv) => Lv.rings.some((r) => r.length >= 3 && pointInPolygon(p, r)))) return P.bare;
+      return 0;
+    };
+    const pools = [], c = P.cell, m = P.size[1] * 2;
+    for (let cy = Math.floor((y0 - m) / c); cy * c < wy1 + m; cy++) for (let cx = Math.floor((x0 - m) / c); cx * c < wx1 + m; cx++) {
+      const at = [(cx + hashHere(cx, cy, 601)) * c, (cy + hashHere(cx, cy, 602)) * c];
+      if (!meets([at[0], at[1], at[0], at[1]], m) || hashHere(cx, cy, 603) >= chanceAt(at)) continue;
+      const r = P.size[0] + hashHere(cx, cy, 604) * (P.size[1] - P.size[0]), a = hashHere(cx, cy, 605) * Math.PI;
+      pools.push({ at, r, a, n: 3 + Math.floor(hashHere(cx, cy, 606) * 2), k: [cx, cy] });
+    }
+    if (pools.length) {
+      // (each pool a few overlapping ellipses of different sizes, so its edge is irregular; the sky's reflection a
+      // smaller, offset pale shape inside it)
+      const shape = (shrink) => (k) => { for (const { at, r, a, n, k: [cx, cy] } of pools) for (let i = 0; i < n; i++) { const o = (hashHere(cx, cy, 610 + i) - 0.5) * r * 1.4, q = (hashHere(cx, cy, 620 + i) - 0.5) * r * 0.6, rr = r * (0.55 + hashHere(cx, cy, 630 + i) * 0.45) * (1 - shrink); k.beginPath(); k.ellipse(X(at[0] + Math.cos(a) * o - Math.sin(a) * q - SHADOW[0] * shrink * r * 0.4), Y(at[1] + Math.sin(a) * o + Math.cos(a) * q - SHADOW[1] * shrink * r * 0.4), rr * pp, rr * 0.6 * pp, a + i * 0.5, 0, 2 * Math.PI); k.fill(); } };
+      const box = boxAround(pools.map(({ at, r }) => [at[0] - r * 2, at[1] - r * 2, at[0] + r * 2, at[1] + r * 2]));
+      soft(shape(0), "rgb(78,70,62)", { blur: 0.06, alpha: P.dark, op: "multiply", box });
+      soft(shape(0.45), "rgb(160,176,196)", { blur: 0.1, alpha: P.sky, box });
+    }
+  }
+  // (a flood: water over the ground outside the buildings, the ground showing through where it's shallow, a wet line
+  // along its edge)
+  for (const f of items("flood").filter((f) => Array.isArray(f.rings) && f.rings.length)) {
+    const F = BLEND.flood, deep = (f.depth ?? 0) >= 5, box = boxAround(f.rings.map(bboxOf), 0.5);
+    if (!meets(box, 1)) continue;
+    const water = (k) => { k.beginPath(); for (const r of f.rings) sub(k, r); k.fill("evenodd"); };
+    soft((k) => { k.lineJoin = "round"; k.lineWidth = 0.3 * pp; for (const r of f.rings) { k.beginPath(); sub(k, r); k.stroke(); } }, "rgb(40,34,26)", { blur: 0.12, alpha: F.edge, box });
+    soft(water, tex("water.pond"), { blur: 0.08, alpha: deep ? F.deep : F.shallow, box, rag: { key: "battle-rag-flood", scale: 0.8 } });
+    if (deep) soft(water, BLEND.water.deep.color, { blur: 0.6, alpha: F.deepTint, noise: () => noiseMask("battle-flood-deep", 6, -0.3, 0.5), box });
+  }
+}
+
+/**
+ * 11a. Chunk 11: a ruin's or a burned building's floor, dusty and strewn; a fire's scorch over the ground around it and
+ * over its walls; after the buildings, before what stands on the ground.
+ */
+function ruinPass(brush) {
+  const { L, bboxOf, boxAround, feet, items, meets, noiseMask, poly, pp, s, soft, sub, tex } = brush;
+  const D = BLEND.dust, open = feet.filter(({ b, bb }) => b.roofless && meets(bb, 1));
+  if (open.length) {
+    const inner = open.flatMap(({ f }) => offset([f], -D.inset));
+    soft((k) => { k.beginPath(); for (const r of inner) sub(k, r); k.fill("nonzero"); }, tex(`surface.dirt.${s}`), { blur: 0.2, alpha: D.alpha, noise: () => noiseMask("battle-dust", 1.6, -0.2, 0.4), box: boxAround(open.map((x) => x.bb), 0.3), rag: { key: "battle-rag-dust" } });
+  }
+  const S = BLEND.scorch;
+  for (const sc of items("scorch").filter((x) => Array.isArray(x.rings) && x.rings.length)) {
+    const bb = boxAround(sc.rings.map(bboxOf), (sc.reach ?? 1) + 1);
+    if (!meets(bb, 1)) continue;
+    // (soot over the ground around it in ragged patches, its floor charred black, ash in drifts across it)
+    soft((k) => { k.lineJoin = "round"; k.lineWidth = 2 * (sc.reach ?? 1) * pp; for (const r of sc.rings) { k.beginPath(); sub(k, r); k.stroke(); } }, "rgb(30,22,16)", { blur: S.blur, alpha: S.alpha, op: "multiply", noise: () => noiseMask(`battle-scorch-${sc.id}`, 1.4, -0.3, 0.5), box: bb, rag: { key: "battle-rag-scorch" } });
+    soft((k) => { k.beginPath(); for (const r of sc.rings) sub(k, r); k.fill("nonzero"); }, "rgb(34,26,20)", { blur: 0.15, alpha: S.floor, op: "multiply", box: bb });
+    soft((k) => { k.beginPath(); for (const r of sc.rings) sub(k, r); k.fill("nonzero"); }, "rgb(140,134,126)", { blur: 0.3, alpha: S.ash, noise: () => noiseMask(`battle-ash-${sc.id}`, 0.9, -0.1, 0.4), box: bb });
+  }
+}
 
 
 /**
@@ -2691,6 +3046,8 @@ export function overheads(layout) {
     // (a street map's neighbor's roof, painted on the map too (roofsPass), is a tile that never fades: no one goes in,
     // and a token's sight, stopped at its solid walls, sees it as a raised roof)
     const still = parts.every((b) => b.roofed);
+    // (a ruin's roof has fallen in: no tile)
+    if (parts.every((b) => b.roofless)) continue;
     const pts = parts.flatMap((b) => footprint(b));
     // (a windmill's roof tile reaches as far as its sails turn)
     for (const sl of millSails(layout, parts)) { const r = sailsSpan(sl) / 2; pts.push([sl.x - r, sl.y - r], [sl.x + r, sl.y + r]); }
@@ -2771,9 +3128,30 @@ const millSails = (layout, parts) => { const ids = new Set(parts.map((b) => `${b
 const sailsSpan = (sl) => (PROP_SQUARES.sails ?? 2.4) * (sl.scale ?? 1);
 
 /**
- * Paints one overhead piece onto its own canvas, covering the piece's box at pp px a square. ctx: { g, W, H, pp,
- * layout, art(role, variant) }. A roof is clipped to its building's walls, so it covers them exactly.
+ * D11: each house's roof a little its own within its quarter's material: by its group's id, a touch lighter or darker and a
+ * touch warmer or cooler (ROOF_TINT), laid over its own outline, so a row of one material doesn't read as one sheet.
  */
+export const ROOF_TINT = { light: 0.07, dark: 0.1, warm: 0.07, cool: 0.06 };
+export function roofTintOf(b, seed = 1) {
+  // (by its group's id, so a house and its wing share one tint and their roofs join without a seam)
+  const idn = [...String(b.group ?? b.id ?? "")].reduce((a, c) => (a * 31 + c.charCodeAt(0)) % 1000003, 7);
+  const h = (k) => hashAt(idn * 0.0137, k * 1.71, k, seedNumber({ seed }));
+  const T = ROOF_TINT, v = h(1) * 2 - 1, w = h(2) * 2 - 1;
+  return { shade: v < 0 ? { color: "rgb(0,0,0)", alpha: -v * T.dark } : { color: "rgb(255,248,236)", alpha: v * T.light }, hue: w < 0 ? { color: "rgb(120,150,200)", alpha: -w * T.cool } : { color: "rgb(220,150,90)", alpha: w * T.warm } };
+}
+function roofTint(g, b, X, Y, L) {
+  if (b.castle && b.roofStyle === "flat") return;
+  const t = roofTintOf(b, L?.seed);
+  g.save();
+  g.beginPath(); footprint(b).forEach(([x, y], k) => (k ? g.lineTo(X(x), Y(y)) : g.moveTo(X(x), Y(y)))); g.closePath(); g.clip();
+  const bb = footprint(b).reduce((a, [x, y]) => [Math.min(a[0], X(x)), Math.min(a[1], Y(y)), Math.max(a[2], X(x)), Math.max(a[3], Y(y))], [Infinity, Infinity, -Infinity, -Infinity]);
+  for (const [{ color, alpha }, op] of [[t.shade, "source-over"], [t.hue, "soft-light"]]) {
+    if (alpha < 0.005) continue;
+    g.globalAlpha = op === "soft-light" ? Math.min(1, alpha * 4) : alpha; g.globalCompositeOperation = op; g.fillStyle = color;
+    g.fillRect(bb[0] - 1, bb[1] - 1, bb[2] - bb[0] + 2, bb[3] - bb[1] + 2);
+  }
+  g.restore();
+}
 /** A building's roofs, clipped to its parts' footprints (a castle's open top as battlements), and a windmill's sails. */
 function roofArt(g, parts, { X, Y, pp, art, s, L, origin = [0, 0] }) {
   g.save();
@@ -2785,6 +3163,7 @@ function roofArt(g, parts, { X, Y, pp, art, s, L, origin = [0, 0] }) {
     if (b.castle && b.roofStyle === "flat") { battlements(g, b, X, Y, pp, art, origin); continue; }
     const im = art(`roof.${b.roof}.${s}`, b.variant);
     paintRoof(g, b, { x: X(b.cx), y: Y(b.cy), pp, art, season: s, texPx: ((im?.width ?? ART_PX) * pp) / ART_PX, chimney: 0.6 });
+    roofTint(g, b, X, Y, L);
   }
   g.restore();
   // (a windmill's sails over its cap: no shadow, which would hang in the clear of the tile around them, D16)
@@ -2798,8 +3177,13 @@ function roofArt(g, parts, { X, Y, pp, art, s, L, origin = [0, 0] }) {
   }
 }
 
+/**
+ * Paints one overhead piece onto its own canvas, covering the piece's box at pp px a square. ctx: { g, W, H, pp,
+ * layout, art(role, variant) }. A roof is clipped to its building's walls, so it covers them exactly.
+ */
 export function paintOverhead(ctx, piece) {
   const { g, pp, layout: L, art } = ctx;
+  aim(L);
   const [x0, y0] = piece.box;
   const X = (x) => (x - x0) * pp, Y = (y) => (y - y0) * pp;
   const s = L.season;
@@ -2808,9 +3192,17 @@ export function paintOverhead(ctx, piece) {
   else for (const t of L.items.filter((i) => i.kind === "tree" && ids.has(i.id)).sort((a, b) => a.y - b.y)) {
     const im = art(treeRole(t, s), t.variant ?? 0), size = crownOf(t, s);
     g.save(); g.translate(X(t.x), Y(t.y)); g.rotate((treeTurn(t) * Math.PI) / 180);
-    if (im) g.drawImage(im, (-size / 2) * pp, (-size / 2) * pp, size * pp, size * pp);
-    else { g.fillStyle = fallbackColor(treeRole(t, s)); g.beginPath(); g.arc(0, 0, (size / 2) * 0.8 * pp, 0, 2 * Math.PI); g.fill(); }
+    if (im) g.drawImage(t.charred ? charredOf(im) : im, (-size / 2) * pp, (-size / 2) * pp, size * pp, size * pp);
+    else { g.fillStyle = t.charred ? "rgb(30,24,20)" : fallbackColor(treeRole(t, s)); g.beginPath(); g.arc(0, 0, (size / 2) * 0.8 * pp, 0, 2 * Math.PI); g.fill(); }
     g.restore();
+  }
+  // (the light's grade, as on the ground: dawn's and dusk's warmth, an overcast or rainy day's gray, on what's painted)
+  if (outdoors(L) && (L.time === "dawn" || L.time === "dusk" || SKY[L.weather])) {
+    const w = g.canvas.width, h = g.canvas.height, keep = new OffscreenCanvas(w, h);
+    keep.getContext("2d").drawImage(g.canvas, 0, 0);
+    skyGrade(g, w, h, L);
+    g.save(); g.globalCompositeOperation = "destination-in"; g.drawImage(keep, 0, 0); g.restore();
+    keep.width = keep.height = 1;
   }
   // (the edge grade on it too, as on the ground under it: darker and, out of doors, grayer toward the map's edges; only
   // where the tile is painted, its clear parts left clear)

@@ -72,7 +72,7 @@ export function rolesFor(layout) {
   const g = layout.items.find((i) => i.kind === "ground")?.base ?? "grass";
   const roles = new Set([`ground.${g}`, `ground.${g}.light`, `ground.${g}.grassy`, `ground.${g}.rocky`, `surface.trodden.${s}`]);
   for (const i of layout.items) {
-    if (i.kind === "way") roles.add(`surface.${i.surface}.${s}`);
+    if (i.kind === "way" && i.surface) roles.add(`surface.${i.surface}.${s}`);
     if (i.kind === "surface" && i.surface) roles.add(`surface.${i.surface}.${s}`);
     if (i.kind === "surface" && (i.class === "square" || i.class === "plaza") && s === "winter") roles.add("overlay.snow");
     if (i.kind === "surface" && i.class === "park") {
@@ -1097,7 +1097,8 @@ export function wayDirectionAt(L, [x, y]) {
 }
 
 /** Light from the south: slopes facing down the map are lit, those facing up are in shade. */
-const SUN = [0, 1];
+// (toward the sun, high in the south and a little west: shadows fall north and a little east)
+const SUN = [-0.29, 0.957];
 
 /**
  * One building's roof, its middle at x, y on g (px): each facet in its roof art, shaded by which way it faces, with
@@ -1170,7 +1171,8 @@ export function paintRoof(g, b, { x, y, pp, art, season: s, texPx, chimney = 0.3
   if (b.chimney) {
     const ci = art("chimney.stone", b.chimney.variant);
     const cw = chimney * pp, len = b.len * pp, dep = b.dep * pp;
-    g.save(); g.shadowColor = "rgba(25,35,55,0.5)"; g.shadowBlur = pp * 0.06; g.shadowOffsetY = -sunLong * pp * 0.12;
+    // (its shadow the sun's way, north and a little east, as every other shadow: canvas shadows ignore the turn)
+    g.save(); g.shadowColor = "rgba(25,35,55,0.5)"; g.shadowBlur = pp * 0.06; g.shadowOffsetY = -sunLong * pp * 0.12; g.shadowOffsetX = sunLong * pp * 0.12 * 0.3;
     const ccx = len * b.chimney.u, ccy = dep * b.chimney.v;
     if (ci) { const ch = (cw * ci.height) / ci.width; g.drawImage(ci, ccx - cw / 2, ccy - ch / 2, cw, ch); }
     else { g.fillStyle = fallbackColor("chimney.stone"); g.fillRect(ccx - cw / 2, ccy - cw / 2, cw, cw); }

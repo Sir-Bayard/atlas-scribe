@@ -25,6 +25,7 @@ export function battleTabHTML() {
       ${select("site", "Site", "site", b.site)}${select("size", "Size", "size", b.size)}
       ${select("season", "Season", "season", b.season)}${select("time", "Time of Day", "time", b.time)}
       ${select("weather", "Weather", "weather", b.weather)}${select("ground", "Ground", "ground", b.ground)}
+      ${select("state", "State", "state", b.state ?? "intact")}
     </div>
     <div class="form-group"><label id="as-qb-features">Features</label><div class="as-qs-features" role="group" aria-labelledby="as-qb-features">${BRIEF.features.map((f) => `<label><input type="checkbox" name="b-f-${f}" ${b.features.includes(f) ? "checked" : ""}> ${esc(titleCase(BRIEF_LABELS.features[f]))}<span class="as-why"></span></label>`).join("")}</div></div>
     <h4>Scatter</h4>
@@ -76,7 +77,7 @@ export function battleTabHTML() {
 export function briefFromForm(form, seed) {
   const v = (n) => form.elements[n === "name" ? n : `b-${n}`]?.value ?? "";
   return normalizeBrief({
-    site: v("site"), size: v("size"), season: v("season"), time: v("time"), weather: v("weather"), ground: v("ground"),
+    site: v("site"), size: v("size"), season: v("season"), time: v("time"), weather: v("weather"), state: v("state"), ground: v("ground"),
     features: BRIEF.features.filter((f) => form.elements[`b-f-${f}`]?.checked && !form.elements[`b-f-${f}`]?.disabled),
     trees: v("trees"), litter: v("litter"), rocks: v("rocks"), brush: v("brush"), story: v("story"),
     building: { use: v("use"), size: v("bsize"), rooms: v("rooms"), name: v("bname"), floors: v("floors"), cellar: v("cellar"), upstairs: v("upstairs"), cellarRooms: v("crooms") },
@@ -92,6 +93,7 @@ export function briefFromForm(form, seed) {
 function setForm(form, b) {
   const set = (n, value) => { const el = form.elements[`b-${n}`]; if (el) el.value = value ?? ""; };
   for (const k of ["site", "size", "season", "time", "weather", "ground", "trees", "litter", "rocks", "brush", "story"]) set(k, b[k]);
+  set("state", b.state ?? "intact");
   for (const f of BRIEF.features) if (form.elements[`b-f-${f}`]) form.elements[`b-f-${f}`].checked = b.features.includes(f);
   set("use", b.building.use); set("bsize", b.building.size); set("rooms", b.building.rooms); set("bname", b.building.name);
   set("floors", b.building.floors ?? ""); set("cellar", b.building.cellar === true ? "yes" : b.building.cellar === false ? "no" : ""); set("upstairs", b.building.upstairs); set("crooms", b.building.cellarRooms);

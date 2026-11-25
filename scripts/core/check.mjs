@@ -15,6 +15,7 @@ import { parseRooms, ROOM } from "./layout/rooms.mjs";
 import { waterEntries, nearWater, okWidths, bodyOf, RUNNING, BODIES } from "./water.mjs";
 import { offset, intersect, area as polyArea } from "./lots/poly.mjs";
 import { edgeSpan, heightGround, TERRAIN } from "./layout/terrain.mjs";
+import { STATES } from "./layout/states.mjs";
 
 /** How much two polygons overlap, in square squares (sides lying on one line don't count, whatever the rounding). */
 function overlapArea(a, b) {
@@ -98,6 +99,9 @@ export function checkPlan(raw) {
   if (!["settlement", "battle", "region"].includes(plan.kind)) warn(null, "kind", `kind "${plan.kind}" isn't one AtlasScribe knows (settlement, battle, region); it's drawn as a settlement.`);
   for (const [name, values] of [["season", SEASONS], ["style", plan.kind === "region" ? (overland ? ["painted"] : ["region"]) : STYLES], ["ground", SURFACES]])
     if (!values.includes(plan[name])) warn(null, name, `${name} "${plan[name]}" isn't one AtlasScribe knows (${values.join(", ")}); ${name === "season" ? "summer" : name === "style" ? "illustrated" : "a plain fill"} will be used.`);
+  // (a battle map's state: ruined, burned, flooded and so on, chunk 11's M1)
+  if (plan.state != null && !STATES.includes(plan.state)) warn(null, "state", `state "${plan.state}" isn't one AtlasScribe knows (${STATES.join(", ")}); the map is made intact.`);
+  else if (plan.state != null && plan.state !== "intact" && plan.kind !== "battle") warn(null, "state", `A state (${plan.state}) is for battle maps; this map is made as it is.`);
 
   // The image: Foundry's grid needs a whole number of pixels, 20 or more; WebP stops at 16383 px a side
   const pps = plan.output.pxPerSquare;

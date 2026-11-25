@@ -146,16 +146,21 @@ function dots(g, r, L, n, [a, b], cols, alpha = 1) {
     wrapped(x, y, s + 1, T, (dx, dy) => { g.fillStyle = rgb(hex(col), alpha); g.beginPath(); g.ellipse(x + dx, y + dy, s, s * 0.7, rot, 0, 7); g.fill(); });
   }
 }
-/** Pebbles: little stones lit from the southeast. */
+/**
+ * Toward the sun in an image's own pixels (down the image is south): high in the south and a little west, the battle
+ * map's sun (battle.mjs SHADOW points the other way), so a drawn piece's lit side faces it.
+ */
+const SUN_TO = [-0.29, 0.957], SUN_A = Math.atan2(SUN_TO[1], SUN_TO[0]);
+/** Pebbles: little stones lit from the south. */
 function pebbles(g, r, L, n, [a, b], base = L.rock) {
   for (let i = 0; i < n; i++) {
     const x = r() * T, y = r() * T, s = r.range(a, b), t = r();
     wrapped(x, y, s + 3, T, (dx, dy) => {
       const px = x + dx, py = y + dy;
-      if (!L.ink) { g.fillStyle = "rgba(0,0,0,0.25)"; g.beginPath(); g.ellipse(px - s * 0.25, py - s * 0.25, s, s * 0.75, 0.4, 0, 7); g.fill(); }
+      if (!L.ink) { g.fillStyle = "rgba(0,0,0,0.25)"; g.beginPath(); g.ellipse(px - SUN_TO[0] * s * 0.3, py - SUN_TO[1] * s * 0.3, s, s * 0.75, 0.4, 0, 7); g.fill(); }
       g.fillStyle = rgb(mix(hex(base[0]), hex(base[1]), t)); g.beginPath(); g.ellipse(px, py, s, s * 0.75, 0.4, 0, 7); g.fill();
       if (L.ink) { g.strokeStyle = rgb(hex(L.ink), 0.55); g.lineWidth = 1; g.stroke(); }
-      else { g.fillStyle = "rgba(255,255,255,0.18)"; g.beginPath(); g.ellipse(px + s * 0.2, py + s * 0.2, s * 0.5, s * 0.35, 0.4, 0, 7); g.fill(); }
+      else { g.fillStyle = "rgba(255,255,255,0.18)"; g.beginPath(); g.ellipse(px + SUN_TO[0] * s * 0.28, py + SUN_TO[1] * s * 0.28, s * 0.5, s * 0.35, 0.4, 0, 7); g.fill(); }
     });
   }
 }
@@ -448,7 +453,7 @@ function finish(g, L, path, fill, { shadow = true, lw = 1 } = {}) {
 const roundRect = (g, x, y, w, h, r) => () => { g.beginPath(); g.roundRect(x, y, w, h, r); };
 const circle = (g, x, y, r) => () => { g.beginPath(); g.arc(x, y, r, 0, 7); };
 
-/** A tree's crown: clumps of leaves (broadleaf), whorls of needles (fir) or bare branches; lit from the southeast. */
+/** A tree's crown: clumps of leaves (broadleaf), whorls of needles (fir) or bare branches; lit from the south (SUN_TO). */
 function crown(L, r, kind, season, variant = 0) {
   const S = 600, c = cv(S, S), g = c.getContext("2d"), m = S / 2;
   if (kind === "bare") {
@@ -478,34 +483,34 @@ function crown(L, r, kind, season, variant = 0) {
   if (L.ink) {
     // (as the illustrated style's trees: a crown in one tone, an inked rim, a sunlit top)
     g.fillStyle = d; rim(); g.fill();
-    g.save(); rim(); g.clip(); g.fillStyle = rgb(mix(hex(d), hex(l), 0.85)); rim(0.62, R * 0.12, R * 0.12); g.fill(); g.restore();
+    g.save(); rim(); g.clip(); g.fillStyle = rgb(mix(hex(d), hex(l), 0.85)); rim(0.62, R * 0.17 * SUN_TO[0], R * 0.17 * SUN_TO[1]); g.fill(); g.restore();
     if (fir) { g.strokeStyle = rgb(hex(L.ink), 0.55); g.lineWidth = 1.6; for (let i = 0; i < 12; i++) { const a = (i / 12) * 2 * Math.PI; g.beginPath(); g.moveTo(m, m); g.lineTo(m + Math.cos(a) * R * 0.7, m + Math.sin(a) * R * 0.7); g.stroke(); } }
     g.strokeStyle = L.ink; g.lineWidth = 4; g.lineJoin = "round"; rim(); g.stroke();
     return c;
   }
-  // Painted: the crown in shade, then clumps lit toward the southeast, then speckle, all inside the rim
+  // Painted: the crown in shade, then clumps lit toward the sun, then speckle, all inside the rim
   g.save(); rim(); g.clip();
   g.fillStyle = shade(d, 0.8); g.fillRect(0, 0, S, S);
   if (fir) {
     // (needles: strokes out from the trunk, the outer ones lighter, in three whorls)
     for (let w = 0; w < 3; w++) for (let i = 0; i < 260; i++) {
       const a = r() * 2 * Math.PI, len = R * r.range(0.35, 1) * (1 - w * 0.22), t = len / R;
-      const x = m + Math.cos(a) * len, y = m + Math.sin(a) * len, lit = 0.5 + 0.5 * Math.cos(a - Math.PI / 4);
+      const x = m + Math.cos(a) * len, y = m + Math.sin(a) * len, lit = 0.5 + 0.5 * Math.cos(a - SUN_A);
       g.strokeStyle = rgb(mix(hex(d), hex(l), Math.min(1, t * 0.6 + lit * 0.5 + w * 0.15)), 0.9); g.lineWidth = r.range(2, 4);
       g.beginPath(); g.moveTo(m + Math.cos(a) * len * 0.5, m + Math.sin(a) * len * 0.5); g.lineTo(x, y); g.stroke();
     }
   } else {
     for (let i = 0; i < 70; i++) {
       const a = r() * 2 * Math.PI, rr = Math.sqrt(r()) * R * 0.8, x = m + Math.cos(a) * rr, y = m + Math.sin(a) * rr, cr = r.range(R * 0.16, R * 0.3);
-      const lit = 0.35 + 0.35 * ((x - m + y - m) / (2 * R)) + 0.3 * (rr / R);
-      const gr = g.createRadialGradient(x + cr * 0.35, y + cr * 0.35, cr * 0.1, x, y, cr);
+      const lit = 0.35 + 0.35 * (((x - m) * SUN_TO[0] + (y - m) * SUN_TO[1]) / (1.41 * R)) + 0.3 * (rr / R);
+      const gr = g.createRadialGradient(x + cr * 0.5 * SUN_TO[0], y + cr * 0.5 * SUN_TO[1], cr * 0.1, x, y, cr);
       gr.addColorStop(0, rgb(mix(hex(d), hex(l), Math.min(1, lit + 0.35)))); gr.addColorStop(1, rgb(mix(hex(d), hex(l), Math.max(0, lit - 0.35)), 0.95));
       g.fillStyle = gr; g.beginPath(); g.arc(x, y, cr, 0, 7); g.fill();
     }
   }
   for (let i = 0; i < 700; i++) { const a = r() * 2 * Math.PI, rr = Math.sqrt(r()) * R; g.fillStyle = rgb(mix(hex(d), hex(l), r.range(-0.2, 1.4)), 0.5); g.beginPath(); g.arc(m + Math.cos(a) * rr, m + Math.sin(a) * rr, r.range(2, 5), 0, 7); g.fill(); }
   // (the rim darker, so a crown reads against the next)
-  const gr = g.createRadialGradient(m + R * 0.15, m + R * 0.15, R * 0.5, m, m, R * 1.05);
+  const gr = g.createRadialGradient(m + R * 0.21 * SUN_TO[0], m + R * 0.21 * SUN_TO[1], R * 0.5, m, m, R * 1.05);
   gr.addColorStop(0, "rgba(0,0,0,0)"); gr.addColorStop(1, "rgba(0,0,0,0.35)"); g.fillStyle = gr; g.fillRect(0, 0, S, S);
   g.restore();
   if (season === "winter" && fir) { g.save(); rim(); g.clip(); for (let i = 0; i < 120; i++) { const a = r() * 2 * Math.PI, rr = r() * R; g.fillStyle = "rgba(240,246,250,0.85)"; g.beginPath(); g.ellipse(m + Math.cos(a) * rr, m + Math.sin(a) * rr, r.range(6, 14), r.range(3, 7), a, 0, 7); g.fill(); } g.restore(); }
@@ -517,13 +522,13 @@ function bush(L, r, season) {
   c.getContext("2d").drawImage(big, 0, 0, PX, PX);
   return c;
 }
-/** A rock or boulder: a lumpy stone lit from the southeast, on a 2 by 2 ground (fill: how much of it the stone takes). */
+/** A rock or boulder: a lumpy stone lit from the south (SUN_TO), on a 2 by 2 ground (fill: how much of it the stone takes). */
 function rock(L, r, fill, size = 2) {
   return sprite(size, size, (g, w, h) => {
     const pts = []; const n = 10; for (let i = 0; i < n; i++) { const a = (i / n) * 2 * Math.PI; pts.push([w / 2 + Math.cos(a) * w * fill * r.range(0.4, 0.5), h / 2 + Math.sin(a) * h * fill * r.range(0.32, 0.45)]); }
     const path = () => { g.beginPath(); pts.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); g.closePath(); };
     finish(g, L, path, L.rock[0]);
-    if (!L.ink) { g.save(); path(); g.clip(); const gr = g.createLinearGradient(w * 0.2, h * 0.2, w * 0.8, h * 0.8); gr.addColorStop(0, "rgba(0,0,0,0.3)"); gr.addColorStop(1, "rgba(255,255,255,0.35)"); g.fillStyle = gr; g.fillRect(0, 0, w, h); g.restore(); }
+    if (!L.ink) { g.save(); path(); g.clip(); const gr = g.createLinearGradient(w * (0.5 - SUN_TO[0] * 0.42), h * (0.5 - SUN_TO[1] * 0.42), w * (0.5 + SUN_TO[0] * 0.42), h * (0.5 + SUN_TO[1] * 0.42)); gr.addColorStop(0, "rgba(0,0,0,0.3)"); gr.addColorStop(1, "rgba(255,255,255,0.35)"); g.fillStyle = gr; g.fillRect(0, 0, w, h); g.restore(); }
     else { g.fillStyle = L.rock[1]; g.beginPath(); g.ellipse(w * 0.55, h * 0.56, w * fill * 0.2, h * fill * 0.14, 0.5, 0, 7); g.fill(); }
   });
 }
@@ -814,14 +819,14 @@ function boat(L, r, ship) {
 function sail(L, r) {
   return sprite(5, 2, (g, w, h) => finish(g, L, () => { g.beginPath(); g.moveTo(w * 0.05, h * 0.45); g.quadraticCurveTo(w / 2, h * 0.05, w * 0.95, h * 0.45); g.lineTo(w * 0.95, h * 0.55); g.quadraticCurveTo(w / 2, h * 0.35, w * 0.05, h * 0.55); g.closePath(); }, L.ink ? "#f3ecd9" : "#e3dac2"));
 }
-/** A market cross, standing stone or obelisk: a square shaft lit on its southeast faces (2 by 2). */
+/** A market cross, standing stone or obelisk: a square shaft lit on its south face, its west one between (2 by 2). */
 function obelisk(L, r) {
   return sprite(2, 2, (g, w) => {
     const c = w / 2, R = w * 0.22;
     finish(g, L, roundRect(g, c - R * 1.4, c - R * 1.4, R * 2.8, R * 2.8, 6), L.stone[0]);
     const tri = (a, b, col) => { g.fillStyle = col; g.beginPath(); g.moveTo(c, c); g.lineTo(...a); g.lineTo(...b); g.closePath(); g.fill(); if (L.ink) { g.strokeStyle = L.ink; g.lineWidth = 1.5; g.stroke(); } };
     const [x0, y0, x1, y1] = [c - R, c - R, c + R, c + R];
-    tri([x0, y0], [x1, y0], shade(L.stone[0], 0.75)); tri([x0, y0], [x0, y1], shade(L.stone[0], 0.85)); tri([x1, y0], [x1, y1], L.stone[1]); tri([x0, y1], [x1, y1], shade(L.stone[1], 1.08));
+    tri([x0, y0], [x1, y0], shade(L.stone[0], 0.75)); tri([x1, y0], [x1, y1], shade(L.stone[0], 0.85)); tri([x0, y0], [x0, y1], L.stone[1]); tri([x0, y1], [x1, y1], shade(L.stone[1], 1.08));
   });
 }
 /** A maypole from above: its pole, ribbons in the look's colors out to a ring (3 by 3). */
@@ -855,8 +860,8 @@ function topiary(L, r, season) {
   const [d, l] = L.leaf[season === "autumn" ? "summer" : season] ?? L.leaf.summer;
   return sprite(2, 2, (g, w) => {
     finish(g, L, circle(g, w / 2, w / 2, w * 0.36), d);
-    if (!L.ink) { const gr = g.createRadialGradient(w * 0.6, w * 0.6, 0, w / 2, w / 2, w * 0.36); gr.addColorStop(0, l); gr.addColorStop(1, "rgba(0,0,0,0)"); g.fillStyle = gr; g.beginPath(); g.arc(w / 2, w / 2, w * 0.36, 0, 7); g.fill(); }
-    else { g.fillStyle = l; g.beginPath(); g.arc(w * 0.56, w * 0.56, w * 0.18, 0, 7); g.fill(); }
+    if (!L.ink) { const gr = g.createRadialGradient(w * (0.5 + 0.14 * SUN_TO[0]), w * (0.5 + 0.14 * SUN_TO[1]), 0, w / 2, w / 2, w * 0.36); gr.addColorStop(0, l); gr.addColorStop(1, "rgba(0,0,0,0)"); g.fillStyle = gr; g.beginPath(); g.arc(w / 2, w / 2, w * 0.36, 0, 7); g.fill(); }
+    else { g.fillStyle = l; g.beginPath(); g.arc(w * (0.5 + 0.08 * SUN_TO[0]), w * (0.5 + 0.08 * SUN_TO[1]), w * 0.18, 0, 7); g.fill(); }
   });
 }
 /** Firewood: a pile of cut logs, their ends showing (3 by 1). */

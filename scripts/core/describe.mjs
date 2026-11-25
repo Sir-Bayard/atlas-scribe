@@ -10,7 +10,8 @@ import { BRIEF_LABELS, SITE_LACKS } from "./brief.mjs";
 const WORDS = {
   season: { spring: ["spring", "springtime"], summer: ["summer", "summertime"], autumn: ["autumn", "fall", "autumnal"], winter: ["winter", "wintry", "wintertime"] },
   time: { day: ["by day", "day", "daytime", "daylight", "noon", "midday", "afternoon", "morning"], dawn: ["dawn", "sunrise", "daybreak"], dusk: ["dusk", "sunset", "twilight", "evening", "nightfall"], night: ["night", "nighttime", "midnight", "moonlit", "moonlight"], dark: ["dark night", "moonless", "pitch dark", "pitch black", "starless"] },
-  weather: { rain: ["rain", "rainy", "raining", "storm", "stormy", "downpour", "drizzle"], fog: ["fog", "foggy", "mist", "misty"], snow: ["snow", "snowing", "snowy", "blizzard", "snowfall"], none: ["clear"] },
+  weather: { rain: ["rain", "rainy", "raining", "storm", "stormy", "downpour", "drizzle"], overcast: ["overcast", "cloudy", "gray day", "dull day"], fog: ["fog", "foggy", "mist", "misty"], snow: ["snow", "snowing", "snowy", "blizzard", "snowfall"], none: ["clear"] },
+  state: { ruined: ["ruined", "ruins", "in ruins", "abandoned", "derelict", "crumbling"], burned: ["burned", "burned out", "burned down", "charred", "after a fire", "fire-gutted"], flooded: ["flooded", "flood", "floodwater", "under water"], deep: ["deep flood", "deeply flooded", "deep floodwater"], market: ["market day", "fair day", "busy market"], quiet: ["quiet", "deserted", "shuttered"] },
   ground: { forest: ["forest", "woods", "woodland", "wooded", "jungle"], clearing: ["clearing", "glade"], open: ["open ground", "open country", "field", "fields", "meadow", "meadows", "plain", "plains", "grassland", "countryside"], hills: ["hills", "hilly", "hillside", "hilltop"] },
   features: { road: ["road", "path", "track", "trail", "highway", "lane", "roadside"], sunken: ["sunken road", "sunken lane", "sunken track", "sunken path", "sunken way", "holloway"], stream: ["stream", "creek", "brook", "river"], pond: ["pond", "lake", "pool"], cliff: ["cliff", "cliffs", "cliffside", "ledge", "bluff", "escarpment", "precipice"], sheer: ["sheer cliff", "sheer cliffs", "sheer drop", "sheer face", "unclimbable cliff", "cliff with no way up"], rise: ["rise", "hill", "knoll", "mound", "hillock", "ridge"], hollow: ["hollow", "dip", "ravine", "gully", "depression", "sinkhole", "pit"] },
   use: { inn: ["inn", "tavern", "alehouse", "roadhouse", "pub"], farmstead: ["farm", "farmstead", "farmhouse", "homestead"], shrine: ["shrine", "chapel", "temple"], smithy: ["smithy", "forge", "blacksmith", "smith"], watchtower: ["watchtower", "tower", "outpost", "lookout"] },
@@ -136,7 +137,7 @@ export function readDescription(text = "") {
   // (a wilderness said outright wins over a building word: a wilderness map has no building)
   else if (mentions(SITE_WORDS.wilderness)) { brief.site = "wilderness"; mark(SITE_WORDS.wilderness); }
   else if (use) brief.site = "roadside";
-  for (const k of ["season", "time", "weather", "ground"]) { const v = first(WORDS[k]); if (v) brief[k] = v; }
+  for (const k of ["season", "time", "weather", "state", "ground"]) { const v = first(WORDS[k]); if (v) brief[k] = v; }
   // ("a camp at night, pitch dark": a dark night's words, said anywhere, make the night a dark one)
   if (brief.time === "night" && WORDS.time.dark.some((w) => find(w).length)) brief.time = "dark";
   if (!brief.site && (brief.ground || mentions(Object.values(WORDS.features).flat()))) brief.site = "wilderness";
@@ -201,6 +202,7 @@ export function readDescription(text = "") {
   if (brief.season) chip("season", brief.season, BRIEF_LABELS.season[brief.season]);
   if (brief.time) chip("time", brief.time, BRIEF_LABELS.time[brief.time]);
   if (brief.weather) chip("weather", brief.weather, `Weather: ${BRIEF_LABELS.weather[brief.weather].toLowerCase()}`);
+  if (brief.state) chip("state", brief.state, BRIEF_LABELS.state[brief.state]);
   if (brief.ground) chip("ground", brief.ground, `Ground: ${BRIEF_LABELS.ground[brief.ground].toLowerCase()}`);
 
   // Features: a road (a roadside site always has one), a stream, a pond, a cliff, a rise, a hollow

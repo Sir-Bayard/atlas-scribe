@@ -19,6 +19,7 @@ import { CHARACTERS } from "./character.mjs";
 import { turnOf, turnPlan } from "./turn.mjs";
 import { edgeSpan } from "./layout/terrain.mjs";
 import { layWall } from "./layout/walls.mjs";
+import { STATES, STATE_NAMES } from "./layout/states.mjs";
 import { shapeToPolygon, pointInPolygon, distanceToPath, segmentNearPath } from "./geom.mjs";
 
 /** The choices, the first of each the default. features and scatter levels as below. */
@@ -27,7 +28,8 @@ export const BRIEF = {
   size: ["medium", "small", "large"],
   season: ["summer", "spring", "autumn", "winter"],
   time: ["day", "dawn", "dusk", "night", "dark"],
-  weather: ["season", "none", "rain", "fog", "snow"],
+  weather: ["season", "none", "rain", "overcast", "fog", "snow"],
+  state: STATES,
   ground: ["forest", "clearing", "open", "hills"],
   features: ["road", "sunken", "stream", "pond", "cliff", "sheer", "rise", "hollow"],
   trees: ["open", "none", "sparse", "thick", "dense"],
@@ -58,7 +60,8 @@ export const BRIEF_LABELS = {
   size: { small: "Small (30 by 24)", medium: "Medium (45 by 34)", large: "Large (60 by 45)" },
   season: { spring: "Spring", summer: "Summer", autumn: "Autumn", winter: "Winter" },
   time: { day: "Day", dawn: "Dawn", dusk: "Dusk", night: "Night (moonlit)", dark: "Dark night" },
-  weather: { season: "Season's own", none: "None", rain: "Rain", fog: "Fog", snow: "Snow" },
+  weather: { season: "Season's own", none: "None", rain: "Rain", overcast: "Overcast", fog: "Fog", snow: "Snow" },
+  state: STATE_NAMES,
   ground: { forest: "Forest", clearing: "Clearing", open: "Open", hills: "Hills" },
   features: { road: "Road", sunken: "Sunken road", stream: "Stream", pond: "Pond", cliff: "Cliff", sheer: "Sheer cliff", rise: "Rise", hollow: "Hollow" },
   trees: { none: "None", sparse: "Sparse", open: "Open", thick: "Thick", dense: "Dense" },
@@ -202,6 +205,8 @@ export function normalizeBrief(input = {}) {
     rocks: oneOf(BRIEF.rocks, b.rocks, d.rocks),
     brush: oneOf(BRIEF.brush, b.brush, d.brush),
     story: oneOf(BRIEF.story, b.story),
+    // (its state, chunk 11: kept only when it isn't intact, so a brief from before keeps its plan's id)
+    ...(oneOf(BRIEF.state, b.state) !== "intact" ? { state: oneOf(BRIEF.state, b.state) } : {}),
     building: {
       use: oneOf(BRIEF.use, bl.use), size: oneOf(BRIEF.buildingSize, bl.size), rooms: typeof bl.rooms === "string" ? bl.rooms.trim() : "", name: typeof bl.name === "string" ? bl.name.trim() : "",
       // (its floors above and cellar, null for by its use; their rooms in words)
@@ -237,6 +242,7 @@ export function briefPlan(input = {}, opts = {}) {
     const v = input[k];
     if (v !== undefined && v !== null && v !== "" && v !== b[k]) notes.push(`"${v}" isn't a ${k} the brief knows (${BRIEF[k].join(", ")}), so ${b[k]} was used.`);
   }
+  if (input.state !== undefined && input.state !== null && input.state !== "" && input.state !== (b.state ?? "intact")) notes.push(`"${input.state}" isn't a state the brief knows (${BRIEF.state.join(", ")}), so the map is intact.`);
   notes.push(...unknownKeys(input, b));
   // A cave or dungeon: the whole map solid rock with its floor carved out (layout/underground.mjs), dark, torches at
   // its door or its mouth left to the GM
@@ -509,7 +515,8 @@ export function briefPlan(input = {}, opts = {}) {
 
 /** The brief's plan, its features made: named, marked with its choices. Returns { plan, brief, notes }. */
 function finish(b, features, notes, W, H, site, opts = {}) {
-  const name = b.name || defaultName(b, site);
+  // (a state's map named for it, so its scene sits beside the map intact)
+  const name = `${b.name || defaultName(b, site)}${b.state ? ` (${STATE_NAMES[b.state]})` : ""}`;
   const plan = {
     atlasScribe: PLAN_VERSION,
     // (its name, and a short mark of all its choices, so two battle maps of the same site and seed but other choices
@@ -519,6 +526,7 @@ function finish(b, features, notes, W, H, site, opts = {}) {
     kind: "battle",
     seed: b.seed,
     season: b.season,
+    ...(b.state ? { state: b.state } : {}),
     size: { squares: [W, H], ftPerSquare: 5 },
     features,
     brief: structuredClone(b),
@@ -535,7 +543,7 @@ function finish(b, features, notes, W, H, site, opts = {}) {
  * BRIEF where they have one.
  */
 const BRIEF_KEYS = {
-  top: ["site", "size", "season", "time", "weather", "ground", "features", "trees", "litter", "rocks", "brush", "story", "building", "street", "camp", "castle", "underground", "name", "seed"],
+  top: ["site", "size", "season", "time", "weather", "state", "ground", "features", "trees", "litter", "rocks", "brush", "story", "building", "street", "camp", "castle", "underground", "name", "seed"],
   building: { use: "use", size: "buildingSize", rooms: null, name: null, floors: null, cellar: null, upstairs: null, cellarRooms: null },
   street: { place: "place", quarter: "quarter", neighbors: "neighbors" },
   camp: { kind: "camp", tents: null },
