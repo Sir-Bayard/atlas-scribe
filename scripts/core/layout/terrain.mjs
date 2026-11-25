@@ -456,11 +456,13 @@ export function shiftRight(path, d) {
 /**
  * Where a stream falls over a cliff it runs down through a gap in the cliff as a cascade (painted by the battle
  * style): the cliff turns down both sides of the gap (rampFlanks, as beside a ramp), and between them the stream steps
- * down over wet rock. spill: how far past the cliff's face the cascade runs, in squares; step: feet a step (a band of
- * white water each); wide: how far the water spreads past its banks over the rock, in squares; wander: how far each
- * step's line bows back and forth across the stream, in squares.
+ * down through it, as wide as it is, its banks running on beside it. spill: how far past the cliff's face the cascade
+ * runs, in squares; step: feet a step (a band of white water each); wander: how far each step's line wanders back and
+ * forth across the stream, in squares; bow: how far the brink and each step curve downstream in the middle, where the
+ * current runs fastest, as a share of the water's width (0.35 squares at most); flare: how far past its banks the water
+ * spreads over the lower part of the drop, in squares.
  */
-export const CASCADE = { spill: 0.6, step: 5, wide: 0.15, wander: 0.06 };
+export const CASCADE = { spill: 0.6, step: 8, wander: 0.07, bow: 0.08, flare: 0.18 };
 
 /** A path's length, and the point dist along it (its last point past its end). */
 const lengthOf = (path) => path.reduce((n, q, i) => (i ? n + Math.hypot(q[0] - path[i - 1][0], q[1] - path[i - 1][1]) : 0), 0);

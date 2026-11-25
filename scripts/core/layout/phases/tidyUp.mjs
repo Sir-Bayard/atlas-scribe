@@ -5,7 +5,24 @@ import { battleYards, footprint } from "../battle.mjs";
 import { bbox, distanceToPath, pointInPolygon } from "../../geom.mjs";
 import { castleWorks } from "../castle.mjs";
 import { fordDetail } from "../crossings.mjs";
-import { flankZones } from "../terrain.mjs";
+import { flankZones, fallFlow, waterBand, ICE } from "../terrain.mjs";
+import { difference } from "../../lots/poly.mjs";
+
+/**
+ * Where a winter stream runs open at a fall: from a little above its brink to past its foam, across the stream and its
+ * ice, the ends ragged as broken ice. Squares.
+ */
+const OPEN_FALL = { above: 1.3, below: 2.2, side: 0.6 };
+function openAtFall(f, w) {
+  const { down, len } = fallFlow(f, w), a = f.path[0], b = f.path.at(-1), L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+  const u = [(b[0] - a[0]) / L, (b[1] - a[1]) / L], ext = OPEN_FALL.side + ICE.reach, n = 14;
+  const at = (t, s0) => [a[0] + u[0] * t + down[0] * s0, a[1] + u[1] * t + down[1] * s0];
+  const wav = (t, k) => Math.sin(t * 3.1 + k) * 0.18 + Math.sin(t * 7.3 + k * 2) * 0.08;
+  const top = Array.from({ length: n + 1 }, (_, i) => { const t = -ext + ((L + 2 * ext) * i) / n; return at(t, -OPEN_FALL.above + wav(t, 1)); });
+  const bottom = Array.from({ length: n + 1 }, (_, i) => { const t = L + ext - ((L + 2 * ext) * i) / n; return at(t, len + OPEN_FALL.below + wav(t, 4)); });
+  return [...top, ...bottom];
+}
+const ringArea = (r) => { let s = 0; for (let i = 0; i < r.length; i++) { const p = r[i], q = r[(i + 1) % r.length]; s += p[0] * q[1] - q[0] * p[1]; } return Math.abs(s) / 2; };
 
 /** What lies loose on the ground and is kept off a cliff's flanks. */
 const ON_FLANK = new Set(["rock", "boulder", "log", "stump", "branch", "roots", "leaves", "fern", "bush", "firewood", "rubble"]);
@@ -26,6 +43,18 @@ export function tidyUp(ctx) {
   // fallen rock under a cliff, a wood's litter and trees, or a brief's scatter)
   if (battle) {
     const waters = new Map(items.filter((i) => i.kind === "water" && i.id).map((w) => [w.id, w]));
+    // (in winter, water runs open where it falls: the ice along a stream's banks stops short above each fall and
+    // starts again below its foam, so the fall is as wide as the stream and the shelves (difficult terrain) end there)
+    for (const f of items.filter((i) => i.kind === "edge" && i.fall && Array.isArray(i.path) && i.path.length >= 2)) {
+      const w = waters.get(f.water);
+      if (!w?.shelves?.length || !Array.isArray(w.channel)) continue;
+      const zone = openAtFall(f, w);
+      const shelves = difference(w.shelves, [zone]).filter((r) => r.length >= 3);
+      // (the open water now: the stream less its ice)
+      const open = difference(waterBand(w, 0), shelves).filter((r) => r.length >= 3);
+      w.shelves = shelves;
+      if (open.length) w.channel = open.reduce((a, r) => (ringArea(r) > ringArea(a) ? r : a));
+    }
     const zones = flankZones(items.filter((i) => i.kind === "edge" && Array.isArray(i.path)), { frozen: new Set([...waters.values()].filter((w) => w.frozen).map((w) => w.id)), waters });
     // (a wood's trees too; a plan's own rock or log is left out with a note, so the GM knows where it went)
     let left = 0;

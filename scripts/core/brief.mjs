@@ -18,7 +18,7 @@ import { PLAN_VERSION } from "./plan.mjs";
 import { CHARACTERS } from "./character.mjs";
 import { turnOf, turnPlan } from "./turn.mjs";
 import { edgeSpan } from "./layout/terrain.mjs";
-import { shapeToPolygon, pointInPolygon, distanceToPath } from "./geom.mjs";
+import { shapeToPolygon, pointInPolygon, distanceToPath, segmentNearPath } from "./geom.mjs";
 
 /** The choices, the first of each the default. features and scatter levels as below. */
 export const BRIEF = {
@@ -624,9 +624,20 @@ function stories(b, r, W, H, features, taken, free, meets) {
     const add = (cls, p, rot, extra = {}) => features.push({ id: `${id}-${++k}`, type: "prop", class: cls, at: pt(p), rot: Math.round(rot), ...extra });
     S.make(spot.at, spot.u, r, add, (road?.width ?? 15) / 5);
     if (S.tracks) {
-      // (a trail of prints from one side of the map to the other, through the spot)
-      const a = Math.atan2(spot.u[1], spot.u[0]), reach = Math.max(W, H);
-      const ends = [-1, 1].map((sg) => [spot.at[0] + Math.cos(a) * reach * sg, spot.at[1] + Math.sin(a) * reach * sg].map((v, i) => Math.max(-1, Math.min(i ? H + 1 : W + 1, v))));
+      // (a trail of prints from one side of the map to the other, through the spot, turned until it doesn't walk down
+      // a cliff's face (it may climb a ramp); if no way does, along the cliff)
+      const faces = features.filter((f) => f.type === "height" && (f.edge ?? "cliff") === "cliff" && Array.isArray(f.shape)).flatMap((f) => {
+        const ring = shapeToPolygon(f.shape, f.rot ?? 0), slope = new Set((f.edges ?? []).filter((x) => x.edge && x.edge !== "cliff" && Number.isInteger(x.from) && Number.isInteger(x.to) && x.from >= 0 && x.to >= 0 && x.from < ring.length && x.to < ring.length).flatMap((x) => { const out = []; for (let i = x.from; i !== x.to && out.length < ring.length; i = (i + 1) % ring.length) out.push(i); return out; }));
+        return ring.map((p, i) => (slope.has(i) ? null : [p, ring[(i + 1) % ring.length]])).filter(Boolean);
+      });
+      const reach = Math.max(W, H), endsAt = (a) => [-1, 1].map((sg) => [spot.at[0] + Math.cos(a) * reach * sg, spot.at[1] + Math.sin(a) * reach * sg].map((v, i) => Math.max(-1, Math.min(i ? H + 1 : W + 1, v))));
+      // (nor comes within a square of one, so it climbs a ramp clear of its flanks)
+      const crosses = (ends) => faces.some((f) => segmentNearPath(ends[0], spot.at, f, 1.2) || segmentNearPath(spot.at, ends[1], f, 1.2));
+      const a0 = Math.atan2(spot.u[1], spot.u[0]);
+      let ends = null;
+      for (let t = 0; t < 12 && !ends; t++) { const e = endsAt(a0 + (t * Math.PI) / 12); if (!crosses(e)) ends = e; }
+      if (!ends && faces.length) { const [p, q] = faces.reduce((b, f) => (distanceToPath(spot.at, f) < distanceToPath(spot.at, b) ? f : b)); ends = endsAt(Math.atan2(q[1] - p[1], q[0] - p[0])); }
+      ends ??= endsAt(a0);
       features.push({ id: `${id}-trail`, type: "trail", class: "foot", path: [ends[0], spot.at, ends[1]].map(pt) });
     }
     features.push({ id, type: "story", name: S.name, note: S.note, at: pt(spot.at) });
