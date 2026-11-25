@@ -1,6 +1,6 @@
 /**
  * The battle map style: a 5 ft a square layout painted from Forgotten Adventures art at its own scale (200 px of art
- * a square), with one sun casting every shadow to the northwest.
+ * a square), with one sun casting every shadow north and a little east, as a settlement map's high southern sun does.
  *
  * Only the ground goes on the map image. What sits over a token (a building's roof, the trees' crowns) is painted
  * apart, one image a piece, for the scene to lay over the map as tiles: overheads(layout) lists the pieces and
@@ -28,6 +28,7 @@ import { union, offset, difference, intersect, bands } from "../../core/lots/pol
 import { distanceToPath, pointInPolygon, segmentNearPath } from "../../core/geom.mjs";
 import { offsetPath } from "../../core/layout/walls.mjs";
 import { CASTLE } from "../../core/layout/castle.mjs";
+import { LIGHTS } from "../../core/layout/lights.mjs";
 
 /** The widest blur this style uses, in squares (tiles need this much margin). */
 export const MAX_BLUR = 1;
@@ -399,8 +400,24 @@ function crownOf(t, s) {
 }
 /** Where a tree's art is turned and which variant it takes: from its own, else from where it stands. */
 const treeTurn = (t) => (Number.isFinite(t.rot) ? t.rot : hashAt(t.x, t.y) * 360);
-/** The shadow's direction: the sun low in the southeast, so shadows fall to the northwest. */
-const SHADOW = [-0.7, -0.7];
+/**
+ * The shadow's direction (D2): one sun on both kinds of map, a settlement map's high southern sun, so shadows fall north
+ * and a little east (illustrated.mjs and textured.mjs throw theirs 0.3 east for every 1 north). Its length is about a
+ * square's for a 5 ft rise in the ground.
+ */
+export const SHADOW = [0.29, -0.95];
+/** Whether a battle map is out of doors: no solid rock over its middle (a cave or a dungeon's), only maybe a cave's mouth or a dungeon drawn on part of it. */
+const outdoors = (L) => { const [MW, MH] = L.size?.squares ?? [0, 0], c = [MW / 2, MH / 2]; return !L.items.some((i) => i.kind === "rock" && Array.isArray(i.ring) && pointInPolygon(c, i.ring)); };
+/** A building's cast shadow's length in squares: as it is tall, its floors above counted. */
+const shadowLen = (b) => ((20 + (b.tall ?? 0) * 20 + (b.floorsAbove ?? 0) * 10) / 5) * 0.3;
+/** A box grown on the side its shadow falls by d squares: what a fill of a thing's cast shadow can reach. */
+const shadowBox = (bb, d) => [bb[0] + Math.min(0, SHADOW[0] * d), bb[1] + Math.min(0, SHADOW[1] * d), bb[2] + Math.max(0, SHADOW[0] * d), bb[3] + Math.max(0, SHADOW[1] * d)];
+/**
+ * Light and shade (chunk 9): a cast shadow's color (a dark blue, L16), its blur and strength (hard: D2); the contact
+ * line at the foot of a wall (width, darkness); contact shade around a building's walls, deepest in alleys and courts
+ * where two walls' shade meet (width, blur, darkness: D3); and the edge grade's loss of color outdoors (D13).
+ */
+export const SHADE = { color: "rgb(14,22,46)", castBlur: 0.1, castAlpha: 0.3, contact: 0.07, contactAlpha: 0.55, around: 1.6, aroundBlur: 0.5, aroundAlpha: 0.2, fade: 0.45 };
 
 /**
  * A way cut short of a building (wallEnds, from the layout) drawn on to its wall: each cut end carried on by the way's
@@ -595,7 +612,7 @@ export function rolesFor(layout) {
  */
 export function paint(ctx) {
   const brush = brushOf(ctx);
-  if (ctx.floor) { brush.paintFloor(ctx.floor); return; }
+  if (ctx.floor) { brush.paintFloor(ctx.floor); glowPass(brush, ctx.floor); return; }
   for (const pass of PASSES) pass(brush);
 }
 
@@ -796,7 +813,8 @@ function brushOf(ctx) {
   const ground = L.items.find((i) => i.kind === "ground");
   const gb = ground?.base ?? "grass";
   const ways = items("way").filter((w) => !w.faint && Array.isArray(w.path) && w.path.length >= 2).map(toWall).map((w) => ({ w, bb: bboxOf(w.path) })).filter(({ w, bb }) => meets(bb, (w.width ?? 1) / 2 + 2)).map(({ w }) => w);
-  const feet = items("building").map((b) => { const f = footprint(b); return { b, f, bb: bboxOf(f) }; }).filter(({ bb }) => meets(bb, 6));
+  // (each as far as its shadow reaches: a very tall one's shadow can come onto a tile from farther off)
+  const feet = items("building").map((b) => { const f = footprint(b); return { b, f, bb: bboxOf(f) }; }).filter(({ b, bb }) => meets(shadowBox(bb, shadowLen(b)), 6));
 
   // Castle works, painted from dressed stone: a curtain wall's top (the walk between its parapet's merlons and its
   // inner edge), each tower's or gatehouse's masonry ring (doors and arrow slits cut through it) and a round tower's
@@ -881,7 +899,7 @@ function brushOf(ctx) {
     }
     // (the wall walk: the curtain's top at its own level, its shadow falling on the yard below)
     if (f === CASTLE.walk && curtains.length) {
-      soft((k) => { for (const w of curtains) line(k, w.path.map(([x, y]) => [x - 0.25, y - 0.25]), (w.thickness ?? 2.4) + 0.3); }, "rgb(10,12,18)", { blur: 0.35, alpha: 0.45, box: boxAround(curtains.map((w) => bboxOf(w.path)), 3) });
+      soft((k) => { for (const w of curtains) line(k, w.path.map(([x, y]) => [x + SHADOW[0] * 0.35, y + SHADOW[1] * 0.35]), (w.thickness ?? 2.4) + 0.3); }, "rgb(10,12,18)", { blur: 0.35, alpha: 0.45, box: boxAround(curtains.map((w) => bboxOf(w.path)), 3) });
       wallTops(curtains);
     }
     for (const it of its) {
@@ -2063,7 +2081,7 @@ function gardensPass(brush) {
     const under = levelItemsAll.filter((Lv) => Lv.bed && Lv.rings.some((r) => r.some((p) => Math.hypot(p[0] - c.at[0], p[1] - c.at[1]) < hl + 4)));
     g.save();
     if (under.length) { g.beginPath(); for (const ring of union(under.flatMap((Lv) => Lv.rings))) { ring.forEach(([x, y], i) => (i ? g.lineTo(X(x), Y(y)) : g.moveTo(X(x), Y(y)))); g.closePath(); } g.clip("evenodd"); }
-    soft((k) => { poly(k, pts.map(([x, y]) => [x + SHADOW[0] * off, y + SHADOW[1] * off])); k.fill(); }, "rgb(0,0,0)", { blur: 0.4 + lowBy / 40, alpha: 0.4, box: [bb[0] - 2, bb[1] - 2, bb[2], bb[3]] });
+    soft((k) => { poly(k, pts.map(([x, y]) => [x + SHADOW[0] * off, y + SHADOW[1] * off])); k.fill(); }, "rgb(0,0,0)", { blur: 0.4 + lowBy / 40, alpha: 0.4, box: shadowBox(bb, off + 1) });
     g.restore();
     // (a road bridge in flagstones; a footbridge a deck of planks with a dark beam along each side and worn ends)
     if (c.class === "footbridge") {
@@ -2112,7 +2130,7 @@ function yardsPass(brush) {
     fill((k) => { for (const [x, y] of posts) { k.beginPath(); k.rect(X(x - 0.07), Y(y - 0.07), 0.14 * pp, 0.14 * pp); k.fill(); } }, "rgb(70,52,36)");
   }
   if (fences.length) {
-    soft((k) => { for (const f of fences) stroke(k, f.path.map(([x, y]) => [x - 0.1, y - 0.1]), 0.35, "butt"); }, "rgb(16,20,30)", { blur: 0.08, alpha: 0.35, box: boxAround(fences.map((f) => bboxOf(f.path)), 0.4) });
+    soft((k) => { for (const f of fences) stroke(k, f.path.map(([x, y]) => [x + SHADOW[0] * 0.14, y + SHADOW[1] * 0.14]), 0.35, "butt"); }, "rgb(16,20,30)", { blur: 0.08, alpha: 0.35, box: boxAround(fences.map((f) => bboxOf(f.path)), 0.4) });
     const fenceArt = art("fence.wood");
     if (fenceArt) for (const f of fences) stripPath(fenceArt, f.path);
     else fill((k) => { for (const f of fences) stroke(k, f.path, 0.14, "butt"); }, tex("wood.fence"));
@@ -2127,7 +2145,7 @@ function yardsPass(brush) {
   const walls = items("wall").filter((w) => Array.isArray(w.path) && w.path.length >= 2 && w.class !== "cliff" && meets(bboxOf(w.path), (w.thickness ?? 0.45) + 1));
   const thick = (w) => Math.max(0.45, w.thickness ?? 0);
   if (walls.length) {
-    soft((k) => { for (const w of walls) stroke(k, w.path.map(([x, y]) => [x - 0.15, y - 0.15]), thick(w) + 0.25, "butt"); }, "rgb(16,20,30)", { blur: 0.12, alpha: 0.4, box: boxAround(walls.map((w) => bboxOf(w.path)), Math.max(...walls.map(thick)) / 2 + 0.5) });
+    soft((k) => { for (const w of walls) stroke(k, w.path.map(([x, y]) => [x + SHADOW[0] * 0.21, y + SHADOW[1] * 0.21]), thick(w) + 0.25, "butt"); }, "rgb(16,20,30)", { blur: 0.12, alpha: 0.4, box: boxAround(walls.map((w) => bboxOf(w.path)), Math.max(...walls.map(thick)) / 2 + 0.5) });
     // (stone, or a palisade's logs)
     const wood = walls.filter((w) => w.class === "palisade"), stone = walls.filter((w) => w.class !== "palisade");
     // (a yard's low wall from fence art where there is some, a town wall a stone fill, a bridge's parapet a band of
@@ -2197,12 +2215,18 @@ function buildingsPass(brush) {
   const { L, X, Y, art, bboxOf, boxAround, curlStairs, curls, feet, fill, items, line, masonry, meets, poly, pp, progress, rectAt, soft, strip, stroke, sub, tex } = brush;
   const g = brush.g;
   progress(0.55, "Buildings");
+  // (the exact sweep of its footprint the sun's way: the footprint, its moved copy and each side's band between, so a
+  // hard shadow's edge runs straight)
   if (feet.length) soft((k) => {
     for (const { b, f } of feet) {
-      const d = ((20 + (b.tall ?? 0) * 20 + (b.floorsAbove ?? 0) * 10) / 5) * 0.3;
-      for (let t = 0; t <= 1.0001; t += 0.1) { poly(k, f.map(([x, y]) => [x + SHADOW[0] * d * t, y + SHADOW[1] * d * t])); k.fill(); }
+      const d = shadowLen(b), g2 = f.map(([x, y]) => [x + SHADOW[0] * d, y + SHADOW[1] * d]);
+      poly(k, f); k.fill(); poly(k, g2); k.fill();
+      f.forEach((p, i) => { const j = (i + 1) % f.length; poly(k, [p, f[j], g2[j], g2[i]]); k.fill(); });
     }
-  }, "rgb(16,24,40)", { blur: 0.3, alpha: 0.24, box: boxAround(feet.map(({ b, bb }) => { const d = ((20 + (b.tall ?? 0) * 20 + (b.floorsAbove ?? 0) * 10) / 5) * 0.3 * 0.7; return [bb[0] - d, bb[1] - d, bb[2], bb[3]]; })) });
+  }, SHADE.color, { blur: SHADE.castBlur, alpha: SHADE.castAlpha, box: boxAround(feet.map(({ b, bb }) => shadowBox(bb, shadowLen(b)))) });
+  // (contact shade (D3): soft dark around every building's walls, so where two stand close, in an alley or a court,
+  // their shade meets and the ground between lies deeper in it)
+  if (feet.length) soft((k) => { k.lineWidth = SHADE.around * pp; k.lineJoin = "round"; for (const { f } of feet) { poly(k, f); k.stroke(); } }, SHADE.color, { blur: SHADE.aroundBlur, alpha: SHADE.aroundAlpha, box: boxAround(feet.map((x) => x.bb), SHADE.around) });
   for (const { b, f } of feet) fill((k) => { poly(k, f); k.fill(); }, tex(floorRole(b), floorRole(b) === "floor.wood" ? Math.round(b.cx * 3 + b.cy) : 0, b.rot ?? 0));
   // (a stone step before a street door, a little wider than it, its edge in shade)
   const steps = items("step").filter((st) => meets(bboxOf([st.a, st.b]), 1));
@@ -2245,13 +2269,15 @@ function buildingsPass(brush) {
   if (feet.length) {
     const outlines = (k, w) => { k.lineWidth = w * pp; k.lineJoin = "miter"; for (const { f } of feet) { poly(k, f); k.stroke(); } };
     soft((k) => outlines(k, 0.8), "rgb(10,12,18)", { blur: 0.25, alpha: 0.35, box: boxAround(feet.map((x) => x.bb), 0.4) });
+    // (a hard thin line where each wall meets the ground: D2's contact line)
+    soft((k) => outlines(k, SHADE.contact * 2), SHADE.color, { blur: 0.02, alpha: SHADE.contactAlpha, box: boxAround(feet.map((x) => x.bb), 0.2) });
   }
   for (const { it, woodV } of interiors) {
     // (a stage: a raised wooden platform, its edge in shadow)
     for (const f of it.furniture.filter((x) => FURNITURE[x.f]?.drawn)) {
       const [aw, ah] = FURNITURE[f.f].body;
       const box = rectAt(f.x, f.y, aw, ah, f.rot);
-      soft((k) => { poly(k, box.map(([x, y]) => [x + 0.08, y + 0.08])); k.fill(); }, "rgb(16,24,40)", { blur: 0.12, alpha: 0.5, box: bboxOf(box) });
+      soft((k) => { poly(k, box.map(([x, y]) => [x + SHADOW[0] * 0.11, y + SHADOW[1] * 0.11])); k.fill(); }, "rgb(16,24,40)", { blur: 0.12, alpha: 0.5, box: shadowBox(bboxOf(box), 0.2) });
       fill((k) => { poly(k, box); k.fill(); }, tex("floor.wood", woodV + 1, f.rot + 90));
       fill((k) => { k.lineWidth = 0.08 * pp; poly(k, box); k.stroke(); }, "rgba(40,28,18,0.8)");
     }
@@ -2320,7 +2346,7 @@ function buildingsPass(brush) {
 }
 
 /**
- * 10. Props on the ground and tree shadows (each tree's own art, dark, to the northwest)
+ * 10. Props on the ground and tree shadows (each tree's own art, dark, cast the sun's way)
  */
 function propsPass(brush) {
   const { X, Y, art, boxAround, clipNear, feet, hashHere, items, levels, meets, pp, progress, s, soft, stripPath, stroke, ways, wx1, wy1, x0, y0 } = brush;
@@ -2486,7 +2512,7 @@ function propsPass(brush) {
       else { k.beginPath(); k.arc(0, 0, (size / 2) * 0.8 * pp, 0, 2 * Math.PI); k.fill(); }
       k.restore();
     }
-  }, "rgb(16,24,40)", { blur: 0.15, alpha: 0.35, box: boxAround(trees.map((t) => { const r = crownOf(t, s) / 2 + crownOf(t, s) * 0.26; return [t.x - r, t.y - r, t.x + r, t.y + r]; })) });
+  }, SHADE.color, { blur: 0.15, alpha: 0.35, box: boxAround(trees.map((t) => { const r = crownOf(t, s) / 2 + crownOf(t, s) * 0.26; return [t.x - r, t.y - r, t.x + r, t.y + r]; })) });
 }
 
 /**
@@ -2547,6 +2573,41 @@ function roofsPass(brush) {
   }
 }
 
+/**
+ * 11b. Painted light (Patrick, 23 Nov: painted light is always painted, whether or not the scene's lights are): a warm
+ * glow on the ground around each fire, hearth, oven, forge and torch and each candle, and after dark (dawn, dusk, night)
+ * around each lantern, lamp post and lit window, as wide as part of its Foundry light's dim radius. The ground floor's
+ * only: a floor above or below has its own picture.
+ */
+export const GLOW = { reach: 0.55, fire: 0.5, candle: 0.25, lantern: 0.45, window: 0.3 };
+function glowPass(brush, floor = 0) {
+  const { L, W, H, X, Y, feet, items, meets, pp, sub } = brush;
+  const g = brush.g;
+  const dark = ["dawn", "dusk", "night", "dark"].includes(L.time);
+  // (no light through a wall: one inside a building lights its room, or its floor; one outside, only the ground)
+  const rooms = items("interior").filter((it) => (it.floor ?? 0) === floor).flatMap((it) => it.rooms.map((r) => r.poly));
+  // (the buildings' outlines joined, so where two overlap no light comes in through the overlap)
+  const outside = feet.length ? union(feet.map(({ f }) => f)) : [];
+  // (a plan's own light by its own numbers; on a floor above or below, that floor's lights only)
+  const lightOf = (l) => (l.class === "plan" ? { color: "#ffc56b", dim: 20, ...(l.own ?? {}) } : LIGHTS[l.class]);
+  const lights = items("light").filter((l) => (l.floor ?? 0) === floor && Array.isArray(l.at) && lightOf(l) && (!lightOf(l).dark || dark));
+  for (const l of lights) {
+    const D = lightOf(l), r = Math.max(0.6, ((D.dim ?? 20) / 5) * GLOW.reach), [x, y] = l.at;
+    if (!meets([x, y, x, y], r + 0.5)) continue;
+    const k = l.class === "candles" || l.class === "lamp" ? GLOW.candle : l.class === "window" ? GLOW.window : D.dark || l.class === "plan" || /lantern/.test(l.class) ? GLOW.lantern : GLOW.fire;
+    const grad = g.createRadialGradient(X(x), Y(y), 0, X(x), Y(y), r * pp), c = /^#[0-9a-f]{6}$/i.test(D.color ?? "") ? D.color : "#ffc56b";
+    const rgb = [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16));
+    grad.addColorStop(0, `rgba(${rgb.join(",")},${k})`); grad.addColorStop(0.45, `rgba(${rgb.join(",")},${k * 0.45})`); grad.addColorStop(1, `rgba(${rgb.join(",")},0)`);
+    const home = rooms.find((q) => pointInPolygon([x, y], q)) ?? feet.find(({ f }) => pointInPolygon([x, y], f))?.f ?? null;
+    g.save(); g.beginPath();
+    if (home) sub(g, home);
+    else if (floor) { g.restore(); continue; } // (a light on a floor above or below stands in a room)
+    else { g.rect(0, 0, W, H); for (const r of outside) sub(g, r); }
+    g.clip(home ? "nonzero" : "evenodd");
+    g.globalCompositeOperation = "screen"; g.fillStyle = grad; g.fillRect(X(x - r), Y(y - r), 2 * r * pp, 2 * r * pp); g.restore();
+  }
+}
+
 function gradePass(brush) {
   const { L, X, Y, meets, noiseMask, pp, progress, soft } = brush;
   const [MW, MH] = L.size?.squares ?? [0, 0], GRADE = 2.5;
@@ -2555,6 +2616,8 @@ function gradePass(brush) {
     // (painted once over the whole tile when it reaches any edge, so corners aren't darkened twice)
     const near = [[-3, -3, MW + 3, GRADE + 1.5], [-3, MH - GRADE - 1.5, MW + 3, MH + 3], [-3, -3, GRADE + 1.5, MH + 3], [MW - GRADE - 1.5, -3, MW + 3, MH + 3]].some((box) => meets(box, 1));
     if (near) soft(frame, "rgb(12,18,28)", { blur: 1.1, alpha: 0.24, noise: noiseMask("battle-grade", 3, -0.2, 0.9) });
+    // (and out of doors its color falling away toward the edges, D13: a gray laid on in saturation, the same soft frame)
+    if (near && outdoors(L)) soft(frame, "rgb(128,128,128)", { blur: 1.1, alpha: SHADE.fade, op: "saturation" });
   }
   progress(1, "Ground");
 }
@@ -2603,7 +2666,7 @@ function farmsAndDocksPass(brush) {
   }
 }
 
-const PASSES = [groundPass, undergroundPass, reliefPass, wornPass, waterPass, farmsAndDocksPass, waysPass, fordsPass, hillsPass, dropsPass, ditchesPass, squaresPass, gardensPass, yardsPass, fountainsPass, buildingsPass, propsPass, roofsPass, gradePass];
+const PASSES = [groundPass, undergroundPass, reliefPass, wornPass, waterPass, farmsAndDocksPass, waysPass, fordsPass, hillsPass, dropsPass, ditchesPass, squaresPass, gardensPass, yardsPass, fountainsPass, buildingsPass, propsPass, glowPass, roofsPass, gradePass];
 
 
 /**
@@ -2724,13 +2787,12 @@ function roofArt(g, parts, { X, Y, pp, art, s, L, origin = [0, 0] }) {
     paintRoof(g, b, { x: X(b.cx), y: Y(b.cy), pp, art, season: s, texPx: ((im?.width ?? ART_PX) * pp) / ART_PX, chimney: 0.6 });
   }
   g.restore();
-  // (a windmill's sails over its cap, with a shadow below)
+  // (a windmill's sails over its cap: no shadow, which would hang in the clear of the tile around them, D16)
   for (const sl of millSails(L, parts)) {
     const im = art(propRole("sails", s), sl.variant ?? 0);
     if (!im) continue;
     const w = sailsSpan(sl), h = (w * im.height) / im.width;
     g.save(); g.translate(X(sl.x), Y(sl.y)); g.rotate(((sl.rot ?? 0) * Math.PI) / 180);
-    g.shadowColor = `rgba(16,24,40,${BLEND.props.alpha})`; g.shadowBlur = pp * BLEND.props.blur; g.shadowOffsetX = SHADOW[0] * pp * BLEND.props.offset * 3; g.shadowOffsetY = SHADOW[1] * pp * BLEND.props.offset * 3;
     g.drawImage(im, (-w / 2) * pp, (-h / 2) * pp, w * pp, h * pp);
     g.restore();
   }
@@ -2742,15 +2804,26 @@ export function paintOverhead(ctx, piece) {
   const X = (x) => (x - x0) * pp, Y = (y) => (y - y0) * pp;
   const s = L.season;
   const ids = new Set(piece.ids);
-  if (piece.kind === "roof") {
-    roofArt(g, L.items.filter((i) => i.kind === "building" && ids.has(i.id)), { X, Y, pp, art, s, L, origin: [x0, y0] });
-    return;
-  }
-  for (const t of L.items.filter((i) => i.kind === "tree" && ids.has(i.id)).sort((a, b) => a.y - b.y)) {
+  if (piece.kind === "roof") roofArt(g, L.items.filter((i) => i.kind === "building" && ids.has(i.id)), { X, Y, pp, art, s, L, origin: [x0, y0] });
+  else for (const t of L.items.filter((i) => i.kind === "tree" && ids.has(i.id)).sort((a, b) => a.y - b.y)) {
     const im = art(treeRole(t, s), t.variant ?? 0), size = crownOf(t, s);
     g.save(); g.translate(X(t.x), Y(t.y)); g.rotate((treeTurn(t) * Math.PI) / 180);
     if (im) g.drawImage(im, (-size / 2) * pp, (-size / 2) * pp, size * pp, size * pp);
     else { g.fillStyle = fallbackColor(treeRole(t, s)); g.beginPath(); g.arc(0, 0, (size / 2) * 0.8 * pp, 0, 2 * Math.PI); g.fill(); }
     g.restore();
+  }
+  // (the edge grade on it too, as on the ground under it: darker and, out of doors, grayer toward the map's edges; only
+  // where the tile is painted, its clear parts left clear)
+  const [MW, MH] = L.size?.squares ?? [0, 0], GRADE = 2.5, [bx0, by0, bx1, by1] = piece.box;
+  if (MW > 4 * GRADE && MH > 4 * GRADE && (bx0 < GRADE + 1.5 || by0 < GRADE + 1.5 || bx1 > MW - GRADE - 1.5 || by1 > MH - GRADE - 1.5)) {
+    const w = g.canvas.width, h = g.canvas.height, keep = new OffscreenCanvas(w, h), kk = keep.getContext("2d");
+    kk.drawImage(g.canvas, 0, 0);
+    const frame = (k) => { k.beginPath(); k.rect(X(-3), Y(-3), (MW + 6) * pp, (MH + 6) * pp); k.rect(X(GRADE), Y(GRADE), (MW - 2 * GRADE) * pp, (MH - 2 * GRADE) * pp); k.fill("evenodd"); };
+    const layer = new OffscreenCanvas(w, h), lk = layer.getContext("2d");
+    const lay = (color, alpha, op) => { lk.clearRect(0, 0, w, h); lk.filter = `blur(${1.1 * pp}px)`; lk.fillStyle = color; frame(lk); lk.filter = "none"; g.save(); g.globalAlpha = alpha; g.globalCompositeOperation = op; g.drawImage(layer, 0, 0); g.restore(); };
+    lay("rgb(12,18,28)", 0.24 * 0.6, "source-atop");
+    if (outdoors(L)) lay("rgb(128,128,128)", SHADE.fade, "saturation");
+    g.save(); g.globalCompositeOperation = "destination-in"; g.drawImage(keep, 0, 0); g.restore();
+    keep.width = keep.height = layer.width = layer.height = 1;
   }
 }

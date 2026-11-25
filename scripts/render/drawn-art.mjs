@@ -440,7 +440,8 @@ function grassEdge(L, r, season) {
 function sprite(w, h, draw) { const c = cv(w * PX, h * PX), g = c.getContext("2d"); draw(g, w * PX, h * PX); return c; }
 /** A shape with the look's finish: a soft drop shadow and highlight (painted) or an ink outline (inked). */
 function finish(g, L, path, fill, { shadow = true, lw = 1 } = {}) {
-  if (!L.ink && shadow) { g.save(); g.translate(-5, -5); g.fillStyle = "rgba(0,0,0,0.3)"; path(); g.fill(); g.restore(); }
+  // (its drop shadow the battle map's sun's way, north and a little east: battle.mjs SHADOW)
+  if (!L.ink && shadow) { g.save(); g.translate(2, -7); g.fillStyle = "rgba(0,0,0,0.3)"; path(); g.fill(); g.restore(); }
   g.fillStyle = fill; path(); g.fill();
   if (L.ink) { g.strokeStyle = L.ink; g.lineWidth = L.inkW * lw; g.lineJoin = "round"; path(); g.stroke(); }
 }
