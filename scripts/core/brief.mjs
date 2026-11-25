@@ -346,6 +346,13 @@ export function briefPlan(input = {}, opts = {}) {
       (!streamF || nearPath(foot, streamF.path) > WAY.hw + 3.5 && nearPath(top, streamF.path) > WAY.hw + 3) &&
       (!poolAt || (Math.hypot(poolAt[0] - foot[0], poolAt[1] - foot[1]) > POOL.r * 1.3 + WAY.hw + 2.5 && Math.abs(poolAt[0] - x) > POOL.r * 1.3 + WAY.hw + 2)));
     for (const w of added) taken.push({ at: w.foot, r: 3.5 });
+    // (and each ramp's flanks, where the painter turns the cliff down beside it: kept clear of logs and the like)
+    // (the flank's face reaches as far out as the cliff's, and a log laid near it reaches a way further)
+    const ft = cliff.feature.height ?? 20, run = edgeSpan({ drop: ft, style: "slope" }), face = edgeSpan({ drop: ft, style: "cliff" }), low = cliff.top ? 1 : -1;
+    for (const w of cliff.ways.filter((x) => !x.gully)) for (const x of [w.x - w.hw, w.x + w.hw]) {
+      const y = roadAt(cliff.edge, x).p[1];
+      taken.push({ path: [[x, y], [x, y + low * run]], half: face + 1 });
+    }
     // (no room for any way up: said, and the cliff is sheer, so the layout doesn't say its top can't be reached)
     if (!cliff.ways.length) { cliff.feature.sheer = true; notes.push(`There's no room for a way up the cliff clear of the ${b.site === "camp" ? "camp" : b.site === "roadside" ? "building" : "stream"} on a ${b.size} map, so it's sheer: a bigger one may have room.`); }
   }

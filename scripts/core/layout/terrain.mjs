@@ -136,7 +136,8 @@ const CUT_RAMP = 10;
 
 /**
  * Ways down into a sunken road (B3): every CUT_WAYS.every squares along it, starting half that in, both its faces a
- * walkable slope for CUT_WAYS.half squares either side, so the ground beside it and its floor are joined.
+ * walkable slope for CUT_WAYS.half squares either side (and a cliff's face more, for the notch its faces turn back
+ * into), so the ground beside it and its floor are joined.
  */
 export const CUT_WAYS = { every: 16, half: 1.2 };
 
@@ -262,11 +263,13 @@ export function terrainOf({ plan, items, sq, pick }) {
     const total = alongPath(w.path, w.path.at(-1)), at = [];
     for (let d = CUT_WAYS.every / 2; d < total; d += CUT_WAYS.every) at.push(d);
     const half = (w.width ?? 1) / 2;
+    // (a cliff's way down is a notch its faces turn back into: wider by a face either side, so the way stays open)
+    const wayHalf = CUT_WAYS.half + (style === "cliff" ? edgeSpan({ drop: depth, style }) : 0);
     const waysOf = (rings) => rings.map((ring) => ring.map((p, i) => {
       const q = ring[(i + 1) % ring.length], m = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2];
       if (distanceToPath(m, w.path) < half) return null;
       const d = alongPath(w.path, m);
-      return at.some((x) => Math.abs(x - d) <= CUT_WAYS.half) ? "slope" : null;
+      return at.some((x) => Math.abs(x - d) <= wayHalf) ? "slope" : null;
     }));
     pieces.filter((pc) => pc.rings.some((r) => r.length >= 3)).forEach((pc, k) => {
       const rings = pc.rings.filter((r) => r.length >= 3), styles = waysOf(rings);
@@ -338,7 +341,7 @@ export const isSmooth = (x) => x.style === "slope" && !x.f.straight && !(x.style
 /**
  * The edges between levels: each level's outline walked every TERRAIN.sample squares, and wherever the ground either
  * side of it differs (and this level is the one seen on its inner side), a piece of edge, joined into runs of one drop
- * and style. A boundary two levels share is drawn once, by the higher one.
+ * and style. A boundary two levels share is drawn once, by the higher one. A sunken road's cut's edges are marked cut.
  */
 export function edgesOf(levels) {
   const topAt = (p) => { for (let k = levels.length - 1; k >= 0; k--) if (inLevel(levels[k], p)) return k; return -1; };
@@ -395,7 +398,7 @@ export function edgesOf(levels) {
         // (a bed's bank deeper than TERRAIN.bankMost, where it cuts through higher ground, is a cliff)
         // (a pool's shore is its hollow's own edge, kept as the hollow has it)
         const style = r.style ?? (L.bed && !L.within && L.style === "bank" && r.hi - r.lo > TERRAIN.bankMost ? "cliff" : L.style);
-        out.push({ kind: "edge", id: `${L.id}/edge${++n}`, from: L.from, path, closed: closedAll, drop: r.hi - r.lo, high: r.hi, low: r.lo, style, rock: L.rock, bed: L.bed, ...(r.fall ? { fall: true, water: L.water } : {}), ...(L.shore ? { shore: L.shore } : {}), ...(L.within ? { pool: L.id } : {}), ...(L.climbDC != null ? { climbDC: L.climbDC } : {}), ...(L.built ? { built: true } : {}) });
+        out.push({ kind: "edge", id: `${L.id}/edge${++n}`, from: L.from, path, closed: closedAll, drop: r.hi - r.lo, high: r.hi, low: r.lo, style, rock: L.rock, bed: L.bed, ...(r.fall ? { fall: true, water: L.water } : {}), ...(L.shore ? { shore: L.shore } : {}), ...(L.within ? { pool: L.id } : {}), ...(L.climbDC != null ? { climbDC: L.climbDC } : {}), ...(L.built ? { built: true } : {}), ...(L.cut ? { cut: true } : {}) });
       }
     });
   });
@@ -448,4 +451,106 @@ export function shiftRight(path, d) {
     const dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy) || 1;
     return [p[0] - (dy / L) * d, p[1] + (dx / L) * d];
   });
+}
+
+/**
+ * Where a stream falls over a cliff it runs down through a gap in the cliff as a cascade (painted by the battle
+ * style): the cliff turns down both sides of the gap (rampFlanks, as beside a ramp), and between them the stream steps
+ * down over wet rock. spill: how far past the cliff's face the cascade runs, in squares; step: feet a step (a band of
+ * white water each); wide: how far the water spreads past its banks over the rock, in squares; wander: how far each
+ * step's line bows back and forth across the stream, in squares.
+ */
+export const CASCADE = { spill: 0.6, step: 5, wide: 0.15, wander: 0.06 };
+
+/** A path's length, and the point dist along it (its last point past its end). */
+const lengthOf = (path) => path.reduce((n, q, i) => (i ? n + Math.hypot(q[0] - path[i - 1][0], q[1] - path[i - 1][1]) : 0), 0);
+export function pointAlong(path, dist) {
+  for (let i = 1; i < path.length; i++) {
+    const a = path[i - 1], b = path[i], L = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    if (dist <= L && L > 0) return [a[0] + ((b[0] - a[0]) * dist) / L, a[1] + ((b[1] - a[1]) * dist) / L];
+    dist -= L;
+  }
+  return path.at(-1);
+}
+
+/**
+ * Which way a fall's water runs through its gap, and how far: the stream's own way where it crosses the fall's
+ * middle (so a stream crossing a cliff aslant runs down a gap as aslant as it), turned toward the low side, and the
+ * cascade's run along it to reach past the face. e: the fall's edge; w: its water. Returns { down (unit), normal (the
+ * fall's own low side, square to it at its middle), len }.
+ */
+export function fallFlow(e, w) {
+  const L = lengthOf(e.path), p0 = pointAlong(e.path, L * 0.4), p1 = pointAlong(e.path, L * 0.6), m = pointAlong(e.path, L * 0.5);
+  const ul = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]) || 1, normal = [-(p1[1] - p0[1]) / ul, (p1[0] - p0[0]) / ul];
+  let down = normal;
+  if (Array.isArray(w?.path) && w.path.length >= 2) {
+    let best = Infinity, dir = null;
+    for (let i = 1; i < w.path.length; i++) { const d = distanceToPath(m, [w.path[i - 1], w.path[i]]); if (d < best) { best = d; dir = [w.path[i][0] - w.path[i - 1][0], w.path[i][1] - w.path[i - 1][1]]; } }
+    const dl = dir ? Math.hypot(dir[0], dir[1]) : 0;
+    if (dl > 0) { const f = [dir[0] / dl, dir[1] / dl], s = f[0] * normal[0] + f[1] * normal[1]; if (Math.abs(s) > 0.5) down = s > 0 ? f : [-f[0], -f[1]]; }
+  }
+  const cos = Math.max(0.5, down[0] * normal[0] + down[1] * normal[1]);
+  return { down, normal, len: (edgeSpan(e) + CASCADE.spill) / cos };
+}
+
+/**
+ * A ramp's flanks: where a cliff of the ground runs on in line into a ramp (a slope stretch of its edge) or into a
+ * fall's gap, the battle style turns it at the gap's top and runs it down beside the gap, so a ramp stands out from
+ * the cliff as a way up, not a gap cut in it, and a stream runs down through the cliff. edges: the layout's edges,
+ * all of them (a tile's cliff finds its ramp off the tile); frozen: ids of frozen water, whose falls don't count;
+ * waters: water items by id, for which way a fall's water runs; falls: if given, only these falls count (those with a
+ * cascade). Returns a Map of each such cliff to { start, end }: each { corner, down (the way the flank runs, a unit
+ * vector), span (its run, squares), notch (a sunken road's way down: the cut's cliff turns back into the high ground
+ * beside it, facing in, down then the way back into it), wet (beside a fall's cascade) } or absent.
+ */
+export function rampFlanks(edges, { frozen = new Set(), waters = null, falls = null } = {}) {
+  const land = (x) => !x.bed && !x.fall && !x.pool && !x.closed && Array.isArray(x.path) && x.path.length >= 2;
+  const isFall = (x) => x.fall && !frozen.has(x.water) && !x.closed && Array.isArray(x.path) && x.path.length >= 2 && (!falls || falls.has(x));
+  const ramps = edges.filter((x) => (x.style === "slope" && land(x)) || isFall(x)), out = new Map();
+  if (!ramps.length) return out;
+  for (const e of edges.filter((x) => x.style === "cliff" && land(x))) {
+    const ends = {};
+    for (const which of ["start", "end"]) {
+      const run = which === "start" ? e.path : [...e.path].reverse(), p = run[0];
+      for (const r of ramps) {
+        const a = r.path[0], b = r.path.at(-1), L = Math.hypot(b[0] - a[0], b[1] - a[1]), atA = Math.hypot(a[0] - p[0], a[1] - p[1]) < 0.15;
+        if (L < 0.5 || (!atA && Math.hypot(b[0] - p[0], b[1] - p[1]) >= 0.15)) continue;
+        // (the ramp's way along its top, from its stretch next to the corner: a ramp the map's edge cuts off runs on
+        // around the edge, and its whole chord would turn the flank askew)
+        const from = atA ? r.path : [...r.path].reverse(), nx = from.find((x) => Math.hypot(x[0] - p[0], x[1] - p[1]) >= 0.8) ?? from.at(-1);
+        const nl = Math.hypot(nx[0] - p[0], nx[1] - p[1]) || 1, along = atA ? [(nx[0] - p[0]) / nl, (nx[1] - p[1]) / nl] : [(p[0] - nx[0]) / nl, (p[1] - nx[1]) / nl];
+        // (the cliff's way on from the corner, over its first square or so: in line with the ramp's top, not turned
+        // as a gully's sides are)
+        const q = run.find((x) => Math.hypot(x[0] - p[0], x[1] - p[1]) >= 0.8) ?? run.at(-1), ql = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1;
+        if (Math.abs(((q[0] - p[0]) * along[0] + (q[1] - p[1]) * along[1]) / ql) < 0.7) continue;
+        // (a sunken road's way down is a notch: the cut's cliff turns back into the high ground beside it, facing in;
+        // beside a fall, even one into a sunken road, the flank runs the way its water does)
+        const notch = !r.fall && !!(e.cut || r.cut), flow = r.fall ? fallFlow(r, waters?.get(r.water)) : null;
+        ends[which] = { corner: p, down: notch ? [along[1], -along[0]] : flow ? flow.down : [-along[1], along[0]], span: flow ? flow.len : edgeSpan(r), ...(notch ? { notch: true } : {}), ...(r.fall ? { wet: true } : {}) };
+        break;
+      }
+    }
+    // (a flank's rock reaches back along the cliff: a cliff too short for its flanks, a pillar between a ramp and a
+    // fall, gets none, and stands as a plain short cliff)
+    const flanked = (ends.start ? 1 : 0) + (ends.end ? 1 : 0), notches = (ends.start?.notch ? 1 : 0) + (ends.end?.notch ? 1 : 0);
+    if (flanked && (notches === flanked || lengthOf(e.path) >= (flanked * edgeSpan(e)) / 2 + 1)) out.set(e, ends);
+  }
+  return out;
+}
+
+/**
+ * Where a cliff's flank stands beside a ramp, a cascade or a notch: one outline each, from the corner down the gap's
+ * run and out over the face, for keeping rocks and the like off them. Returns [outline, ...] in squares.
+ */
+export function flankZones(edges, opts) {
+  const out = [];
+  for (const [e, f] of rampFlanks(edges, opts)) for (const which of ["start", "end"]) {
+    const c = f[which];
+    if (!c) continue;
+    // (a notch's floor between its walls too: the way down)
+    const side = which === "start" ? [c.down[1], -c.down[0]] : [-c.down[1], c.down[0]], face = edgeSpan(e) + (c.notch ? 1.3 : 0.5);
+    const at = (s, o) => [c.corner[0] + c.down[0] * s + side[0] * o, c.corner[1] + c.down[1] * s + side[1] * o];
+    out.push([at(-0.2, -0.4), at(c.span + 0.3, -0.4), at(c.span + 0.3, face), at(-0.2, face)]);
+  }
+  return out;
 }

@@ -535,13 +535,13 @@ function layerTile(o, sceneX, sceneY, plan) {
   };
 }
 
-/** How see-through an overhead tile is while a token is under it: a roof nearly gone, a tree's crown thinned, a waterfall's curtain a veil. */
-const OVERHEAD_ALPHA = { roof: 0.12, canopy: 0.25, falls: 0.35 };
+/** How see-through an overhead tile is while a token is under it: a roof nearly gone, a tree's crown thinned. */
+const OVERHEAD_ALPHA = { roof: 0.12, canopy: 0.25 };
 
 /**
  * An overhead piece (render's { path, kind, x, y, width, height, elevation }, px from the map's corner) as Tile data,
  * x and y its middle (Foundry 14 anchors tiles at their center). A roof fades when a token is under it and clears
- * where a token outside sees in; a crown opens around a token beneath it; a waterfall fades while one is behind it.
+ * where a token outside sees in; a crown opens around a token beneath it.
  */
 function overheadTile(o, sceneX, sceneY, plan) {
   const M = CONST.TILE_OCCLUSION_MODES;
@@ -550,9 +550,8 @@ function overheadTile(o, sceneX, sceneY, plan) {
     x: Math.round(sceneX + o.x + o.width / 2), y: Math.round(sceneY + o.y + o.height / 2),
     width: o.width, height: o.height,
     elevation: o.elevation,
-    // (a roof also clears where a token outside sees under it, through a door or window: Foundry's Vision mode; a
-    // waterfall's curtain fades whole while a token stands behind it)
-    occlusion: { modes: o.kind === "roof" ? [M.FADE, M.VISION] : o.kind === "falls" ? [M.FADE] : [M.RADIAL], alpha: OVERHEAD_ALPHA[o.kind] ?? 0.25 },
+    // (a roof also clears where a token outside sees under it, through a door or window: Foundry's Vision mode)
+    occlusion: { modes: o.kind === "roof" ? [M.FADE, M.VISION] : [M.RADIAL], alpha: OVERHEAD_ALPHA[o.kind] ?? 0.25 },
     // (a fire or candle under it doesn't light it from below; under a roof, no weather when it fades)
     restrictions: { light: true, weather: o.kind === "roof" },
     locked: true,

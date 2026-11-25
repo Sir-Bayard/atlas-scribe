@@ -5,6 +5,10 @@ import { battleYards, footprint } from "../battle.mjs";
 import { bbox, distanceToPath, pointInPolygon } from "../../geom.mjs";
 import { castleWorks } from "../castle.mjs";
 import { fordDetail } from "../crossings.mjs";
+import { flankZones } from "../terrain.mjs";
+
+/** What lies loose on the ground and is kept off a cliff's flanks. */
+const ON_FLANK = new Set(["rock", "boulder", "log", "stump", "branch", "roots", "leaves", "fern", "bush", "firewood", "rubble"]);
 
 /**
  * A tree laid before another feature's street is dropped where that street runs over it (and a hedge's bushes where
@@ -17,6 +21,21 @@ export function tidyUp(ctx) {
   for (let k = items.length - 1; k >= 0; k--) {
     const t = items[k];
     if ((t.kind === "tree" || (t.kind === "prop" && t.class === "bush")) && t.id !== t.from && hard.some(({ w, m, box }) => w.from !== t.from && t.x > box[0] && t.x < box[2] && t.y > box[1] && t.y < box[3] && distanceToPath([t.x, t.y], w.path) < m)) dropped.add(k);
+  }
+  // (on a battle map, rocks, logs and the like that a cliff's flank beside a ramp, a cascade or a notch would stand on:
+  // fallen rock under a cliff, a wood's litter and trees, or a brief's scatter)
+  if (battle) {
+    const waters = new Map(items.filter((i) => i.kind === "water" && i.id).map((w) => [w.id, w]));
+    const zones = flankZones(items.filter((i) => i.kind === "edge" && Array.isArray(i.path)), { frozen: new Set([...waters.values()].filter((w) => w.frozen).map((w) => w.id)), waters });
+    // (a wood's trees too; a plan's own rock or log is left out with a note, so the GM knows where it went)
+    let left = 0;
+    if (zones.length) for (let k = 0; k < items.length; k++) {
+      const t = items[k], loose = (t.kind === "prop" && ON_FLANK.has(t.class)) || (t.kind === "tree" && t.wild);
+      if (!loose || !Number.isFinite(t.x) || !zones.some((z) => pointInPolygon([t.x, t.y], z))) continue;
+      dropped.add(k);
+      if (!t.wild && t.kind === "prop") left++;
+    }
+    if (left) notes.push({ level: "info", id: null, message: `${left === 1 ? "A rock, log or the like" : `${left} rocks, logs and the like`} of the plan's lay on a cliff's flank beside a ramp, a waterfall or a way down, and ${left === 1 ? "was" : "were"} left out.` });
   }
   // (taken out in one pass, the rest kept in order)
   if (dropped.size) { let j = 0; for (let k = 0; k < items.length; k++) if (!dropped.has(k)) items[j++] = items[k]; items.length = j; }

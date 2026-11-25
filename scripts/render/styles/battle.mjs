@@ -17,7 +17,8 @@ import { makeNoise } from "../../core/noise.mjs";
 import { hashAt } from "../../core/rng.mjs";
 import { footprint, roofHeight } from "../../core/layout/battle.mjs";
 import { FURNITURE } from "../../core/layout/rooms.mjs";
-import { tiersOf, shelfOf, edgeSpan, shiftRight, resample, waterBand, TERRAIN } from "../../core/layout/terrain.mjs";
+import { tiersOf, shelfOf, edgeSpan, shiftRight, resample, waterBand, TERRAIN, CASCADE, fallFlow, rampFlanks, pointAlong } from "../../core/layout/terrain.mjs";
+export { CASCADE, rampFlanks };
 import { fieldOf } from "../../core/layout/ground.mjs";
 import { TRUNK } from "../../core/layout/trunks.mjs";
 import { firesOf } from "../../core/layout/paths.mjs";
@@ -74,11 +75,13 @@ const ART_PX = 200;
  *   downstream side, ripples across it (rows rippleStep apart), and stepping stones (radius, every stoneStep squares)
  * - trunk: a tree's trunk and roots on the ground: its bark's colors (body, roots and rim, sunlit side) for a broadleaf and
  *   a conifer, its shadow, and snow on top in winter
- * - ramp: a way up a drop: worn earth (alpha), and hachures every step squares down it (wide at the top, reaching a
- *   long or short share of its span by turns)
- * - falls: a waterfall: the wet rock behind a tall one's curtain (dark at behind), the rings, churn and spray at its
- *   foot, and its curtain: streaks every streak squares down it, the smooth glassy water just over its brink, the
- *   brink's light line and the foam where it breaks lower down
+ * - ramp: a way up a drop: a path worn down its middle (half wide at most, running past its top and foot, swaying
+ *   from side to side, worn alpha), and its flanks, where a cliff turns down beside it: the corner rounded on a circle
+ *   round squares more than a tier's own offset, a low tier's flank running at least least squares past its bend, and
+ *   the shadow on the ground at the flank's foot (shadow alpha)
+ * - falls: a waterfall's cascade: the wet rock of its gap (darkened by wetRock), the glassy water over its brink and
+ *   each step (glass) and the line of light where it bends over (brink), and at its foot the rings, foam (churn) and
+ *   spray
  * - hills: smooth ground's shading (sampled every sample squares, as dark and as light as its grade, in feet a foot,
  *   times dark and light, never past most; blurred) and each band's outline (contour), a thin dark line with a lit
  *   one beside it on its uphill side
@@ -98,8 +101,8 @@ export const BLEND = {
   mud: { rut: 0.45, step: 2.6, spring: 0.08, autumn: 0.07, summer: 0.02 },
   ford: { water: 0.55, tint: 0.12, shade: 0.3, lip: 0.14, foam: 0.85, ripple: 0.3, rippleStep: 0.55, stone: 0.17, stoneStep: 0.5 },
   trunk: { broad: ["rgb(96,74,52)", "rgb(70,52,36)", "rgb(138,112,84)"], conifer: ["rgb(104,66,48)", "rgb(74,46,34)", "rgb(146,104,78)"], shadow: 0.35, snow: 0.55 },
-  ramp: { step: 0.3, worn: 0.5, wide: 0.045, long: 0.8, short: 0.5, hachure: 0.5 },
-  falls: { behind: 0.6, rings: 0.3, churn: 0.55, spray: 0.3, streak: 0.085, glass: 0.22, brink: 0.6, foam: 0.5 },
+  ramp: { path: 0.55, past: 0.7, sway: 0.35, worn: 0.6, round: 0.45, least: 0.3, shadow: 0.3 },
+  falls: { wetRock: 0.35, rings: 0.3, churn: 0.55, spray: 0.3, glass: 0.22, brink: 0.6 },
   hills: { sample: 0.125, dark: 1.25, light: 1.5, most: 0.45, blur: 0.12, contour: { width: 0.04, alpha: 0.4, light: 0.25 } },
   drop: { face: { dark: 0.38, light: 0.3 }, foot: { alphas: [0.34, 0.22, 0.12], reach: 0.5, most: 1.8 } },
   quarter: { alpha: 0.6, scale: 4, cut: 0.05, soft: 0.3, lift: 0.8, gain: 1.5 },
@@ -108,89 +111,182 @@ export const BLEND = {
 };
 
 /**
- * A waterfall's curtain is an overhead tile of its own (Foundry fades it when a token goes behind) when it falls at
- * least tile feet; spill: how far past its face's foot the curtain reaches, in squares, where it hits the water.
+ * A fall's cascade: from its brink (the edge's line, across the stream's whole bed between the cliff's two ends)
+ * down past the cliff's face, the way the stream runs (fallFlow). e: the fall's edge (its high side on its left, as
+ * edges run); w: its water. Returns { chute (the gap's outline, squares), clip (the same from a little above the
+ * brink), lip (the brink, a path), lipLen, foot (across the water where the cascade meets it below), down, across (unit
+ * vectors), half (half the water's width at the foot), len (the cascade's run), steps }, or null where it doesn't meet
+ * its water.
  */
-export const FALLS = { tile: 10, spill: 0.45 };
-
-/**
- * A fall's curtain: where its water goes over the edge, from the brink (the edge's line) down its face to its foot
- * and a little past. e: the fall's edge; w: its water. Returns { rings, lip, foot, down (the way it falls, a unit
- * vector), half (its half width at the brink), churn: [[x, y, r]] (white water at its foot) }, or null.
- */
-export function fallCurtain(e, w) {
+export function fallCascade(e, w) {
   if (!Array.isArray(e?.path) || e.path.length < 2 || !Array.isArray(w?.path)) return null;
-  const span = edgeSpan(e) + FALLS.spill;
-  const lip = resample(e.path, 0.2), foot = shiftRight(lip, span);
-  const sheet = [...lip, ...[...foot].reverse()];
-  const rings = intersect([sheet], waterBand(w, 0.08)).filter((r) => r.length >= 3);
-  if (!rings.length) return null;
-  const a = lip[0], b = lip.at(-1), L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, down = [-(b[1] - a[1]) / L, (b[0] - a[0]) / L];
-  // (its brink and foot only across its water)
-  const wet = (p) => rings.some((r) => pointInPolygon(p, r)) || waterBand(w, 0.1).some((r) => pointInPolygon(p, r));
-  const lipIn = lip.filter((p, i) => wet(shiftRight(lip, 0.05)[i]) || wet(p)), footIn = foot.filter((p) => wet(p));
-  const mid = footIn.length ? footIn : foot;
-  let x0 = Infinity, x1 = -Infinity;
-  for (const p of lipIn.length ? lipIn : lip) { const t = (p[0] - a[0]) * (b[0] - a[0]) / L + (p[1] - a[1]) * (b[1] - a[1]) / L; x0 = Math.min(x0, t); x1 = Math.max(x1, t); }
-  const half = Math.max(0.3, (x1 - x0) / 2);
-  const c = mid[Math.floor(mid.length / 2)], u = [(b[0] - a[0]) / L, (b[1] - a[1]) / L];
-  // (the churn: blobs of white water across its foot and a little below, seeded by where it falls)
-  const churn = [];
-  for (let k = 0; k < 26; k++) {
-    const h1 = hashAt(c[0], c[1], 90 + k), h2 = hashAt(c[1], c[0], 120 + k), h3 = hashAt(c[0] + 3, c[1], 150 + k);
-    const t = (h1 - 0.5) * 2 * half * 1.05, d = -0.15 + h2 * h2 * 1.4;
-    churn.push([c[0] + u[0] * t + down[0] * d, c[1] + u[1] * t + down[1] * d, 0.07 + h3 * 0.16 * (1 - d / 1.6)]);
-  }
-  return { rings, lip: lipIn.length >= 2 ? lipIn : lip, foot: mid, down, half, churn, len: span };
+  const a = e.path[0], b = e.path.at(-1), L = Math.hypot(b[0] - a[0], b[1] - a[1]);
+  if (L < 0.3) return null;
+  const { down, len } = fallFlow(e, w), across = [(b[0] - a[0]) / L, (b[1] - a[1]) / L];
+  const lip = resample(e.path, 0.1), lipLen = lip.reduce((n, q, i) => (i ? n + Math.hypot(q[0] - lip[i - 1][0], q[1] - lip[i - 1][1]) : 0), 0);
+  const at = (p, t) => [p[0] + down[0] * t, p[1] + down[1] * t];
+  const band = waterBand(w, 0), wet = (p) => band.some((r) => pointInPolygon(p, r));
+  const foot = resample(lip.map((p) => at(p, len)), 0.1).filter(wet);
+  if (!foot.length) return null;
+  const ts = foot.map((p) => (p[0] - a[0]) * across[0] + (p[1] - a[1]) * across[1]);
+  // (clip: what's kept clear of the stream's banks and the fall's own face, from a little above the brink, where the
+  // fall's lip would lie across the stream)
+  return { chute: [...lip.map((p) => at(p, -0.1)), ...[...lip].reverse().map((p) => at(p, len))], clip: [...lip.map((p) => at(p, -0.25)), ...[...lip].reverse().map((p) => at(p, len))], lip, lipLen, foot, down, across, half: Math.max(0.3, (Math.max(...ts) - Math.min(...ts)) / 2), len, steps: Math.max(1, Math.round(Math.abs(e.drop) / CASCADE.step)) };
 }
 
 /**
- * A fall's curtain drawn: its water, streaked white down its face, smooth and glassy just over its brink with a line
- * of light along the brink, breaking into foam lower down. g: the canvas; cu: fallCurtain's; w: its water; X, Y:
- * squares to pixels; water: a fill for its water.
+ * A fall's cascade painted: the gap's floor wet rock, dark under its sides; the stream spread a little past its banks
+ * over it, glassy where it goes over each step and white below it, streaked white along the flow between; a
+ * brink of light where it leaves the water above. The same whichever way it runs, turned to the flow. g: the canvas;
+ * cu: fallCascade's; w: its water; X, Y: squares to pixels; water: a fill for its water; rock: one for the wet rock.
  */
-export function paintFalls(g, cu, w, { X, Y, pp, water, seed = 1 }) {
-  const FL = BLEND.falls;
-  const trace = (r) => { r.forEach(([x, y], i) => (i ? g.lineTo(X(x), Y(y)) : g.moveTo(X(x), Y(y)))); g.closePath(); };
-  const [a, b] = [cu.lip[0], cu.lip.at(-1)], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, u = [(b[0] - a[0]) / L, (b[1] - a[1]) / L];
-  const len = cu.len + 0.1, d = cu.down, m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+export function paintCascade(g, cu, w, { X, Y, pp, water, rock, seed = 1 }) {
+  const FL = BLEND.falls, C = CASCADE, d = cu.down, u = cu.across, Lw = cu.lipLen;
+  const m = pointAlong(cu.lip, Lw / 2), H = (k, i) => hashAt(m[0] + i * 0.37, m[1] - i * 0.21, k, seed);
+  // (a point t along its brink and s down the way it runs)
+  const P = (t, s) => { const q = pointAlong(cu.lip, Math.max(0, Math.min(Lw, t))); return [q[0] + d[0] * s, q[1] + d[1] * s]; };
+  // (painted on a layer the size of its gap, so its edges can be softened as a whole)
+  const xs = cu.chute.map((p) => X(p[0])), ys = cu.chute.map((p) => Y(p[1]));
+  const bx = Math.floor(Math.min(...xs)) - 2, by = Math.floor(Math.min(...ys)) - 2, bw = Math.ceil(Math.max(...xs)) - bx + 4, bh = Math.ceil(Math.max(...ys)) - by + 4;
+  if (bw <= 0 || bh <= 0 || bw > 8192 || bh > 8192) return;
+  const layer = (draw) => { const c = new OffscreenCanvas(bw, bh), k = c.getContext("2d"); k.translate(-bx, -by); k.lineCap = "round"; k.lineJoin = "round"; draw(k); return c; };
+  const trace = (k, r) => { k.beginPath(); r.forEach(([x, y], i) => (i ? k.lineTo(X(x), Y(y)) : k.moveTo(X(x), Y(y)))); k.closePath(); };
+  const poly = (k, pts, wd, color) => { k.strokeStyle = color; k.lineWidth = Math.max(1, wd * pp); k.beginPath(); pts.forEach(([x, y], i) => (i ? k.lineTo(X(x), Y(y)) : k.moveTo(X(x), Y(y)))); k.stroke(); };
+  const mask = (c, draw) => { const k = c.getContext("2d"); k.save(); k.setTransform(1, 0, 0, 1, -bx, -by); k.filter = "none"; k.globalCompositeOperation = "destination-in"; draw(k); k.restore(); };
+  // (the gap's floor: wet stones, darkened, darker under its sides where the cliff stands over it)
+  const floor = layer((k) => {
+    k.fillStyle = rock; trace(k, cu.chute); k.fill();
+    k.fillStyle = `rgba(12,18,22,${FL.wetRock})`; trace(k, cu.chute); k.fill();
+    k.filter = `blur(${Math.max(1, 0.12 * pp)}px)`;
+    for (const t of [0, Lw]) poly(k, [P(t, -0.3), P(t, cu.len + 0.3)], 0.4, "rgba(6,10,14,0.5)");
+  });
+  // (the stream over it, spread a little past its banks: its water, whiter as it runs down, streaked along the flow,
+  // and at each step a glassy lip, a ragged line of light where it bends over and white water spreading below)
+  const wide = intersect(waterBand(w, C.wide), [cu.chute]).filter((r) => r.length >= 3);
+  if (wide.length) {
+    const sheet = layer((k) => {
+      k.fillStyle = water; trace(k, cu.chute); k.fill();
+      const gr = k.createLinearGradient(X(m[0]), Y(m[1]), X(m[0] + d[0] * cu.len), Y(m[1] + d[1] * cu.len));
+      gr.addColorStop(0, "rgba(236,246,250,0.08)"); gr.addColorStop(1, "rgba(240,248,250,0.4)");
+      k.fillStyle = gr; trace(k, cu.chute); k.fill();
+      // (steps unevenly spaced, as rock breaks)
+      const n = cu.steps, stepAt = (j) => 0.1 + ((cu.len - 0.35) * (j + 0.35 + (H(170, j) - 0.5) * (n > 1 ? 0.5 : 0))) / n;
+      // (streaks along the flow, thicker and brighter just below each step)
+      k.filter = `blur(${Math.max(0.5, 0.012 * pp)}px)`;
+      for (let i = 0; i < Math.round(Lw * cu.len * 70); i++) {
+        const j = Math.floor(H(120, i) * n), below = Math.pow(H(121, i), 1.7) * (cu.len / n), s0 = Math.min(cu.len, stepAt(j) + below - 0.05);
+        const t = H(122, i) * Lw, l = 0.08 + H(123, i) * 0.3, near = 1 - below / (cu.len / n);
+        poly(k, [P(t, s0), P(t + (H(124, i) - 0.5) * 0.04, s0 + l)], 0.012 + H(125, i) * 0.03 * (0.5 + near), `rgba(242,249,251,${0.12 + 0.45 * near * H(126, i)})`);
+      }
+      for (let j = 0; j < n; j++) {
+        // (a step of rock, not a weir: it wanders across the stream, bows, and breaks where boulders stand in it)
+        const s0 = stepAt(j), cnt = Math.max(6, Math.ceil(Lw / 0.06)), ph = [H(150 + j, 1) * 6.3, H(150 + j, 2) * 6.3], tilt = (H(150 + j, 3) - 0.5) * 0.3;
+        const off = (t) => tilt * (t / Lw - 0.5) + Math.sin(ph[0] + (t / Lw) * 5.1) * C.wander + Math.sin(ph[1] + (t / Lw) * 11.3) * C.wander * 0.4;
+        const lit = (i) => { const v = Math.sin(ph[1] * 1.7 + (i / cnt) * 9.7) + Math.sin(ph[0] * 2.3 + (i / cnt) * 23.1) * 0.6; return v < -0.9 ? 0 : Math.min(1, 0.45 + v * 0.35); };
+        const seg = (o, wd, color, blur) => {
+          k.filter = `blur(${Math.max(0.5, blur * pp)}px)`;
+          for (let i = 0; i < cnt; i++) {
+            const al = lit(i);
+            if (!al) continue;
+            const t0 = (Lw * i) / cnt, t1 = (Lw * (i + 1)) / cnt;
+            poly(k, [P(t0, s0 + o + off(t0)), P(t1, s0 + o + off(t1))], wd, color(al));
+          }
+        };
+        seg(-0.1, 0.14, (al) => `rgba(6,30,40,${(FL.glass + 0.1) * al})`, 0.05);
+        seg(0.08, 0.22, (al) => `rgba(244,250,251,${0.42 * al})`, 0.06);
+        seg(0, 0.055, (al) => `rgba(250,253,254,${Math.min(1, (FL.brink + 0.3) * al)})`, 0.015);
+        // (the boulders it breaks around: dark wet stone, lit on top)
+        for (let i = 0; i < cnt; i++) {
+          if (lit(i) || lit(i - 1) === 0 || H(160 + j, i) > 0.5 || (Lw * (i + 0.5)) / cnt < 0.45 || (Lw * (i + 0.5)) / cnt > Lw - 0.45) continue;
+          const t = (Lw * (i + 0.5)) / cnt, q = P(t, s0 + off(t) + 0.03), r = 0.12 + H(161 + j, i) * 0.08, rot = Math.atan2(u[1], u[0]) + H(162 + j, i);
+          const blob = (dx, dy, sc, color, blur) => { k.filter = `blur(${Math.max(0.5, blur * pp)}px)`; k.fillStyle = color; k.beginPath(); k.ellipse(X(q[0] + dx), Y(q[1] + dy), r * sc * pp, r * 0.78 * sc * pp, rot, 0, 2 * Math.PI); k.fill(); };
+          // (white water piled against its upstream side, its shadow, the wet stone, the light on its top)
+          blob(-d[0] * r * 0.5, -d[1] * r * 0.5, 1.25, "rgba(244,250,251,0.6)", 0.04);
+          blob(SHADOW[0] * r * 0.25, SHADOW[1] * r * 0.25, 1.05, "rgba(8,14,18,0.5)", 0.03);
+          blob(0, 0, 1, "rgb(74,78,78)", 0.006);
+          blob(-SHADOW[0] * r * 0.2, -SHADOW[1] * r * 0.2, 0.6, "rgba(160,166,164,0.6)", 0.02);
+        }
+      }
+    });
+    // (its edges ragged and soft where it runs over the rock)
+    mask(sheet, (k) => { k.filter = `blur(${Math.max(1, 0.08 * pp)}px)`; k.fillStyle = "#000"; for (const r of wide) trace(k, r); k.fill(); });
+    const fk = floor.getContext("2d"); fk.save(); fk.setTransform(1, 0, 0, 1, 0, 0); fk.filter = "none"; fk.drawImage(sheet, 0, 0); fk.restore();
+  }
+  // (the gap fading out at its foot into the water and banks below)
+  mask(floor, (k) => {
+    const gr = k.createLinearGradient(X(m[0]), Y(m[1]), X(m[0] + d[0] * cu.len), Y(m[1] + d[1] * cu.len));
+    gr.addColorStop(0, "#000"); gr.addColorStop(Math.max(0, 1 - 0.35 / cu.len), "#000"); gr.addColorStop(1, "rgba(0,0,0,0)");
+    k.fillStyle = gr; trace(k, cu.chute); k.fill();
+  });
+  g.drawImage(floor, bx, by);
+  // (the brink: the water above glassy and quickening into it, a line of light where it goes over; on its water only)
+  const band = waterBand(w, 0);
+  g.save(); g.beginPath(); for (const r of band) r.forEach(([x, y], i) => (i ? g.lineTo(X(x), Y(y)) : g.moveTo(X(x), Y(y)))); g.closePath(); g.clip("evenodd");
+  const gl = g.createLinearGradient(X(m[0] - d[0] * 0.7), Y(m[1] - d[1] * 0.7), X(m[0]), Y(m[1]));
+  gl.addColorStop(0, "rgba(16,60,72,0)"); gl.addColorStop(0.8, `rgba(16,60,72,${FL.glass})`); gl.addColorStop(1, "rgba(16,60,72,0)");
+  g.fillStyle = gl; trace(g, [...cu.lip.map((q) => [q[0] - d[0] * 0.7, q[1] - d[1] * 0.7]), ...[...cu.lip].reverse().map((q) => [q[0] + d[0] * 0.05, q[1] + d[1] * 0.05])]); g.fill();
+  g.restore();
+}
+
+/**
+ * A fall's foot drawn on the map, where its cascade meets the water below: the white water heaped in clouds of foam
+ * with a gray underside, trails of it carried downstream, rings spreading across the pool, and spray. g: the canvas.
+ */
+export function paintFallsFoot(g, cu, w, { X, Y, pp, seed = 1, winter = false }) {
+  const FL = BLEND.falls, d = cu.down, u = cu.across;
+  const f = cu.foot, c = f[Math.floor(f.length / 2)], half = cu.half;
+  const H = (k, i) => hashAt(c[0] + i * 0.29, c[1] - i * 0.17, k, seed);
+  // (foam as many small puffs, heaped where it lands and thinning downstream: each faint, so they build into clouds)
+  const blobs = [];
+  for (let k = 0; k < 200; k++) {
+    const g1 = (H(50, k) + H(53, k) + H(54, k)) / 3 - 0.5, t = g1 * 2.6 * half, dd = -0.15 + Math.pow(H(51, k), 1.8) * 1.45;
+    const r = (0.05 + H(52, k) * 0.11) * (1.2 - (dd + 0.15) / 1.7);
+    if (r > 0.02) blobs.push([c[0] + u[0] * t + d[0] * dd, c[1] + u[1] * t + d[1] * dd, r]);
+  }
+  // (drawn on a small layer, each pass blurred once as a whole: blurring each puff is slow; in winter on the open
+  // water only, not the ice along its banks)
+  const reachSq = half + 2.6, xs = [X(c[0] - reachSq), X(c[0] + reachSq)], ys = [Y(c[1] - reachSq), Y(c[1] + reachSq)];
+  const bx = Math.floor(Math.min(...xs)), by = Math.floor(Math.min(...ys)), bw = Math.ceil(Math.abs(xs[1] - xs[0])) + 2, bh = Math.ceil(Math.abs(ys[1] - ys[0])) + 2;
+  if (bw <= 0 || bh <= 0 || bw > 8192 || bh > 8192) return;
+  const pass = (blur, draw) => { const cv = new OffscreenCanvas(bw, bh), k = cv.getContext("2d"); k.translate(-bx, -by); k.lineCap = "round"; draw(k); g.save(); g.filter = `blur(${Math.max(0.5, blur * pp)}px)`; g.drawImage(cv, bx, by); g.restore(); };
+  const band = waterBand(w, winter ? -0.35 : 0.05);
+  const sun = [-SHADOW[0] / Math.hypot(...SHADOW), -SHADOW[1] / Math.hypot(...SHADOW)];
   g.save();
-  // (its sides feathered: a wider, fainter sheet first, then the curtain itself)
-  g.beginPath(); for (const r of cu.rings) trace(r); g.clip("evenodd");
-  g.globalAlpha = 0.92; g.fillStyle = water; g.beginPath(); for (const r of cu.rings) trace(r); g.fill("evenodd"); g.globalAlpha = 1;
-  // (dark and glassy over the brink, streaked lower, white where it breaks at the foot)
-  const grad = g.createLinearGradient(X(m[0]), Y(m[1]), X(m[0] + d[0] * len), Y(m[1] + d[1] * len));
-  grad.addColorStop(0, `rgba(14,52,62,${FL.glass + 0.15})`); grad.addColorStop(0.3, "rgba(14,52,62,0)"); grad.addColorStop(0.55, "rgba(236,244,246,0.1)"); grad.addColorStop(1, `rgba(240,246,248,${FL.foam + 0.1})`);
-  g.fillStyle = grad; g.beginPath(); for (const r of cu.rings) trace(r); g.fill("evenodd");
-  g.lineCap = "round";
-  // (streaks down its face, each its own brightness, width and start, faint near the brink)
-  for (let t = -0.2; t <= L + 0.2; t += FL.streak) {
-    const h = hashAt(a[0] + t, a[1], 7, seed), h2 = hashAt(a[1] + t, a[0], 8, seed), h3 = hashAt(a[0], a[1] + t, 9, seed);
-    const s0 = 0.1 + h3 * 0.4 * len, x = a[0] + u[0] * t, y = a[1] + u[1] * t;
-    const sg = g.createLinearGradient(X(x + d[0] * s0), Y(y + d[1] * s0), X(x + d[0] * len), Y(y + d[1] * len));
-    sg.addColorStop(0, "rgba(236,246,250,0)"); sg.addColorStop(0.35, `rgba(236,246,250,${0.15 + h * 0.4})`); sg.addColorStop(1, `rgba(244,250,252,${0.3 + h * 0.5})`);
-    g.strokeStyle = sg; g.lineWidth = Math.max(1, (0.03 + h2 * 0.07) * pp);
-    g.beginPath(); g.moveTo(X(x + d[0] * s0), Y(y + d[1] * s0)); g.lineTo(X(x + d[0] * len), Y(y + d[1] * len)); g.stroke();
-  }
-  // (the brink: water bulging over the edge, a line of light along it)
-  const bulge = (k) => cu.lip.map(([x, y], i) => { const t = cu.lip.length > 1 ? i / (cu.lip.length - 1) : 0.5, bow = Math.sin(t * Math.PI) * 0.08; return [x + d[0] * (k + bow), y + d[1] * (k + bow)]; });
-  const line = (pts, wd, color) => { g.strokeStyle = color; g.lineWidth = wd * pp; g.beginPath(); pts.forEach(([x, y], i) => (i ? g.lineTo(X(x), Y(y)) : g.moveTo(X(x), Y(y)))); g.stroke(); };
-  line(bulge(0.05), 0.08, `rgba(244,250,252,${FL.brink})`);
-  // (foam where it breaks, thicker toward its foot)
-  for (let k = 0; k < 120; k++) {
-    const h1 = hashAt(a[0], a[1], 200 + k, seed), h2 = hashAt(a[1], a[0], 300 + k, seed), h3 = hashAt(a[0] + 1, a[1], 400 + k, seed);
-    const dd = len * (0.55 + 0.45 * Math.sqrt(h2)), t = -0.15 + h1 * (L + 0.3), r = (0.04 + h3 * 0.09) * (0.6 + dd / len);
-    g.fillStyle = `rgba(240,246,248,${FL.foam * (0.3 + 0.7 * (dd / len))})`;
-    g.beginPath(); g.arc(X(a[0] + u[0] * t + d[0] * dd), Y(a[1] + u[1] * t + d[1] * dd), r * pp, 0, 2 * Math.PI); g.fill();
-  }
+  g.beginPath(); for (const r of band) { r.forEach(([x, y], i) => (i ? g.lineTo(X(x), Y(y)) : g.moveTo(X(x), Y(y)))); g.closePath(); } g.clip("evenodd");
+  // (soft rings spreading below it, and broad faint trails of foam carried off downstream)
+  pass(0.06, (k) => {
+    k.strokeStyle = `rgba(236,246,250,${FL.rings * 0.7})`; k.lineWidth = Math.max(1, 0.07 * pp);
+    for (let i = 1; i <= 2; i++) { k.beginPath(); k.ellipse(X(c[0] + d[0] * (0.6 + i * 0.45)), Y(c[1] + d[1] * (0.6 + i * 0.45)), (half + i * 0.4) * pp, (0.5 + i * 0.35) * pp, Math.atan2(d[1], d[0]) + Math.PI / 2, -1.1, 1.1); k.stroke(); }
+    for (let j = 0; j < 7; j++) {
+      const t = (H(60, j) - 0.5) * 1.6 * half, l = 0.7 + H(61, j) * 1.3, bend = (H(62, j) - 0.5) * 0.7, s0 = 0.5 + H(63, j) * 0.4;
+      const p0 = [c[0] + u[0] * t + d[0] * s0, c[1] + u[1] * t + d[1] * s0], p1 = [p0[0] + d[0] * l + u[0] * bend, p0[1] + d[1] * l + u[1] * bend], pc = [p0[0] + d[0] * l * 0.5 - u[0] * bend * 0.5, p0[1] + d[1] * l * 0.5 - u[1] * bend * 0.5];
+      k.strokeStyle = `rgba(240,247,249,${0.12 + H(64, j) * 0.14})`; k.lineWidth = Math.max(1, (0.1 + H(65, j) * 0.08) * pp);
+      k.beginPath(); k.moveTo(X(p0[0]), Y(p0[1])); k.quadraticCurveTo(X(pc[0]), Y(pc[1]), X(p1[0]), Y(p1[1])); k.stroke();
+    }
+  });
+  // (the clouds of foam: a gray-blue underside first, then the white heaped over it, its tops lit from the sun's side)
+  pass(0.06, (k) => { k.fillStyle = "rgba(90,124,136,0.16)"; for (const [x, y, r] of blobs) { k.beginPath(); k.arc(X(x - sun[0] * r * 0.4), Y(y - sun[1] * r * 0.4), r * 1.15 * pp, 0, 2 * Math.PI); k.fill(); } });
+  pass(0.025, (k) => {
+    k.fillStyle = `rgba(246,250,251,${FL.churn * 0.45})`; for (const [x, y, r] of blobs) { k.beginPath(); k.arc(X(x), Y(y), r * pp, 0, 2 * Math.PI); k.fill(); }
+    k.fillStyle = "rgba(255,255,255,0.35)"; for (const [x, y, r] of blobs.filter((_, i) => i % 3 === 0)) { k.beginPath(); k.arc(X(x + sun[0] * r * 0.3), Y(y + sun[1] * r * 0.3), r * 0.5 * pp, 0, 2 * Math.PI); k.fill(); }
+  });
   g.restore();
-  // (spray off its sides, soft, outside the clip)
-  g.save(); g.filter = `blur(${Math.max(1, 0.08 * pp)}px)`; g.lineCap = "round";
-  for (const [p, sg] of [[a, -1], [b, 1]]) {
-    g.strokeStyle = "rgba(236,244,246,0.4)"; g.lineWidth = 0.1 * pp;
-    g.beginPath(); g.moveTo(X(p[0] + d[0] * 0.25), Y(p[1] + d[1] * 0.25)); g.lineTo(X(p[0] + u[0] * sg * 0.12 + d[0] * len), Y(p[1] + u[1] * sg * 0.12 + d[1] * len)); g.stroke();
-  }
+  // (spray over it all)
+  g.save(); g.filter = `blur(${Math.max(1, 0.4 * pp)}px)`;
+  g.fillStyle = `rgba(236,244,246,${FL.spray})`;
+  g.beginPath(); g.ellipse(X(c[0]), Y(c[1]), (half + 0.6) * pp, 0.9 * pp, Math.atan2(d[1], d[0]) + Math.PI / 2, 0, 2 * Math.PI); g.fill();
   g.restore();
+}
+
+/**
+ * A corner rounded: the turn at c from way u1 to way u2 (unit vectors) on a circle of radius R. Returns { t (how far
+ * back along each way the circle meets it), arc (the points between, both ends left out) }.
+ */
+export function roundTurn(c, u1, u2, R) {
+  const cross = u1[0] * u2[1] - u1[1] * u2[0], al = Math.min(2.4, Math.acos(Math.max(-1, Math.min(1, u1[0] * u2[0] + u1[1] * u2[1]))));
+  const t = R * Math.tan(al / 2), p0 = [c[0] - u1[0] * t, c[1] - u1[1] * t], sg = cross >= 0 ? 1 : -1, nrm = [-u1[1] * sg, u1[0] * sg];
+  const o = [p0[0] + nrm[0] * R, p0[1] + nrm[1] * R], a0 = Math.atan2(p0[1] - o[1], p0[0] - o[0]), m = Math.max(4, Math.ceil((al * R) / 0.06));
+  return { t, arc: al < 0.05 ? [] : Array.from({ length: m - 1 }, (_, j) => { const th = a0 + (sg * al * (j + 1)) / m; return [o[0] + Math.cos(th) * R, o[1] + Math.sin(th) * R]; }) };
 }
 
 /** A layout's seed as a number (a seed in words hashed), for the hash every tile draws its small choices from. */
@@ -403,6 +499,8 @@ export function rolesFor(layout) {
     if (i.kind === "surface" && i.garden) roles.add(`surface.dirt.${s}`);
     if (i.kind === "water") roles.add(i.frozen ? "water.ice" : `water.${i.class}`);
     if (i.kind === "water" && !i.frozen) roles.add(`surface.bed.${s}`);
+    // (a cascade's wet rock, never snowy)
+    if (i.kind === "edge" && i.fall && s === "winter") roles.add("surface.bed.autumn");
     if (i.kind === "water" && i.shelves?.length) for (const r of ["water.ice", "water.ice.cracked", "overlay.snow", "edge.ice.winter", "prop.floe", "prop.icechunk", "prop.foam"]) roles.add(r);
     if (i.kind === "crossing" && i.class !== "ford") roles.add(s === "winter" && i.class === "bridge" ? "surface.flagstone.winter" : "surface.flagstone");
     if (i.kind === "building") {
@@ -1089,11 +1187,19 @@ function waterPass(brush) {
   // lip on top; a bank in tiers of bank art; a slope as shade on the side turned from the sun. Each tier wanders a
   // little
   progress(0.2, "Banks and cliffs");
-  const edges = items("edge").filter((e) => meets(bboxOf(e.path), edgeSpan(e) + 1));
+  // (a cliff that turns down beside a ramp reaches down the ramp's run too)
+  const waterOf = new Map(items("water").filter((w) => Array.isArray(w.path)).map((w) => [w.id, w]));
+  // (each fall's cascade: none for a frozen one, which is ice like its water)
+  const chutes = items("edge").filter((x) => x.fall).map((e) => { const w = waterOf.get(e.water); return { e, w, cu: w && !w.frozen ? fallCascade(e, w) : null }; }).filter((c) => c.cu);
+  const flanksOf = rampFlanks(items("edge"), { waters: waterOf, falls: new Set(chutes.map((c) => c.e)) });
+  const flankReach = (e) => { const f = flanksOf.get(e); return f ? Math.max(f.start?.span ?? 0, f.end?.span ?? 0) : 0; };
+  const edges = items("edge").filter((e) => meets(bboxOf(e.path), edgeSpan(e) + 1 + flankReach(e)));
   // (how far out a bank's foot lies: by its own drop, or a pool's whole shore where a stream falls into the pool)
   const footOf = (e) => edgeSpan(e.shore ? { drop: e.shore, style: e.style } : e);
   const wob = makeNoise(L.seed ?? 1, "battle-edge", { scale: 3, octaves: 2 });
   const tierPath = (e, d, k) => {
+    // (a path cut back to nothing, as a short cliff's between two gaps can be, draws nothing)
+    if (!Array.isArray(e.path) || e.path.length < 2) return [];
     // (a closed edge runs a little past where it began, so its strip doesn't break at the joint)
     const pts = resample(e.closed && e.path.length > 3 ? [...e.path, ...e.path.slice(1, 3)] : e.path, 0.5), calm = e.style === "bank" && tiersOf(e.shore ?? e.drop, e.style) > 2;
     return pts.map((p, i) => {
@@ -1139,20 +1245,27 @@ function waterPass(brush) {
     // (shaded as its downhill side turns from the sun, a little lighter facing it)
     lightFace(e, edgeSpan(e), Math.min(0.75, 0.42 * tiersOf(e.drop)), 0.4, part);
     if (part === "light") return;
-    // (a way up a drop of the ground, a ramp in a cliff or a cut's side: worn earth, and hachures down it, thick at
-    // the top and running to a point, so it reads as a way up at a glance)
-    if (onLand(e)) {
-      const R = BLEND.ramp, span = edgeSpan(e), pts = resample(e.path, R.step), far = shiftRight(pts, span);
-      const bb = boxAround([bboxOf(pts), bboxOf(far)], 0.4);
-      soft((k) => { poly(k, [...pts, ...[...far].reverse()]); k.fill(); }, trodden, { blur: 0.3, alpha: R.worn, noise: () => noiseMask(`ramp-${e.id}`, 1.2, -0.2, 0.4), box: bb });
-      soft((k) => {
-        const top = shiftRight(pts, 0.08);
-        for (let i = 1; i < pts.length - 1; i++) {
-          const dx = pts[i + 1][0] - pts[i - 1][0], dy = pts[i + 1][1] - pts[i - 1][1], Ln = Math.hypot(dx, dy) || 1, u = [dx / Ln, dy / Ln];
-          const reach = span * (i % 2 ? R.long : R.short), t = top[i], tip = [t[0] - u[1] * reach, t[1] + u[0] * reach];
-          poly(k, [[t[0] - u[0] * R.wide, t[1] - u[1] * R.wide], [t[0] + u[0] * R.wide, t[1] + u[1] * R.wide], tip]); k.fill();
+    // (a way up a drop of the ground, a ramp in a cliff or a cut's side: shaded as its slope turns from the sun above,
+    // and a path worn narrow down its middle from the top to past its foot, wandering a little; none where a way
+    // already climbs it)
+    if (onLand(e) && !e.closed && e.path.length >= 2) {
+      // (its middle and its way there by length along it, so a ramp the map's edge cuts off, running on around the edge,
+      // isn't worn askew)
+      const R = BLEND.ramp, span = edgeSpan(e), Ln = e.path.reduce((n, q, i) => (i ? n + Math.hypot(q[0] - e.path[i - 1][0], q[1] - e.path[i - 1][1]) : 0), 0) || 1;
+      const p0 = pointAlong(e.path, Ln * 0.4), p1 = pointAlong(e.path, Ln * 0.6), ul = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]) || 1;
+      const u = [(p1[0] - p0[0]) / ul, (p1[1] - p0[1]) / ul], dn = [-u[1], u[0]], m = pointAlong(e.path, Ln * 0.5);
+      const climbed = items("way").some((w) => !w.faint && Array.isArray(w.path) && w.path.length >= 2 && crossingsOf(w.path, e.path).some((c) => c.sin >= 0.55));
+      if (!climbed && Ln >= 1.5) {
+        const half = Math.min(R.path, Ln * 0.18), n = Math.max(6, Math.round((span + 2 * R.past) / 0.3)), side = [[], []];
+        for (let i = 0; i <= n; i++) {
+          // (a sunken road's way down lies in its notch, back into the high ground, out onto the road's edge)
+          const t = (e.cut ? -span - R.past : -R.past) + ((span + 2 * R.past) * i) / n, c = [m[0] + dn[0] * t, m[1] + dn[1] * t];
+          const sway = wob(c[0] * 0.7 + 3.1, c[1] * 0.7 - 1.7) * R.sway, taper = Math.min(1, (i / n) * 4, ((n - i) / n) * 4) * (0.8 + 0.4 * Math.abs(wob(c[0] + 9.3, c[1])));
+          for (const k of [0, 1]) side[k].push([c[0] + u[0] * (sway + (k ? 1 : -1) * half * taper), c[1] + u[1] * (sway + (k ? 1 : -1) * half * taper)]);
         }
-      }, "rgb(52,40,26)", { blur: 0.02, alpha: R.hachure, box: bb });
+        const bb = boxAround([bboxOf(side[0]), bboxOf(side[1])], 0.4);
+        soft((k) => { poly(k, [...side[0], ...[...side[1]].reverse()]); k.fill(); }, trodden, { blur: 0.12, alpha: R.worn, noise: () => noiseMask(`ramp-${e.id}`, 0.8, -0.1, 0.35), box: bb });
+      }
     }
     // (the brow: longer grass a little down from the top; in winter a soft ridge of snow)
     const grass = art(s === "winter" ? "edge.slope.winter" : "edge.grass", 0);
@@ -1160,7 +1273,16 @@ function waterPass(brush) {
   };
   for (const e of edges.filter((x) => x.style === "slope" && !onLand(x))) slopeFace(e);
   // (where a stream's bed steps down, banks and shadows are kept off its water, which falls there as white water)
-  const waterOf = new Map(items("water").filter((w) => Array.isArray(w.path)).map((w) => [w.id, w]));
+  // (the stream's banks and the fall's own face kept out of each fall's gap, which its cascade fills: only for the
+  // edges near one, since a clip slows every strip drawn under it)
+  const offChutes = (list, draw) => {
+    const near = (e) => chutes.some((c) => { const a = bboxOf(c.cu.clip), b = bboxOf(e.path), m = edgeSpan(e) + 1; return a[0] < b[2] + m && b[0] - m < a[2] && a[1] < b[3] + m && b[1] - m < a[3]; });
+    const clipped = list.filter(near), plainList = list.filter((e) => !clipped.includes(e));
+    draw(plainList);
+    if (!clipped.length) return;
+    g.save(); g.beginPath(); g.rect(0, 0, W, H); for (const c of chutes) sub(g, c.cu.clip); g.clip("evenodd");
+    try { draw(clipped); } finally { g.restore(); }
+  };
   const fallWater = (e, by = 0.05) => { const w = e.fall ? waterOf.get(e.water) : null; return w ? waterBand(w, by) : null; };
   const shadeEdge = (e) => {
     // (the drop's shadow on the low ground past its foot where it faces away from the sun, longer the higher)
@@ -1187,10 +1309,85 @@ function waterPass(brush) {
       const from = span - 0.05, to = span + (wide * (i + 1)) / alphas.length, near = shiftRight(pts, from), far = shiftRight(pts, to);
       soft((k) => { poly(k, [...near, ...[...far].reverse()]); k.fill(); }, "rgb(10,14,24)", { blur: 0.2 + 0.15 * i, alpha: a, box: bb });
     });
+    // (down a ramp's flanks the shadow narrows with the face, to nothing at the ramp's foot)
+    const fl = flanksOf.get(e);
+    if (fl) for (const which of ["start", "end"]) {
+      const c = fl[which];
+      if (!c) continue;
+      const line = flankLine(c, which, 0, 1), sh = (p) => 1 - Math.hypot(p[0] - c.corner[0], p[1] - c.corner[1]) / c.span;
+      const a = line[0], b = line.at(-1), Ln = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, out = [-(b[1] - a[1]) / Ln, (b[0] - a[0]) / Ln];
+      const at = (p, d) => [p[0] + out[0] * d, p[1] + out[1] * d];
+      const near = line.map((p) => at(p, Math.max(0.1, span * sh(p)))), far = line.map((p) => at(p, Math.max(0.1, (span + wide) * sh(p))));
+      soft((k) => { poly(k, [...near, ...[...far].reverse()]); k.fill(); }, "rgb(10,14,24)", { blur: 0.3, alpha: BLEND.ramp.shadow, box: boxAround([bboxOf(line)], span + wide + 0.6) });
+    }
+  };
+  /**
+   * A flank's line from share s0 to s1 of its ramp's run, every quarter square, turned so its right is the flank's
+   * face (away from the ramp): for a cliff's start, run in toward the corner; for its end, out from it.
+   */
+  const flankLine = (c, which, s0, s1) => {
+    const n = Math.max(1, Math.round((c.span * (s1 - s0)) / 0.25));
+    const pts = Array.from({ length: n + 1 }, (_, i) => { const t = c.span * (s0 + ((s1 - s0) * i) / n); return [c.corner[0] + c.down[0] * t, c.corner[1] + c.down[1] * t]; });
+    return which === "start" ? pts.reverse() : pts;
+  };
+  /**
+   * A cliff's path run on down its ramps' flanks, share of each ramp's run (from the corner out), the corner rounded on
+   * a circle R squares across (so a tier's art d squares out, on the inside of the turn, bends around it and doesn't
+   * fold: R at least d and a little more).
+   */
+  const flankPath = (e, f, share, R = BLEND.ramp.round) => {
+    let path = e.path;
+    const unit = (a, b) => { const L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return [(b[0] - a[0]) / L, (b[1] - a[1]) / L]; };
+    // (a notch's tiers are on the outside of its turn: a small round does. A short cliff between two gaps keeps each
+    // round within its own half)
+    const length = e.path.reduce((n, q, i) => (i ? n + Math.hypot(q[0] - e.path[i - 1][0], q[1] - e.path[i - 1][1]) : 0), 0);
+    const most = (f.start && f.end ? length / 2 : length) - 0.05;
+    // (where that round is too tight for a tier on the inside of the turn, it would fold back on itself: that tier
+    // stops short of the corner instead, under the tiers that turn it)
+    const turn = (c, u1, u2) => {
+      const al = Math.min(2.4, Math.acos(Math.max(-1, Math.min(1, u1[0] * u2[0] + u1[1] * u2[1])))), tn = Math.tan(al / 2) || 1;
+      const want = c.notch ? BLEND.ramp.round : R, got = Math.max(0.05, Math.min(want, most / tn)), d = R - BLEND.ramp.round;
+      if (!c.notch && got < want - 1e-9 && got < d + 0.25) return { stop: Math.min(most, d + 0.3) };
+      return roundTurn(c, u1, u2, got);
+    };
+    const on = (run) => run.find((p) => Math.hypot(p[0] - run[0][0], p[1] - run[0][1]) >= 0.8) ?? run.at(-1);
+    const after = (run, t) => { const i = run.findIndex((p) => Math.hypot(p[0] - run[0][0], p[1] - run[0][1]) > t + 0.02); return i < 0 ? [] : run.slice(i); };
+    // (every tier turns the corner, a low one whose share of the flank is shorter than its bend running on a little
+    // past it, so the tiers nest around the corner; none past the ramp's foot)
+    const flank = (c, which, t) => { const to = Math.min(1, Math.max(share, (t + BLEND.ramp.least) / c.span)); return to * c.span > t + 0.02 ? flankLine(c, which, t / c.span, to) : [[c.corner[0] + c.down[0] * t, c.corner[1] + c.down[1] * t]]; };
+    // (on a short cliff with a gap at each end, a tier too wide to turn either corner isn't drawn at all: what would be
+    // left of it is a stub between the tiers that do turn)
+    if (f.start && f.end && !f.start.notch && !f.end.notch && R - BLEND.ramp.round + 0.25 > most / Math.tan(Math.PI / 4)) return { ...e, path: [] };
+    if (f.start) {
+      const c = f.start, u2 = unit(c.corner, on(path)), r = turn(c.corner, [-c.down[0], -c.down[1]], u2);
+      path = r.stop != null ? after(path, r.stop) : [...flank(c, "start", r.t), ...r.arc, [c.corner[0] + u2[0] * r.t, c.corner[1] + u2[1] * r.t], ...after(path, r.t)];
+    }
+    if (f.end && path.length >= 2) {
+      const c = f.end, back = [...path].reverse(), u1 = unit(on(back), c.corner), r = turn(c.corner, u1, c.down);
+      path = r.stop != null ? after(back, r.stop).reverse() : [...after(back, r.t).reverse(), [c.corner[0] - u1[0] * r.t, c.corner[1] - u1[1] * r.t], ...r.arc, ...flank(c, "end", r.t)];
+    }
+    return { ...e, path };
+  };
+  /** A cliff's path stopped short of each end it turns down a gap at, by dist squares (its foot's snow, which would
+   * otherwise follow the flank around and end as an elbow in the rock). */
+  const cutBack = (e, f, dist) => {
+    let path = e.path;
+    const after = (run) => { const i = run.findIndex((p) => Math.hypot(p[0] - run[0][0], p[1] - run[0][1]) > dist); return i < 0 ? [] : run.slice(i); };
+    if (f?.start) path = after(path);
+    if (f?.end && path.length >= 2) path = after([...path].reverse()).reverse();
+    return { ...e, path };
   };
   const drawEdge = (e) => {
     // (a fall into a pool is drawn, off its water, as the pool's whole shore, so the shore runs unbroken)
     const n = tiersOf(e.fall && e.shore ? e.shore : e.drop, e.style), cliff = e.style === "cliff";
+    // (beside a ramp a cliff turns and runs down its flank, each tier ending as the ramp comes down past it: tier k's
+    // run as a share of the ramp's)
+    // (the lip along the top runs only a little past the top tier, not on along a flank by itself)
+    const fl = flanksOf.get(e), shareOf = (k) => (k < 1 ? Math.min(1, 1 - 0.5 / n + 0.04) : Math.max(0.08, 1 - (Math.min(n, k) - 0.5) / n));
+    // (snow on the top doesn't turn down a flank: down a ramp it would end square at the foot, beside a cascade it
+    // would lie on the water; it stops a little short of the corner)
+    const tp = (d, k) => tierPath(!fl ? e : d < -0.1 ? cutBack(e, fl, 0.6) : flankPath(e, fl, shareOf(k), Math.max(0, d) + BLEND.ramp.round), d, k);
+    const eb = bboxOf(fl ? flankPath(e, fl, 1).path : e.path);
     const face = cliff ? art(`edge.face.${e.rock}.${s}`, 0) : art(bankRole(e.rock, s), 0);
     const face2 = cliff ? art(`edge.face.${e.rock}.${s}`, 1) ?? face : art(bankRole(e.rock, s), 1) ?? face;
     // (in winter snow lies on the drop's top, its lip and drift; the face below shows its bare rock or earth, which is
@@ -1199,7 +1396,23 @@ function waterPass(brush) {
     const bare = bareOf(0), bare2 = bareOf(1) ?? bare;
     // (the rubble at the foot, under everything)
     const footArt = cliff ? art(`edge.foot.${e.rock}`, 0) : null;
-    if (footArt) stripPath(footArt, tierPath(e, 0.25 + (n - 1) * TERRAIN.step + 0.4, n + 1));
+    if (footArt) stripPath(footArt, tp(0.25 + (n - 1) * TERRAIN.step + 0.4, n + 1));
+    // (down a flank, rubble at the foot of each step too, where its tier is the lowest still standing)
+    if (footArt && fl) for (const which of ["start", "end"]) {
+      const c = fl[which];
+      if (!c) continue;
+      // (none reaching past the cliff's own middle, on a short cliff with a gap at each end)
+      const half = e.path.reduce((m, q, i) => (i ? m + Math.hypot(q[0] - e.path[i - 1][0], q[1] - e.path[i - 1][1]) : 0), 0) / (fl.start && fl.end ? 2 : 1);
+      const fits = (k) => 0.25 + (k - 1) * TERRAIN.step + 0.6 < half;
+      for (let k = 1; k < n; k++) if (fits(k)) stripPath(footArt, shiftRight(flankLine(c, which, shareOf(k + 1), shareOf(k)), 0.25 + (k - 1) * TERRAIN.step + 0.4), k * 0.53);
+      // (and spilled across each tier's end, so it crumbles away there and isn't cut off square)
+      const line = flankLine(c, which, 0, 1), a = line[0], b = line.at(-1), Ln = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, out = [-(b[1] - a[1]) / Ln, (b[0] - a[0]) / Ln];
+      for (let k = 1; k <= n; k++) {
+        if (!fits(k)) continue;
+        const t = c.span * shareOf(k) + 0.05, d = 0.25 + (k - 1) * TERRAIN.step, e0 = [c.corner[0] + c.down[0] * t, c.corner[1] + c.down[1] * t];
+        stripPath(footArt, [-0.15, 0.55].map((o) => [e0[0] + out[0] * (d + o), e0[1] + out[1] * (d + o)]), k * 0.29);
+      }
+    }
     if (!cliff && !e.fall) {
       // (the bank's shadow on the water where its face is turned from the sun, longer the deeper)
       const span = footOf(e) + 0.04, pts = resample(e.path, 0.5), foot = [], far = [];
@@ -1209,7 +1422,7 @@ function waterPass(brush) {
         const len = Math.max(0, away) * (Math.abs(e.drop) / 10) * 0.45;
         foot.push([p[0] + nx * (span - 0.15), p[1] + ny * (span - 0.15)]); far.push([p[0] + nx * (span + len), p[1] + ny * (span + len)]);
       });
-      soft((kk) => { poly(kk, [...foot, ...far.reverse()]); kk.fill(); }, "rgb(6,14,22)", { blur: 0.25, alpha: 0.4, box: boxAround([bboxOf(e.path)], edgeSpan(e) + 2) });
+      soft((kk) => { poly(kk, [...foot, ...far.reverse()]); kk.fill(); }, "rgb(6,14,22)", { blur: 0.25, alpha: 0.4, box: boxAround([eb], edgeSpan(e) + 2) });
     }
     for (let k = n; k >= 1; k--) {
       // (a bank's tier: its top toward the line, its face running down to the low side, the lowest one's foot just
@@ -1218,38 +1431,37 @@ function waterPass(brush) {
       const d = cliff ? 0.25 + (k - 1) * TERRAIN.step : Math.max(half, footOf(e) - half - (n - k) * TERRAIN.bankStep + 0.04);
       // (the shadow under this tier, painted soft and darker going down; FA's shadow art overlaps in lines where
       // see-through)
-      if (cliff) soft((kk) => stroke(kk, tierPath(e, d + 0.3, k), 0.42, "butt"), "rgb(14,20,34)", { blur: 0.16, alpha: Math.min(0.75, 0.32 + 0.22 * (k / n)), box: boxAround([bboxOf(e.path)], edgeSpan(e) + 1) });
+      if (cliff) soft((kk) => stroke(kk, tp(d + 0.3, k), 0.42, "butt"), "rgb(14,20,34)", { blur: 0.16, alpha: Math.min(0.75, 0.32 + 0.22 * (k / n)), box: boxAround([eb], edgeSpan(e) + 1) });
       // (lighter between many tiers, where the lines would stack up)
-      else if (k < n) soft((kk) => stroke(kk, tierPath(e, d + half - 0.04, k), 0.22, "butt"), "rgb(14,20,34)", { blur: 0.1, alpha: n > 2 ? 0.28 : 0.5, box: boxAround([bboxOf(e.path)], edgeSpan(e) + 1) });
+      else if (k < n) soft((kk) => stroke(kk, tp(d + half - 0.04, k), 0.22, "butt"), "rgb(14,20,34)", { blur: 0.1, alpha: n > 2 ? 0.28 : 0.5, box: boxAround([eb], edgeSpan(e) + 1) });
       // (a cliff's face bare all the way up; a bank's tiers below its top bare, its top snowy, a one-tier bank's
       // bare under a drift)
       const bareHere = bare && (cliff || k > 1 || n === 1);
       const im = bareHere ? (k % 2 ? bare : bare2) : k % 2 ? face : face2;
-      if (im) stripPath(im, tierPath(e, d, k), k * 0.37, !cliff && BANK_FLIP);
-      else fill((kk) => stroke(kk, tierPath(e, d, k), 0.5, "butt"), cliff ? "rgb(110,100,88)" : "rgb(96,84,60)");
+      if (im) stripPath(im, tp(d, k), k * 0.37, !cliff && BANK_FLIP);
+      else fill((kk) => stroke(kk, tp(d, k), 0.5, "butt"), cliff ? "rgb(110,100,88)" : "rgb(96,84,60)");
     }
     // (where a bank's face goes into the water, dark: the foot of the face in shade, the water against it deep)
-    if (!cliff && !e.fall) soft((kk) => stroke(kk, tierPath(e, footOf(e) - 0.04, n), 0.26, "butt"), "rgb(6,14,22)", { blur: 0.12, alpha: 0.45, box: boxAround([bboxOf(e.path)], edgeSpan(e) + 1) });
+    if (!cliff && !e.fall) soft((kk) => stroke(kk, tp(footOf(e) - 0.04, n), 0.26, "butt"), "rgb(6,14,22)", { blur: 0.12, alpha: 0.45, box: boxAround([eb], edgeSpan(e) + 1) });
     const lip = cliff ? art(`edge.top.${e.rock}.${s}`, 0) : null;
-    if (lip) stripPath(lip, tierPath(e, -0.05, 0), 0.21);
+    if (lip) stripPath(lip, tp(-0.05, 0), 0.21);
     // (in winter, a drift along the top and thin snow along the foot, only for a stream's bed and a cliff: on a
     // rise's bank a drift reads as a second rim)
     // (a one-tier bank of the ground, its face bare in winter, gets a lighter drift along its top)
     if (s === "winter" && !e.fall && !cliff && !e.bed && n === 1) {
       const drift = art("strip.snow.drift", 0);
-      if (drift) { g.save(); g.globalAlpha = BLEND.winter.drift * 0.6; stripPath(drift, tierPath(e, -0.3, 0), 0.13); g.restore(); }
+      if (drift) { g.save(); g.globalAlpha = BLEND.winter.drift * 0.6; stripPath(drift, tp(-0.3, 0), 0.13); g.restore(); }
     }
     if (s === "winter" && !e.fall && (cliff || e.bed)) {
       const drift = art("strip.snow.drift", 0), thin = cliff ? art("strip.snow.thin", 0) : null;
-      if (drift) { g.save(); g.globalAlpha = BLEND.winter.drift; stripPath(drift, tierPath(e, -0.42, 0), 0.13); g.restore(); }
-      if (thin) { g.save(); g.globalAlpha = BLEND.winter.thin; stripPath(thin, tierPath(e, footOf(e) + 0.15, n + 1), 0.57); g.restore(); }
+      if (drift) { g.save(); g.globalAlpha = BLEND.winter.drift; stripPath(drift, tp(-0.42, 0), 0.13); g.restore(); }
+      if (thin) { g.save(); g.globalAlpha = BLEND.winter.thin; stripPath(thin, fl ? tierPath(cutBack(e, fl, footOf(e) + 0.35), footOf(e) + 0.15, n + 1) : tp(footOf(e) + 0.15, n + 1), 0.57); g.restore(); }
     }
   };
   // (a pool's edges, its shore and its falls, drawn as one unbroken rim, its stream's channel cut through it softly)
   const plain = edges.filter((x) => x.style !== "slope" && !x.pool);
   const wet = plain.filter((x) => !onLand(x));
-  for (const e of wet) shadeEdge(e);
-  for (const e of wet) drawEdge(e);
+  offChutes(wet, (list) => { for (const e of list) shadeEdge(e); for (const e of list) drawEdge(e); });
   /**
    * The ground's own drops, drawn by dropsPass after the ways so a way in a cut runs under its faces: each rise's or
    * hollow's bank lit as a slope, slopes shaded, then for cliffs and banks their sun shadow, the shadow all along
@@ -1286,7 +1498,7 @@ function waterPass(brush) {
     if (rw <= 0 || rh <= 0) continue;
     const layer = new OffscreenCanvas(W, H), lg = layer.getContext("2d"), g0 = g;
     g = brush.setG(lg);
-    try { for (const e of rims) shadeEdge(e); for (const e of rims) drawEdge(e); } finally { g = brush.setG(g0); }
+    try { offChutes(rims, (list) => { for (const e of list) shadeEdge(e); for (const e of list) drawEdge(e); }); } finally { g = brush.setG(g0); }
     if (w && Array.isArray(w.path)) {
       lg.save(); lg.globalCompositeOperation = "destination-out"; lg.filter = `blur(${0.12 * pp}px)`;
       lg.beginPath(); for (const r of waterBand(w, -0.05)) sub(lg, r); lg.fill("evenodd"); lg.restore();
@@ -1294,25 +1506,11 @@ function waterPass(brush) {
     g.drawImage(layer, rx, ry, rw, rh, rx, ry, rw, rh);
     layer.width = layer.height = 1;
   }
-  // (the fall itself: a tall one's curtain is an overhead tile of its own (overheads), so the map shows the wet rock
-  // behind it, where a token can stand hidden; a low one's is drawn here. Under either, white water churning at its
-  // foot, rings spreading from it, and spray)
-  for (const e of edges.filter((x) => x.fall && meets(bboxOf(x.path), 3))) {
-    // (a frozen fall is ice like the rest of its water)
-    const w = waterOf.get(e.water), cu = w && !w.frozen ? fallCurtain(e, w) : null;
-    if (!cu) continue;
-    const box = boxAround([bboxOf(cu.rings.flat())], 2.5), FL = BLEND.falls;
-    const fillIn = (rings) => (k) => { k.beginPath(); for (const r of rings) sub(k, r); k.fill("evenodd"); };
-    if (e.drop >= FALLS.tile) soft(fillIn(cu.rings), "rgb(16,20,22)", { blur: 0.08, alpha: FL.behind, box });
-    else paintFalls(g, cu, w, { X, Y, pp, water: tex(`water.${w.class}`), seed: brush.seedN });
-    g.save();
-    g.beginPath(); for (const r of waterBand(w, 0.05)) sub(g, r); g.clip("evenodd");
-    const [fx, fy] = cu.foot[Math.floor(cu.foot.length / 2)], half = cu.half;
-    // (spreading rings below it, then the churn and the spray)
-    soft((k) => { for (let i = 1; i <= 3; i++) { k.beginPath(); k.ellipse(X(fx + cu.down[0] * i * 0.35), Y(fy + cu.down[1] * i * 0.35), (half + i * 0.45) * pp, (half * 0.6 + i * 0.4) * pp, Math.atan2(cu.down[1], cu.down[0]) + Math.PI / 2, 0, 2 * Math.PI); k.lineWidth = 0.04 * pp; k.stroke(); } }, "rgb(236,246,250)", { blur: 0.04, alpha: FL.rings, box });
-    soft((k) => { for (const [x, y, r] of cu.churn) { k.beginPath(); k.arc(X(x), Y(y), r * pp, 0, 2 * Math.PI); k.fill(); } }, "rgb(240,246,248)", { blur: 0.06, alpha: FL.churn, box });
-    g.restore();
-    soft((k) => { k.beginPath(); k.ellipse(X(fx + cu.down[0] * 0.3), Y(fy + cu.down[1] * 0.3), (half + 0.6) * pp, (half * 0.7 + 0.5) * pp, Math.atan2(cu.down[1], cu.down[0]) + Math.PI / 2, 0, 2 * Math.PI); k.fill(); }, "rgb(236,244,246)", { blur: 0.45, alpha: FL.spray, box });
+  // (the fall itself: the stream running down through the gap in the cliff as a cascade, and foam at its foot)
+  for (const { e, w, cu } of chutes.filter((c) => meets(bboxOf(c.cu.chute), 3))) {
+    // (wet rock where the water runs: never snowy)
+    paintCascade(g, cu, w, { X, Y, pp, water: tex(`water.${w.class}`), rock: tex(`surface.bed.${s === "winter" ? "autumn" : s}`), seed: brush.seedN });
+    paintFallsFoot(g, cu, w, { X, Y, pp, seed: brush.seedN, winter: s === "winter" });
   }
   Object.assign(brush, { plain, drops: land.length ? { edges: land, draw: drops } : null });
 }
@@ -2226,19 +2424,7 @@ export function overheads(layout) {
       if (ok(pb)) out.push({ name: `canopy-${String(++n).padStart(3, "0")}`, kind: "canopy", box: pb, ids: part.map((t) => t.id), elevation: (tier ? OVERHEAD_ELEVATION.canopy : OVERHEAD_ELEVATION.lower) + up });
     }
   }
-  // (a tall waterfall's curtain, at the height of the ground at its top: a token below it or behind it is under it)
-  n = 0;
-  const waters = new Map(layout.items.filter((i) => i.kind === "water" && Array.isArray(i.path)).map((w) => [w.id, w]));
-  const dry = levelItems.filter((Lv) => !Lv.bed);
-  for (const e of layout.items.filter((i) => i.kind === "edge" && i.fall && i.drop >= FALLS.tile)) {
-    const w = waters.get(e.water), cu = w && !w.frozen ? fallCurtain(e, w) : null;
-    if (!cu) continue;
-    const pts = cu.rings.flat(), box = clip([Math.min(...pts.map((p) => p[0])) - 0.1, Math.min(...pts.map((p) => p[1])) - 0.1, Math.max(...pts.map((p) => p[0])) + 0.1, Math.max(...pts.map((p) => p[1])) + 0.1]);
-    // (the top: the highest ground beside its brink, a little way up from it on either side of the water)
-    const m = cu.lip[Math.floor(cu.lip.length / 2)], u = [cu.down[1], -cu.down[0]];
-    const top = Math.max(e.high, ...[-1, 1].map((sg) => levelAt(dry, [m[0] + u[0] * sg * (cu.half + 1.2) - cu.down[0] * 0.6, m[1] + u[1] * sg * (cu.half + 1.2) - cu.down[1] * 0.6])));
-    if (ok(box)) out.push({ name: `falls-${String(++n).padStart(3, "0")}`, kind: "falls", box, ids: [e.id], elevation: top });
-  }
+
   return out;
 }
 
@@ -2320,17 +2506,6 @@ export function paintOverhead(ctx, piece) {
       g.shadowColor = `rgba(16,24,40,${BLEND.props.alpha})`; g.shadowBlur = pp * BLEND.props.blur; g.shadowOffsetX = SHADOW[0] * pp * BLEND.props.offset * 3; g.shadowOffsetY = SHADOW[1] * pp * BLEND.props.offset * 3;
       g.drawImage(im, (-w / 2) * pp, (-h / 2) * pp, w * pp, h * pp);
       g.restore();
-    }
-    return;
-  }
-  if (piece.kind === "falls") {
-    for (const e of L.items.filter((i) => i.kind === "edge" && ids.has(i.id))) {
-      const w = L.items.find((i) => i.kind === "water" && i.id === e.water), cu = w ? fallCurtain(e, w) : null;
-      if (!cu) continue;
-      const im = art(`water.${w.class}`, 0);
-      let water = "rgb(70,112,124)";
-      if (im) { water = g.createPattern(im, "repeat"); water.setTransform(new DOMMatrix().translate(-x0 * pp, -y0 * pp).scale(pp / ART_PX)); }
-      paintFalls(g, cu, w, { X, Y, pp, water, seed: seedNumber(L) });
     }
     return;
   }
