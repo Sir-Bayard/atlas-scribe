@@ -37,6 +37,7 @@ export const BRIEF = {
   buildingSize: ["medium", "small", "large"],
   place: ["village", "hamlet", "town", "city"],
   quarter: CHARACTERS,
+  neighbors: ["roofs", "inside"],
   camp: ["campsite", "caravan", "soldiers"],
   towers: ["open", "roofed"],
   moat: ["none", "moat"],
@@ -65,6 +66,7 @@ export const BRIEF_LABELS = {
   use: { inn: "Inn", farmstead: "Farmstead", shrine: "Shrine", smithy: "Smithy", watchtower: "Watchtower" },
   buildingSize: { small: "Small", medium: "Medium", large: "Large" },
   place: { hamlet: "Hamlet", village: "Village", town: "Town", city: "City quarter" },
+  neighbors: { roofs: "Roofs only", inside: "Full interiors" },
   quarter: { homes: "Homes", market: "Market", merchants: "Merchants", crafts: "Crafts", docks: "Docks", nobles: "Nobles", temple: "Temple", poor: "Poor quarter", garrison: "Garrison" },
   camp: { campsite: "Campsite", caravan: "Caravan", soldiers: "Soldiers" },
   towers: { open: "Open, with battlements", roofed: "Roofed" },
@@ -178,7 +180,7 @@ export function normalizeBrief(input = {}) {
       cellar: bl.cellar === true || bl.cellar === "yes" ? true : bl.cellar === false || bl.cellar === "no" ? false : null,
       upstairs: typeof bl.upstairs === "string" ? bl.upstairs.trim() : "", cellarRooms: typeof bl.cellarRooms === "string" ? bl.cellarRooms.trim() : "",
     },
-    street: { place: oneOf(BRIEF.place, b.street?.place), quarter: oneOf(BRIEF.quarter, b.street?.quarter) },
+    street: { place: oneOf(BRIEF.place, b.street?.place), quarter: oneOf(BRIEF.quarter, b.street?.quarter), neighbors: oneOf(BRIEF.neighbors, b.street?.neighbors) },
     camp: { kind: oneOf(BRIEF.camp, b.camp?.kind), tents: Number.isFinite(Number(b.camp?.tents)) && Number(b.camp.tents) > 0 ? Math.min(TENTS.most, Math.round(Number(b.camp.tents))) : null },
     castle: { towers: oneOf(BRIEF.towers, b.castle?.towers), moat: oneOf(BRIEF.moat, b.castle?.moat === true ? "moat" : b.castle?.moat) },
     underground: { openness: oneOf(BRIEF.openness, b.underground?.openness), corridors: oneOf(BRIEF.corridors, b.underground?.corridors), doors: oneOf(BRIEF.doors, b.underground?.doors) },
@@ -506,7 +508,7 @@ function finish(b, features, notes, W, H, site, opts = {}) {
 const BRIEF_KEYS = {
   top: ["site", "size", "season", "time", "weather", "ground", "features", "trees", "litter", "rocks", "brush", "story", "building", "street", "camp", "castle", "underground", "name", "seed"],
   building: { use: "use", size: "buildingSize", rooms: null, name: null, floors: null, cellar: null, upstairs: null, cellarRooms: null },
-  street: { place: "place", quarter: "quarter" },
+  street: { place: "place", quarter: "quarter", neighbors: "neighbors" },
   camp: { kind: "camp", tents: null },
   castle: { towers: "towers", moat: "moat" },
   underground: { openness: "openness", corridors: "corridors", doors: "doors" },
@@ -1173,7 +1175,7 @@ const STREET_NOTABLE = { homes: "inn", market: "inn", poor: "inn", crafts: "inn"
 
 /** A street site: the main street across, a lane or cross street off it, a square where a town's meet, the district over all. */
 function street(b, r, W, H, features, taken, has, quarterShape = null) {
-  const { place, quarter } = b.street;
+  const { place, quarter, neighbors } = b.street;
   const big = place === "town" || place === "city";
   const surface = place === "city" ? "flagstone" : place === "town" ? "cobble" : b.season === "winter" ? "slush" : "dirt";
   const main = wander(r, H * r.range(0.45, 0.55), W, 1);
@@ -1182,7 +1184,7 @@ function street(b, r, W, H, features, taken, has, quarterShape = null) {
   const cross = big ? [[x + r.range(-2, 2), -2], at.p, [x + r.range(-2, 2), H + 2]] : [at.p, [x + r.range(-3, 3), H * 0.75], [x + r.range(-4, 4), H + 2]];
   features.push({ id: "cross", type: "road", class: big ? "street" : "lane", surface: big ? surface : b.season === "winter" ? "snow" : "dirt", path: cross.map(pt) });
   if (big) features.push({ id: "square", type: "square", surface: "flagstone", middle: place === "city" ? "fountain" : r.chance(0.5) ? "cross" : "none", shape: { circle: [r2(at.p[0]), r2(at.p[1]), r2(r.range(4, 5.5))] } });
-  features.push({ id: "quarter", type: "district", profile: place, character: quarter, shape: { rect: [0, 0, W, H] } });
+  features.push({ id: "quarter", type: "district", profile: place, character: quarter, ...(big ? { rows: true } : {}), neighbors, shape: { rect: [0, 0, W, H] } });
   taken.push({ path: main, half: 3 }, { path: cross, half: 3 });
   // The quarter's notable building on the main street, away from the crossing, at its full size (so it has its whole
   // inside: an inn's common room, kitchen, cellar and guest floor; a temple's nave and vestry; a mansion's floors)
@@ -1196,7 +1198,7 @@ function street(b, r, W, H, features, taken, has, quarterShape = null) {
     const c = [1, -1].map((k) => add(na.p, mul([k * na.u[1], -k * na.u[0]], 2.6 + dep / 2))).find(fits);
     if (c) {
       const name = use === "inn" ? innName(r) : "";
-      features.push({ id: "notable", type: "building", use, rot, ...(name ? { name } : {}), shape: [[c[0] - len / 2, c[1] - dep / 2], [c[0] + len / 2, c[1] - dep / 2], [c[0] + len / 2, c[1] + dep / 2], [c[0] - len / 2, c[1] + dep / 2]].map(pt) });
+      features.push({ id: "notable", type: "building", use, rot, subject: true, ...(name ? { name } : {}), shape: [[c[0] - len / 2, c[1] - dep / 2], [c[0] + len / 2, c[1] - dep / 2], [c[0] + len / 2, c[1] + dep / 2], [c[0] - len / 2, c[1] + dep / 2]].map(pt) });
       taken.push({ at: c, r: Math.hypot(len, dep) / 2 + 1 });
     }
   }

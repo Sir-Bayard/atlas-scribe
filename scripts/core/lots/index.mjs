@@ -41,6 +41,14 @@ export const BATTLE_LOTS = {
   town: { frontage: [35, 55], depth: [45, 70], cover: [0.9, 1], houseDepth: [30, 45], setback: [0, 5], outbuilding: 0.4, wild: 3 },
   city: { frontage: [35, 50], depth: [45, 65], cover: [1, 1], houseDepth: [35, 45], setback: [0, 0], outbuilding: 0.2, wild: 3 },
 };
+/**
+ * A street map's rows (B7, L3): a town's or city's houses side by side along its streets under one run of roofs, party
+ * walls shared, narrow frontages, a court or yard behind, every plot built (the battle map's district says rows).
+ */
+export const BATTLE_ROWS = {
+  town: { frontage: [20, 32], depth: [40, 60], cover: [1, 1], houseDepth: [25, 35], setback: [0, 0], outbuilding: 0.25, rows: 1, wild: 3 },
+  city: { frontage: [18, 28], depth: [40, 55], cover: [1, 1], houseDepth: [28, 40], setback: [0, 0], outbuilding: 0.15, rows: 1, wild: 3 },
+};
 const BATTLE_FIXED = { croft: 0, merge: 0, rows: 0, bounds: true, shapes: { L: 0.3, T: 0.05, U: 0, court: 0 }, extras: { bay: 0, dormers: 0, turret: 0, steps: 0, roundShed: 0, rear: 0 } };
 
 /** A district's plot numbers: its profile's (at battle size on a battle map), with its character's changes. */
@@ -49,6 +57,8 @@ export function lotTypeOf(district) {
   const T = LOT_TYPES[profile] ?? LOT_TYPES.village;
   if (!district.battleScale) return withCharacterLots(T, characterOf(district));
   // (a character still scales a battle plot's sizes, but brings back no rows, double plots or extras)
+  const rows = district.rows && BATTLE_ROWS[profile];
+  if (rows) return { ...withCharacterLots({ ...T, ...rows, ...BATTLE_FIXED, rows: 1 }, characterOf(district)), ...BATTLE_FIXED, rows: 1 };
   return { ...withCharacterLots({ ...T, ...(BATTLE_LOTS[profile] ?? BATTLE_LOTS.village), ...BATTLE_FIXED }, characterOf(district)), ...BATTLE_FIXED };
 }
 

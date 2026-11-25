@@ -4,8 +4,8 @@
  *
  * - Indoors: a light on each hearth, oven and forge; candles on tables and an altar, an oil lamp on each desk.
  * - Floors above and below: wall lanterns that always burn, down a corridor or one a room.
- * - Door lanterns by the street door of each inn, temple, shop and workshop (a house's now and then); a torch each
- *   side of a town gate.
+ * - Door lanterns by the street door of each inn, temple, shop and workshop (a house's now and then), and on a street
+ *   map's roofed neighbor's front; some of a roofed neighbor's street windows lit; a torch each side of a town gate.
  * - Street lamps in a city's districts only: posts evenly spaced at the curb, in facing pairs on main roads and down
  *   one side elsewhere, and around each square; off doors, buildings and water.
  * - A plan's campfire, fire pit, brazier, torch or lamp post, lit where it stands.
@@ -46,7 +46,12 @@ export const LIGHTS = {
   firepit: { bright: 15, dim: 30, color: "#ff9040", alpha: 0.4, animation: { type: "flame", speed: 3, intensity: 3 }, prop: "firepit" },
   brazier: { bright: 15, dim: 30, color: "#ff9a40", alpha: 0.4, animation: { type: "flame", speed: 3, intensity: 3 }, prop: "brazier" },
   torch: { bright: 20, dim: 40, color: "#ff9a40", alpha: 0.4, animation: { type: "torch", speed: 3, intensity: 3 }, prop: "torch.stake" },
+  // (a lit window of a street map's neighbor, whose inside isn't drawn: a dim glow on the street before it)
+  window: { bright: 0, dim: 10, color: "#ffc56b", alpha: 0.35, luminosity: 0.3, animation: { type: "torch", speed: 1, intensity: 1 }, dark: true },
 };
+
+/** The share of a roofed neighbor's street windows lit after dark. */
+export const LIT_WINDOWS = 0.35;
 
 /** The furniture pieces that are fires, and what light each sheds. */
 const FIRES = { hearth: "hearth", "hearth.large": "hearth.large", oven: "oven", forge: "forge" };
@@ -176,6 +181,9 @@ export function lightsOf(items, seed, { size = null } = {}) {
     streets.reduce((best, w) => Math.min(best, distanceToPath(p, w.path) - (w.width ?? 0) / 2), Infinity),
     squares.reduce((best, q) => Math.min(best, pointInPolygon(p, q.poly) ? 0 : distanceToPath(p, [...q.poly, q.poly[0]])), Infinity));
   const lanterns = [];
+  // (a street map's awnings: no lantern hangs under one, where its tile would lie over the cloth)
+  const awnings = items.filter((i) => i.kind === "awning" && Array.isArray(i.a) && Array.isArray(i.b) && Array.isArray(i.out)).map((x) => [x.a, x.b, [x.b[0] + x.out[0] * (x.reach + 0.2), x.b[1] + x.out[1] * (x.reach + 0.2)], [x.a[0] + x.out[0] * (x.reach + 0.2), x.a[1] + x.out[1] * (x.reach + 0.2)]]);
+  const underAwning = (q) => awnings.some((ring) => pointInPolygon(q, ring) || distanceToPath(q, [...ring, ring[0]]) < 0.3);
   // (a castle's towers and gatehouses have none: its gates have their torches)
   for (const sh of items.filter((i) => i.kind === "shell" && !NO_LANTERN.has(i.use) && !i.works)) {
     const doors = (sh.walls ?? []).filter((w) => w.type === "door" && Array.isArray(w.inward));
@@ -194,11 +202,29 @@ export function lightsOf(items, seed, { size = null } = {}) {
       const q = [m[0] + t[0] * side * (L / 2 + 0.3) + o[0] * (thick / 2 + 0.15), m[1] + t[1] * side * (L / 2 + 0.3) + o[1] * (thick / 2 + 0.15)];
       // (on its own wall: not past the wall's end into a corner)
       if (!(sh.walls ?? []).some((x) => x.type !== "door" && distanceToPath(q, [x.a, x.b]) < thick / 2 + 0.25)) continue;
-      if (!onMap(q)) continue;
+      if (!onMap(q) || underAwning(q)) continue;
       // (its art's top, the bracket, against the wall)
       add("lantern", sh.from ?? sh.id, q, piece("lantern.wall", q[0], q[1], deg(Math.atan2(-o[0], o[1])), r.int(8)));
       lanterns.push(q);
       break;
+    }
+  }
+
+  // A street map's roofed neighbors (no door): a lantern on the street front as a door's would hang (a house's now and
+  // then), and some of its windows onto the street lit after dark
+  for (const sh of items.filter((i) => i.kind === "shell" && i.roofed && i.front && !NO_LANTERN.has(i.use))) {
+    const { a, b, inward } = sh.front, L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, t = [(b[0] - a[0]) / L, (b[1] - a[1]) / L], o = [-inward[0], -inward[1]], thick = sh.thickness ?? 0.3;
+    const onFront = (q) => Math.abs((q[0] - a[0]) * inward[0] + (q[1] - a[1]) * inward[1]) < 0.05;
+    if (LANTERN_USES.has(sh.use) || r.chance(HOUSE_LANTERN)) {
+      // (somewhere along the front clear of its awning)
+      const spots = [r.range(0.3, 0.7), 0.15, 0.85, 0.5].map((f) => { const at = L * f; return [a[0] + t[0] * at + o[0] * (thick / 2 + 0.15), a[1] + t[1] * at + o[1] * (thick / 2 + 0.15)]; });
+      const q = spots.find((p) => !underAwning(p)) ?? spots[0];
+      if (onMap(q) && !underAwning(q) && !lanterns.some((p) => Math.hypot(p[0] - q[0], p[1] - q[1]) < 1.5)) { add("lantern", sh.from ?? sh.id, q, piece("lantern.wall", q[0], q[1], deg(Math.atan2(-o[0], o[1])), r.int(8))); lanterns.push(q); }
+    }
+    for (const w of (sh.walls ?? []).filter((x) => x.type === "window" && onFront(x.a) && onFront(x.b))) {
+      if (!r.chance(LIT_WINDOWS)) continue;
+      const m = [(w.a[0] + w.b[0]) / 2 + o[0] * (thick / 2 + 0.3), (w.a[1] + w.b[1]) / 2 + o[1] * (thick / 2 + 0.3)];
+      if (onMap(m)) add("window", sh.from ?? sh.id, m);
     }
   }
 

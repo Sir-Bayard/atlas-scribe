@@ -1,6 +1,7 @@
 // One phase of laying out a plan (layout/index.mjs, layoutPlan): ctx holds what the phases share.
 import { PARAPET, cutWhere } from "../index.mjs";
 import { ROOM, buildingInteriors, parseRooms } from "../rooms.mjs";
+import { openCourts, streetDressing } from "../street.mjs";
 import { battleYards, footprint } from "../battle.mjs";
 import { bbox, distanceToPath, pointInPolygon } from "../../geom.mjs";
 import { castleWorks } from "../castle.mjs";
@@ -135,7 +136,11 @@ export function tidyUp(ctx) {
       }
       if (dropped) notes.push({ level: "info", id: null, message: `${dropped === 1 ? "A rock, log or bush" : `${dropped} rocks, logs and bushes`} of the plan's lay inside buildings and ${dropped === 1 ? "was" : "were"} left out.` });
     }
-    battleYards(items, W, H);
+    // (a street map's neighbors stand as roofs only, when its district says so: their walls closed, no way in)
+    const roofed = new Set(plan.features.filter((f) => f.type === "district" && f.neighbors === "roofs").map((f) => f.id));
+    battleYards(items, W, H, roofed);
+    // (and a court its rows shut in opened to the street)
+    if (roofed.size) { const n = openCourts(items, [W, H]); if (n) notes.push({ level: "info", id: null, message: `${n === 1 ? "A house was" : `${n} houses were`} left out of the rows so the ground behind can be reached.` }); }
     // (the logs, rocks and brush scattered before a building's approach path was laid, kept off it: each by its reach)
     {
       const paths = items.filter((i) => i.kind === "way" && i.approach);
@@ -146,6 +151,8 @@ export function tidyUp(ctx) {
         if (paths.some((w) => distanceToPath([i.x, i.y], w.path) < (w.width ?? 1) / 2 + REACH[i.class])) items.splice(k, 1);
       }
     }
+    // (a street map's stalls, carts, goods, awnings, signs, steps and gutters)
+    streetDressing(items, plan.features.filter((f) => f.type === "district"), W, H, plan.seed);
     buildingInteriors(items, plan.seed, notes);
     // (the words it doesn't know in a building's Upstairs rooms and Cellar rooms too)
     for (const b of items.filter((i) => i.kind === "building" && (i.upstairs || i.cellarRooms) && (i.main || i.id === i.from))) for (const [field, what] of [["upstairs", "upstairs rooms"], ["cellarRooms", "cellar rooms"]]) {

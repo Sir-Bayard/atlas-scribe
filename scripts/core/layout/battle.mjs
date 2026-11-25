@@ -108,8 +108,9 @@ function gated(ring0, ways) {
 /**
  * Lays a battle map's yards and walls into items (changed in place). Expects the walls of walled yards marked `lot`
  * (the site they wall in, the same for all of one site's) and the main house of each plot marked `main`. W, H: the map's size in squares.
+ * roofed: the districts whose buildings stand as roofs only (buildingShells).
  */
-export function battleYards(items, W, H) {
+export function battleYards(items, W, H, roofed = null) {
   battleGroups(items);
   const ways = items.filter((i) => i.kind === "way" && !i.faint && Array.isArray(i.path) && i.path.length >= 2);
   const water = items.filter((i) => i.kind === "water");
@@ -225,7 +226,7 @@ export function battleYards(items, W, H) {
     items.push({ kind: "surface", id: `${b.id}/yard`, from: b.from, class: "backyard", poly });
     fences.forEach((path, k) => items.push({ kind: "boundary", id: `${b.id}/yard-f${k + 1}`, from: b.from, class: "fence", path }));
   }
-  const shells = buildingShells(items, W, H);
+  const shells = buildingShells(items, W, H, roofed);
   const approaches = approachPaths(items, W, H);
   return { yards: yards.length, walls: walls.length, shells, approaches };
 }
@@ -308,9 +309,11 @@ export const roofHeight = (parts) => Math.max(parts.some((b) => b.tower || b.tal
 /**
  * A building's walls in squares: thickness (the art's band), door, wide door and window widths, window spacing,
  * corner keep; offMap: how far past the map's edge a building may run and still be entered; nearStreet: how near a
- * way passes to count as its street; doorClear: how far before a door must be clear of fences and on the map.
+ * way passes to count as its street; doorClear: how far before a door must be clear of fences and on the map;
+ * frontNear: how near a street a roofed neighbor's side must be to be its front; join: the slit closed between a
+ * building's parts.
  */
-export const SHELL = { thickness: 0.3, door: 1, wideDoor: 2, window: 0.5, windowEvery: 2.6, cornerKeep: 0.45, offMap: 0.5, nearStreet: 4, doorClear: 0.8 };
+export const SHELL = { thickness: 0.3, door: 1, wideDoor: 2, window: 0.5, windowEvery: 2.6, cornerKeep: 0.45, offMap: 0.5, nearStreet: 4, doorClear: 0.8, frontNear: 1.5, join: 0.03 };
 const STONE_USES = new Set(["temple", "shrine", "keep", "watch", "tower", "gatehouse", "chapel", "guildhall", "customs", "palace", "market-hall"]);
 const hashOf = (s) => { let h = 2166136261; for (const c of String(s)) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619); } return (h >>> 0) / 4294967296; };
 
@@ -347,9 +350,10 @@ export function battleGroups(items) {
  * Each building's walls as rings of segments (wall, door, window) half a thickness inside its footprint, so the roof
  * covers them: a front door nearest a street, a back door into its yard (or a courtyard), windows clear of corners,
  * doors and neighbors. Adds a shell item per piece; returns how many. W, H: the map's size; a building the map's edge
- * cuts is closed (no doors, no interior).
+ * cuts is closed (no doors, no interior), and so is one built by a district in roofed (a set of district ids), whose
+ * parts and shell are marked roofed: a street map's neighbor, its roof painted on the map instead of a tile.
  */
-export function buildingShells(items, W = Infinity, H = Infinity) {
+export function buildingShells(items, W = Infinity, H = Infinity, roofed = null) {
   const ways = items.filter((i) => i.kind === "way" && !i.faint && Array.isArray(i.path) && i.path.length >= 2);
   const buildings = items.filter((i) => i.kind === "building");
   const groups = new Map();
@@ -365,7 +369,10 @@ export function buildingShells(items, W = Infinity, H = Infinity) {
     if (parts.some((b) => b.castle)) continue; // (a castle's tower or gatehouse: castle.mjs built its walls)
     // The group's outline (a courtyard a hole in it; a round building its many-sided footprint), its walls' line half
     // a thickness in: a piece for each part (a narrow neck may split it), the biggest first
-    const pieces = shapes(offset(union(parts.map(footprint)).filter((r) => signedArea(r) !== 0), -T / 2)).filter((p) => Math.abs(signedArea(p.outer)) > 1);
+    // (parts a hair apart, a wing set against its house, closed up first, as battleGroups joins them, so the slit
+    // between them doesn't split the walls into two buildings facing each other across it)
+    const outline = union(parts.map(footprint)).filter((r) => signedArea(r) !== 0);
+    const pieces = shapes(parts.length > 1 || outline.length > 1 || outline.some((r) => r.length > 4) ? offset(offset(outline, SHELL.join), -SHELL.join - T / 2) : offset(outline, -T / 2)).filter((p) => Math.abs(signedArea(p.outer)) > 1);
     pieces.sort((a, b) => Math.abs(signedArea(b.outer)) - Math.abs(signedArea(a.outer)));
     const shed = main.use === "shed" || (/\/o-/.test(main.id) && !main.use);
     const use = main.use ?? (shed ? "shed" : "house");
@@ -413,13 +420,22 @@ export function buildingShells(items, W = Infinity, H = Infinity) {
       const edges = ringEdges.flat();
       // Front door: the free outer side nearest a street (a long side if one is about as near); none in a building cut
       // by the map's edge more than half a square past it (closed: windows only)
-      const closed = parts.some((b) => footprint(b).some(([x, y]) => x < -SHELL.offMap || y < -SHELL.offMap || x > W + SHELL.offMap || y > H + SHELL.offMap));
+      // (and a street map's neighbor, built by a district whose neighbors are roofs only: closed, its roof painted on
+      // the map, no tile)
+      const roof = !!roofed?.size && parts.every((b) => roofed.has(b.from) && !b.subject);
+      if (roof) for (const b of parts) b.roofed = true;
+      const closed = roof || parts.some((b) => footprint(b).some(([x, y]) => x < -SHELL.offMap || y < -SHELL.offMap || x > W + SHELL.offMap || y > H + SHELL.offMap));
       const doorW = use === "temple" && k === 0 ? SHELL.wideDoor : SHELL.door;
       const roomy = (e, w) => !e.against && e.L >= w + 2 * SHELL.cornerKeep;
       // (a door opens onto the map with room in front of it: a side that would put it off the map or onto a fence is
       // taken only when there's no other)
       const doorable = (list) => { const ok = list.filter((e) => !e.offMap && !e.fenced); return ok.length ? ok : list.filter((e) => !e.offMap); };
       const free = closed ? [] : doorable(ringEdges[0].filter((e) => roomy(e, doorW)));
+      // (a roofed neighbor's street front, which has no door: where its lantern, sign and awning hang)
+      // (open ground before it, a square out, wherever along it: not a neighbor's party wall, nor its own other part's)
+      const openBefore = (e) => [0.2, 0.5, 0.8].every((t) => { const p = [e.a[0] + (e.b[0] - e.a[0]) * t, e.a[1] + (e.b[1] - e.a[1]) * t]; return [0.4, 1].every((d) => !buildings.some((o) => pointInPolygon([p[0] - e.inward[0] * d, p[1] - e.inward[1] * d], footprint(o)))); });
+      const fronts = roof ? ringEdges[0].filter((e) => !e.against && !e.offMap && e.L >= 1.5 && e.street < SHELL.frontNear && openBefore(e)) : [];
+      const facing = fronts.length ? fronts.reduce((a, b) => (b.street - b.L * 0.05 < a.street - a.L * 0.05 ? b : a)) : null;
       if (free.length) {
         const front = free.reduce((a, b) => (b.street + (b.L < 2.5 ? 1.5 : 0) < a.street + (a.L < 2.5 ? 1.5 : 0) ? b : a));
         const room = front.L / 2 - doorW / 2 - SHELL.cornerKeep;
@@ -483,7 +499,7 @@ export function buildingShells(items, W = Infinity, H = Infinity) {
         }
         if (t < e.L - 1e-6) walls.push({ type: "wall", a: P(t), b: P(e.L), inward: e.inward, corner: [t === 0, true], clip: clipOf(e, t, e.L, t === 0, true) });
       }
-      items.push({ kind: "shell", id: k ? `${g}/shell${k + 1}` : `${g}/shell`, ...(closed ? { closed: true } : {}), from: main.from, group: g, use, material, thickness: T, variant: Math.floor(h * 1000), walls, ring: rings[0], holes: rings.slice(1) });
+      items.push({ kind: "shell", id: k ? `${g}/shell${k + 1}` : `${g}/shell`, ...(closed ? { closed: true } : {}), ...(roof ? { roofed: true } : {}), ...(facing && k === 0 ? { front: { a: facing.a, b: facing.b, inward: facing.inward } } : {}), from: main.from, group: g, use, material, thickness: T, variant: Math.floor(h * 1000), walls, ring: rings[0], holes: rings.slice(1) });
       n++;
     });
   }

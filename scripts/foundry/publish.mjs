@@ -543,7 +543,7 @@ const OVERHEAD_ALPHA = { roof: 0.12, canopy: 0.25 };
  * x and y its middle (Foundry 14 anchors tiles at their center). A roof fades when a token is under it and clears
  * where a token outside sees in; a crown opens around a token beneath it.
  */
-function overheadTile(o, sceneX, sceneY, plan) {
+export function overheadTile(o, sceneX, sceneY, plan) {
   const M = CONST.TILE_OCCLUSION_MODES;
   return {
     texture: { src: o.path },
@@ -551,7 +551,8 @@ function overheadTile(o, sceneX, sceneY, plan) {
     width: o.width, height: o.height,
     elevation: o.elevation,
     // (a roof also clears where a token outside sees under it, through a door or window: Foundry's Vision mode)
-    occlusion: { modes: o.kind === "roof" ? [M.FADE, M.VISION] : [M.RADIAL], alpha: OVERHEAD_ALPHA[o.kind] ?? 0.25 },
+    // (a street map's roofed neighbor's roof never fades: no one goes under it)
+    occlusion: o.still ? { modes: [], alpha: 1 } : { modes: o.kind === "roof" ? [M.FADE, M.VISION] : [M.RADIAL], alpha: OVERHEAD_ALPHA[o.kind] ?? 0.25 },
     // (a fire or candle under it doesn't light it from below; under a roof, no weather when it fades)
     restrictions: { light: true, weather: o.kind === "roof" },
     locked: true,
@@ -714,7 +715,8 @@ export function battleWalls(layout, sceneX, sceneY, pps, plan) {
   for (const sh of layout.items.filter((i) => i.kind === "shell")) {
     for (const w of sh.walls) {
       const base = { c: c(w.a, w.b), move: M.NORMAL, sight: S.NORMAL, light: S.NORMAL, sound: S.NORMAL };
-      if (w.type === "wall") out.push({ ...base, flags: flags("wall") });
+      // (a street map's roofed neighbor, whose inside isn't drawn, is solid all around: its windows are wall)
+      if (w.type === "wall" || (sh.roofed && w.type === "window")) out.push({ ...base, flags: flags("wall") });
       // (a window: seen through from close by, two squares or less, as Foundry's window walls are)
       else if (w.type === "window") out.push({ ...base, sight: S.PROXIMITY, light: S.PROXIMITY, threshold: { sight: 2 * dist, light: 2 * dist, attenuation: true }, flags: flags("window") });
       else if (w.type === "door") {
@@ -870,8 +872,8 @@ export function battleRoofs(layout, sceneX, sceneY, pps, plan) {
       _all: true,
     });
     // (and under it, indoors: a little darker than outside; the roof tile keeps the weather out once it fades, where a
-    // region suppressing the weather would stop it falling on the roof too)
-    out.push({
+    // region suppressing the weather would stop it falling on the roof too. A street map's roofed neighbor has no inside)
+    if (!parts.every((b) => b.roofed)) out.push({
       name: "Indoors",
       color: "#6b5a3c",
       shapes: pieces.flatMap((p) => [{ type: "polygon", points: pts(p.outer), hole: false }, ...p.holes.map((h) => ({ type: "polygon", points: pts(h), hole: true }))]),

@@ -454,7 +454,7 @@ const api = {
    * plan (errors stop it), lay it out, fetch its art (the art folders, then FA Nexus; roles with none are listed in
    * missingArt and painted plain, or on a battle map drawn, in the look drawn names), paint, save. With publish: true the map is then published (scene and force as there); if that fails,
    * the error carries the saved map's result as error.result. A battle map also saves its roofs and crowns
-   * (overheads: [{ path, kind, x, y, width, height, elevation }]), its floors (levels: [{ floor, path }]) and lists
+   * (overheads: [{ path, kind, still?, x, y, width, height, elevation }]), its floors (levels: [{ floor, path }]) and lists
    * its furniture and mist tiles; an overland map saves its places and roads as a see-through layer (overlays: [{ path,
    * kind, x, y, width, height }]). Returns { path, width, height, tiles, ms, layout, overheads, overlays, furniture, mist,
    * levels, missingArt, drawn, notes, artNotes, warnings }, and scene when published.
@@ -527,7 +527,7 @@ const api = {
               for (const [k, o] of img.overheads.entries()) {
                 check();
                 bar.update(0.97 + (0.03 * k) / img.overheads.length, "Saving the roofs and trees");
-                overheads.push({ path: await upload(sub, `${o.name}.webp`, o.blob, { ready: true }), kind: o.kind, x: o.x, y: o.y, width: o.width, height: o.height, elevation: o.elevation });
+                overheads.push({ path: await upload(sub, `${o.name}.webp`, o.blob, { ready: true }), kind: o.kind, ...(o.still ? { still: true } : {}), x: o.x, y: o.y, width: o.width, height: o.height, elevation: o.elevation });
               }
             } catch (e) {
               // (overheads null, not empty: a scene published from this keeps the roofs and trees it had)

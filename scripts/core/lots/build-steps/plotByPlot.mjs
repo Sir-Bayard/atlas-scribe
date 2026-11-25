@@ -10,6 +10,9 @@ import { pointInPolygon, polygonsOverlap, unturn } from "../../geom.mjs";
  * Plot lines, off unless the district's plotLines is true: types that fence yards draw yards and crofts, the others
  * faint lines between long plots behind the yards
  */
+/** A street map's way through a row to the yards behind: how wide, in squares, and the chance on any plot. */
+export const BATTLE_ALLEY = { width: 1, chance: 0.3 };
+
 export function plotByPlot(ctx) {
   const { T, addBounds, apart, boundClass, character, density, district, fits, gardenShare, inSite, lots, noThatch, out, palette, r, roomOf, rowParts, safeRoof, spacious, sq, styles, useOf, uses, wayById, workUse, yards } = ctx;
   const linesOn = district.plotLines === true;
@@ -71,6 +74,14 @@ export function plotByPlot(ctx) {
     if (!vacant && rowRoll < (T.rows ?? 0) && lot.frontage <= sq(50)) {
       const d = Math.min(hd, lot.depth * 0.9);
       const rows = rowParts(lot, d);
+      // (on a street map, a narrow way through to the yards behind now and then: the row stops a square short of its
+      // plot's far side, BATTLE_ALLEY; never on a corner plot, whose row turns the corner)
+      if (district.battleScale && rows.length === 1 && lot.frontage > BATTLE_ALLEY.width + sq(15) && lr.fork("alley").next() < BATTLE_ALLEY.chance) {
+        const [ax, ay] = lot.front.a, e = lot.frontage - BATTLE_ALLEY.width;
+        const keep = [[ax - ux * 99 - nx * 99, ay - uy * 99 - ny * 99], [ax + ux * e - nx * 99, ay + uy * e - ny * 99], [ax + ux * e + nx * 99, ay + uy * e + ny * 99], [ax - ux * 99 + nx * 99, ay - uy * 99 + ny * 99]];
+        const cut = intersect([rows[0].poly], [keep]).reduce((a, b) => (!a || area(b) > area(a) ? b : a), null);
+        if (cut && area(cut) > sq(12) * sq(12)) rows[0] = { ...rows[0], poly: tidy(cut) };
+      }
       if (rows.length) {
         const base = `l${lot.block}-${i}`;
         rows.forEach((q, k) => out.houses.push({ id: k ? `${base}w${k}` : base, lot: i, ...(k ? { wing: true } : {}), r: lr.fork(k ? `row${k}` : "house"), ...(k ? {} : { shape: "row" }), building: { shape: unturn(q.poly, q.rot), rot: q.rot, roof, variant, roofStyle: rowStyle, height: 20, use, ...(k ? { chimney: false } : {}) } }));

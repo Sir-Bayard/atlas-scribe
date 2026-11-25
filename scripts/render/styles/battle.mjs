@@ -1912,6 +1912,13 @@ function waysPass(brush) {
     // (a curb across the cut end)
     fill((k) => { for (const { p, dir, hw } of deadEnds) { const n = [-dir[1], dir[0]]; stroke(k, [[p[0] + n[0] * (hw + 0.25), p[1] + n[1] * (hw + 0.25)], [p[0] - n[0] * (hw + 0.25), p[1] - n[1] * (hw + 0.25)]], 0.25, "butt"); } }, tex("stone.curb"));
   }
+  // (a paved street's gutter down its middle: a shallow dark channel, wet along its bottom)
+  const gutters = ways.filter((w) => w.gutter > 0);
+  if (gutters.length) {
+    const box = wayBox(gutters, 0.3);
+    soft((k) => { for (const w of gutters) stroke(k, w.path, w.gutter * 1.6); }, "rgb(20,22,26)", { blur: 0.06, alpha: 0.3, box });
+    soft((k) => { for (const w of gutters) stroke(k, w.path, w.gutter * 0.5); }, s === "winter" ? "rgb(200,214,226)" : "rgb(40,52,60)", { blur: 0.03, alpha: 0.35, box });
+  }
 }
 
 /**
@@ -2142,6 +2149,14 @@ function buildingsPass(brush) {
     }
   }, "rgb(16,24,40)", { blur: 0.3, alpha: 0.24, box: boxAround(feet.map(({ b, bb }) => { const d = ((20 + (b.tall ?? 0) * 20 + (b.floorsAbove ?? 0) * 10) / 5) * 0.3 * 0.7; return [bb[0] - d, bb[1] - d, bb[2], bb[3]]; })) });
   for (const { b, f } of feet) fill((k) => { poly(k, f); k.fill(); }, tex(floorRole(b), floorRole(b) === "floor.wood" ? Math.round(b.cx * 3 + b.cy) : 0, b.rot ?? 0));
+  // (a stone step before a street door, a little wider than it, its edge in shade)
+  const steps = items("step").filter((st) => meets(bboxOf([st.a, st.b]), 1));
+  const stepRing = (st, d = st.deep) => [st.a, st.b, [st.b[0] + st.out[0] * d, st.b[1] + st.out[1] * d], [st.a[0] + st.out[0] * d, st.a[1] + st.out[1] * d]];
+  if (steps.length) {
+    soft((k) => { for (const st of steps) { poly(k, stepRing(st, st.deep + 0.08).map(([x, y]) => [x + SHADOW[0] * 0.06, y + SHADOW[1] * 0.06])); k.fill(); } }, "rgb(16,24,40)", { blur: 0.08, alpha: 0.35 });
+    fill((k) => { for (const st of steps) { poly(k, stepRing(st)); k.fill(); } }, tex("stone.curb"));
+    fill((k) => { for (const st of steps) stroke(k, [[st.a[0] + st.out[0] * st.deep, st.a[1] + st.out[1] * st.deep], [st.b[0] + st.out[0] * st.deep, st.b[1] + st.out[1] * st.deep]], 0.04, "butt"); }, "rgba(30,30,34,0.55)");
+  }
   // Interiors: each room's floor where it differs from the building's, a stage, and the walls between rooms (the
   // building's wall art, thinner, with gaps for doors). Furniture isn't painted: it lies over the map as tiles
   const interiors = items("interior").filter((it) => !it.floor && meets(bboxOf(it.rooms.flatMap((r) => r.poly)), 1)).map((it) => {
@@ -2387,6 +2402,61 @@ function propsPass(brush) {
 /**
  * 12. The edge grade: the map darkened unevenly across its outer squares, so the play area is the lightest part
  */
+/**
+ * 10b. A street map's neighbors' roofs (buildings marked roofed: closed, no way in), painted on the map itself over
+ * their walls and floors, as their tiles would lie: they never lift away.
+ */
+function roofsPass(brush) {
+  const { L, X, Y, art, bboxOf, items, meets, pp, s, x0, y0 } = brush;
+  const g = brush.g;
+  const groups = new Map();
+  for (const b of items("building").filter((x) => x.roofed)) { const k = b.group ?? b.id; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(b); }
+  for (const parts of groups.values()) {
+    if (!meets(bboxOf(parts.flatMap((b) => footprint(b))), 1)) continue;
+    roofArt(g, parts, { X, Y, pp, art, s, L, origin: [x0, y0] });
+  }
+  // Awnings over shop fronts: cloth out from the wall, darker toward its scalloped hem, striped or plain, a soft shadow
+  // under it on the street
+  for (const aw of items("awning").filter((x) => meets(bboxOf([x.a, x.b, [x.a[0] + x.out[0] * x.reach, x.a[1] + x.out[1] * x.reach]]), 1))) {
+    const { a, b, out: o, reach } = aw, L = Math.hypot(b[0] - a[0], b[1] - a[1]), u = [(b[0] - a[0]) / L, (b[1] - a[1]) / L];
+    const at = (t, d) => [X(a[0] + u[0] * t + o[0] * d), Y(a[1] + u[1] * t + o[1] * d)];
+    const scallops = Math.max(3, Math.round(L / 0.35)), sw = L / scallops;
+    const outline = (k, d = 0) => {
+      k.beginPath(); k.moveTo(...at(0, 0)); k.lineTo(...at(0, reach + d));
+      for (let i = 0; i < scallops; i++) { const m = at((i + 0.5) * sw, reach + d + 0.09), e = at((i + 1) * sw, reach + d); k.quadraticCurveTo(m[0], m[1], e[0], e[1]); }
+      k.lineTo(...at(L, 0)); k.closePath();
+    };
+    g.save(); g.filter = `blur(${Math.max(1, pp * 0.08)}px)`; g.fillStyle = "rgba(16,24,40,0.35)"; g.translate(SHADOW[0] * pp * 0.22, SHADOW[1] * pp * 0.22); outline(g, 0.05); g.fill(); g.restore();
+    g.save(); outline(g); g.clip(); g.fillStyle = aw.cloth; g.fillRect(X(Math.min(a[0], b[0])) - reach * pp - pp, Y(Math.min(a[1], b[1])) - reach * pp - pp, (Math.abs(b[0] - a[0]) + 2 * reach + 2) * pp, (Math.abs(b[1] - a[1]) + 2 * reach + 2) * pp);
+    if (aw.stripe) { g.fillStyle = aw.stripe; g.globalAlpha = 0.85; for (let t = sw * 0.25; t < L; t += sw) { g.beginPath(); g.moveTo(...at(t, -0.1)); g.lineTo(...at(t + sw * 0.5, -0.1)); g.lineTo(...at(t + sw * 0.5, reach + 0.2)); g.lineTo(...at(t, reach + 0.2)); g.closePath(); g.fill(); } g.globalAlpha = 1; }
+    // (the cloth falling away from the wall: light along the wall, shade toward the hem, a fold line at the wall)
+    const [gx0, gy0] = at(L / 2, 0), [gx1, gy1] = at(L / 2, reach + 0.1), grad = g.createLinearGradient(gx0, gy0, gx1, gy1);
+    grad.addColorStop(0, "rgba(255,248,230,0.18)"); grad.addColorStop(0.55, "rgba(0,0,0,0)"); grad.addColorStop(1, "rgba(10,8,6,0.35)");
+    g.fillStyle = grad; g.fillRect(Math.min(gx0, gx1) - L * pp, Math.min(gy0, gy1) - L * pp, Math.abs(gx1 - gx0) + 2 * L * pp, Math.abs(gy1 - gy0) + 2 * L * pp);
+    g.restore();
+    // (a plain cloth's hem trimmed in a band of lighter cloth, and a seam along it, so it reads as cloth, not a board)
+    if (!aw.stripe) {
+      g.save(); outline(g); g.clip();
+      g.beginPath(); g.moveTo(...at(-0.1, reach - 0.14)); g.lineTo(...at(L + 0.1, reach - 0.14)); g.lineTo(...at(L + 0.1, reach + 0.3)); g.lineTo(...at(-0.1, reach + 0.3)); g.closePath();
+      g.fillStyle = "rgba(240,226,196,0.45)"; g.fill();
+      for (let i = 1; i < scallops; i++) { g.beginPath(); g.moveTo(...at(i * sw, 0.05)); g.lineTo(...at(i * sw, reach - 0.14)); g.strokeStyle = "rgba(20,12,8,0.18)"; g.lineWidth = Math.max(1, pp * 0.015); g.stroke(); }
+      g.restore();
+    }
+    g.save(); outline(g); g.strokeStyle = "rgba(30,20,14,0.6)"; g.lineWidth = Math.max(1, pp * 0.025); g.stroke(); g.restore();
+  }
+  // Signs hung out beside a front: an iron bracket from the wall and a board hanging from it, edge on from above
+  const BOARDS = ["#6b4a2a", "#7a2e24", "#2e4a6a", "#3e5a32", "#8a6a2a", "#5a3a5a", "#6a5a44", "#2a2a2e"];
+  for (const sg of items("sign").filter((x) => meets(bboxOf([x.at]), 1.5))) {
+    const { at: p, out: o, reach } = sg, end = [p[0] + o[0] * reach, p[1] + o[1] * reach], c = [p[0] + o[0] * reach * 0.62, p[1] + o[1] * reach * 0.62];
+    g.save(); g.lineCap = "round";
+    g.strokeStyle = "rgba(16,24,40,0.35)"; g.lineWidth = pp * 0.1; g.beginPath(); g.moveTo(X(c[0] - o[0] * 0.2) + SHADOW[0] * pp * 0.18, Y(c[1] - o[1] * 0.2) + SHADOW[1] * pp * 0.18); g.lineTo(X(c[0] + o[0] * 0.2) + SHADOW[0] * pp * 0.18, Y(c[1] + o[1] * 0.2) + SHADOW[1] * pp * 0.18); g.stroke();
+    g.strokeStyle = "rgb(36,34,34)"; g.lineWidth = Math.max(1, pp * 0.035); g.beginPath(); g.moveTo(X(p[0]), Y(p[1])); g.lineTo(X(end[0]), Y(end[1])); g.stroke();
+    g.strokeStyle = BOARDS[(sg.variant ?? 0) % BOARDS.length]; g.lineWidth = pp * 0.09; g.lineCap = "butt"; g.beginPath(); g.moveTo(X(c[0] - o[0] * 0.2), Y(c[1] - o[1] * 0.2)); g.lineTo(X(c[0] + o[0] * 0.2), Y(c[1] + o[1] * 0.2)); g.stroke();
+    g.strokeStyle = "rgba(240,220,170,0.5)"; g.lineWidth = Math.max(1, pp * 0.02); g.beginPath(); g.moveTo(X(c[0] - o[0] * 0.17), Y(c[1] - o[1] * 0.17)); g.lineTo(X(c[0] + o[0] * 0.17), Y(c[1] + o[1] * 0.17)); g.stroke();
+    g.restore();
+  }
+}
+
 function gradePass(brush) {
   const { L, X, Y, meets, noiseMask, pp, progress, soft } = brush;
   const [MW, MH] = L.size?.squares ?? [0, 0], GRADE = 2.5;
@@ -2443,7 +2513,7 @@ function farmsAndDocksPass(brush) {
   }
 }
 
-const PASSES = [groundPass, undergroundPass, reliefPass, wornPass, waterPass, farmsAndDocksPass, waysPass, fordsPass, hillsPass, dropsPass, squaresPass, gardensPass, yardsPass, fountainsPass, buildingsPass, propsPass, gradePass];
+const PASSES = [groundPass, undergroundPass, reliefPass, wornPass, waterPass, farmsAndDocksPass, waysPass, fordsPass, hillsPass, dropsPass, squaresPass, gardensPass, yardsPass, fountainsPass, buildingsPass, propsPass, roofsPass, gradePass];
 
 
 /**
@@ -2465,12 +2535,15 @@ export function overheads(layout) {
   }
   let n = 0;
   for (const parts of groups.values()) {
+    // (a street map's neighbor's roof, painted on the map too (roofsPass), is a tile that never fades: no one goes in,
+    // and a token's sight, stopped at its solid walls, sees it as a raised roof)
+    const still = parts.every((b) => b.roofed);
     const pts = parts.flatMap((b) => footprint(b));
     // (a windmill's roof tile reaches as far as its sails turn)
     for (const sl of millSails(layout, parts)) { const r = sailsSpan(sl) / 2; pts.push([sl.x - r, sl.y - r], [sl.x + r, sl.y + r]); }
     const box = clip([Math.min(...pts.map((p) => p[0])) - 0.5, Math.min(...pts.map((p) => p[1])) - 0.5, Math.max(...pts.map((p) => p[0])) + 0.5, Math.max(...pts.map((p) => p[1])) + 0.5]);
     // (a roof at its height above the ground its building stands on)
-    if (ok(box)) out.push({ name: `roof-${String(++n).padStart(3, "0")}`, kind: "roof", box, ids: parts.map((b) => b.id), elevation: roofHeight(parts) + groundOf(layout, parts) });
+    if (ok(box)) out.push({ name: `roof-${String(++n).padStart(3, "0")}`, kind: "roof", ...(still ? { still: true } : {}), box, ids: parts.map((b) => b.id), elevation: roofHeight(parts) + groundOf(layout, parts) });
   }
   const cells = new Map(), levelItems = layout.items.filter((i) => i.kind === "level");
   for (const t of layout.items.filter((i) => i.kind === "tree")) {
@@ -2548,6 +2621,31 @@ const sailsSpan = (sl) => (PROP_SQUARES.sails ?? 2.4) * (sl.scale ?? 1);
  * Paints one overhead piece onto its own canvas, covering the piece's box at pp px a square. ctx: { g, W, H, pp,
  * layout, art(role, variant) }. A roof is clipped to its building's walls, so it covers them exactly.
  */
+/** A building's roofs, clipped to its parts' footprints (a castle's open top as battlements), and a windmill's sails. */
+function roofArt(g, parts, { X, Y, pp, art, s, L, origin = [0, 0] }) {
+  g.save();
+  g.beginPath();
+  for (const b of parts) { footprint(b).forEach(([x, y], k) => (k ? g.lineTo(X(x), Y(y)) : g.moveTo(X(x), Y(y)))); g.closePath(); }
+  g.clip("nonzero");
+  // (each roof's art at true scale, chimneys a little over half a square; a castle's open top as battlements)
+  for (const b of parts) {
+    if (b.castle && b.roofStyle === "flat") { battlements(g, b, X, Y, pp, art, origin); continue; }
+    const im = art(`roof.${b.roof}.${s}`, b.variant);
+    paintRoof(g, b, { x: X(b.cx), y: Y(b.cy), pp, art, season: s, texPx: ((im?.width ?? ART_PX) * pp) / ART_PX, chimney: 0.6 });
+  }
+  g.restore();
+  // (a windmill's sails over its cap, with a shadow below)
+  for (const sl of millSails(L, parts)) {
+    const im = art(propRole("sails", s), sl.variant ?? 0);
+    if (!im) continue;
+    const w = sailsSpan(sl), h = (w * im.height) / im.width;
+    g.save(); g.translate(X(sl.x), Y(sl.y)); g.rotate(((sl.rot ?? 0) * Math.PI) / 180);
+    g.shadowColor = `rgba(16,24,40,${BLEND.props.alpha})`; g.shadowBlur = pp * BLEND.props.blur; g.shadowOffsetX = SHADOW[0] * pp * BLEND.props.offset * 3; g.shadowOffsetY = SHADOW[1] * pp * BLEND.props.offset * 3;
+    g.drawImage(im, (-w / 2) * pp, (-h / 2) * pp, w * pp, h * pp);
+    g.restore();
+  }
+}
+
 export function paintOverhead(ctx, piece) {
   const { g, pp, layout: L, art } = ctx;
   const [x0, y0] = piece.box;
@@ -2555,28 +2653,7 @@ export function paintOverhead(ctx, piece) {
   const s = L.season;
   const ids = new Set(piece.ids);
   if (piece.kind === "roof") {
-    const parts = L.items.filter((i) => i.kind === "building" && ids.has(i.id));
-    g.save();
-    g.beginPath();
-    for (const b of parts) { footprint(b).forEach(([x, y], k) => (k ? g.lineTo(X(x), Y(y)) : g.moveTo(X(x), Y(y)))); g.closePath(); }
-    g.clip("nonzero");
-    // (each roof's art at true scale, chimneys a little over half a square; a castle's open top as battlements)
-    for (const b of parts) {
-      if (b.castle && b.roofStyle === "flat") { battlements(g, b, X, Y, pp, art, [x0, y0]); continue; }
-      const im = art(`roof.${b.roof}.${s}`, b.variant);
-      paintRoof(g, b, { x: X(b.cx), y: Y(b.cy), pp, art, season: s, texPx: ((im?.width ?? ART_PX) * pp) / ART_PX, chimney: 0.6 });
-    }
-    g.restore();
-    // (a windmill's sails over its cap, with a shadow below)
-    for (const sl of millSails(L, parts)) {
-      const im = art(propRole("sails", s), sl.variant ?? 0);
-      if (!im) continue;
-      const w = sailsSpan(sl), h = (w * im.height) / im.width;
-      g.save(); g.translate(X(sl.x), Y(sl.y)); g.rotate(((sl.rot ?? 0) * Math.PI) / 180);
-      g.shadowColor = `rgba(16,24,40,${BLEND.props.alpha})`; g.shadowBlur = pp * BLEND.props.blur; g.shadowOffsetX = SHADOW[0] * pp * BLEND.props.offset * 3; g.shadowOffsetY = SHADOW[1] * pp * BLEND.props.offset * 3;
-      g.drawImage(im, (-w / 2) * pp, (-h / 2) * pp, w * pp, h * pp);
-      g.restore();
-    }
+    roofArt(g, L.items.filter((i) => i.kind === "building" && ids.has(i.id)), { X, Y, pp, art, s, L, origin: [x0, y0] });
     return;
   }
   for (const t of L.items.filter((i) => i.kind === "tree" && ids.has(i.id)).sort((a, b) => a.y - b.y)) {

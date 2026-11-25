@@ -318,7 +318,7 @@ async function paint({ layout, art = {}, scale = {}, tileSize = 2560, quality = 
       const c = make(w, h, "a roof or tree crown");
       style.paintOverhead({ g: c.getContext("2d"), W: w, H: h, pp, layout, art: getArt }, { ...piece, box: [x / pp, y / pp, bx1, by1] });
       th.g.drawImage(c, th.ox + x * th.k, th.oy + y * th.k, w * th.k, h * th.k);
-      overheads.push({ name: piece.name, kind: piece.kind, x, y, width: w, height: h, elevation: piece.elevation, blob: await c.convertToBlob({ type: "image/webp", quality: Math.max(quality, 0.9) }) });
+      overheads.push({ name: piece.name, kind: piece.kind, ...(piece.still ? { still: true } : {}), x, y, width: w, height: h, elevation: piece.elevation, blob: await c.convertToBlob({ type: "image/webp", quality: Math.max(quality, 0.9) }) });
       free(c);
     }
     // Furniture (a battle map's): each piece a tile, its art placed by the part of its file that's drawn

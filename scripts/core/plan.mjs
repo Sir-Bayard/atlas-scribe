@@ -166,6 +166,7 @@ export const TYPES = {
       cellarRooms: str(), // the cellar's rooms, in words ("cellar, storeroom"); else by its use
       // A pinned generated building keeps how it was drawn: where its chimney stands ({ u, v, variant }), the ends
       // that run into another roof (join) and the hips that start in from a corner (cut)
+      subject: bool(false), // a street map's subject building, in full while its neighbors stand as roofs only
       tower: bool(false), // drawn as a tower: a flat roof inside a parapet, a round one too (a pinned watch post)
       crenels: bool(false), // a tower's parapet notched as battlements
       chimneyAt: { kind: "data", default: null },
@@ -202,6 +203,10 @@ export const TYPES = {
       croftDepth: num(null, { min: 0.1, max: 1 }), // how far back a croft runs, as a share of the plot behind the yard; else the type's
       croftFence: oneOf(["all", "sides", "none"], null), // the croft's fence: all around, sides only (open at the back), none; else the type's
       plotLines: bool(false), // draw plot lines: yard and croft fences in hamlets and villages, faint walls between long plots elsewhere
+      // A battle map's street (a street site's quarter): a town's or city's houses in rows, wall to wall along its
+      // streets; and how its neighbors stand: roofs only (closed, their roofs painted on the map) or in full
+      rows: bool(false),
+      neighbors: oneOf(["roofs", "inside"], null),
       roofs: listOf(ROOFS), // the roof materials its houses choose from, equally; else a mix picked for its type from its seed
       roofStyles: listOf(ROOF_STYLES), // the roof forms its houses choose from, equally; else its type's mix
     },
