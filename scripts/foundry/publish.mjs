@@ -14,6 +14,7 @@ import { footprint, roofHeight, ROOF_HEIGHT } from "../core/layout/battle.mjs";
 import { union, shapes } from "../core/lots/poly.mjs";
 import { FURNITURE, FLOORS } from "../core/layout/rooms.mjs";
 import { heightRegions, groundOf, WALKING, squaresOf, squaringOf, onDeckOf } from "../core/height.mjs";
+import { trunkRing } from "../core/layout/trunks.mjs";
 import { LIGHTS, LIT_FROM } from "../core/layout/lights.mjs";
 import { CASTLE } from "../core/layout/castle.mjs";
 import { COVER } from "../core/rules.mjs";
@@ -31,7 +32,7 @@ const FONT = { min: 8, max: 256 };
  * folder. layout: the map's layout (none: no notable-building labels or battle documents). sceneId: a scene to update
  * (one AtlasScribe didn't make is refused unless force). check(): throws once the job is canceled; called before
  * anything is written. Returns { sceneId, created, backup, thumb, labels, title, overheads, layers, furniture, props, animals, mist,
- * walls, roofs, heights, lights, stairs, zones, levels, rules, ruled, warnings }, counts of what was placed.
+ * walls, roofs, heights, lights, stairs, zones, stories, levels, rules, ruled, warnings }, counts of what was placed.
  */
 /** Scenes backed up this session (for the backup setting's "first update of a session"). */
 const backedUp = new Set();
@@ -433,8 +434,14 @@ export async function publish({ plan, image, width, height, folder, layout = nul
     }
   } else if (plan.kind === "battle") warnings.push("This battle map's walls, doors, roofs, ground regions and lights were left as they were: the map couldn't be laid out again for them.");
 
+  // Its stories (M3): a pin only the GM sees at each, opening its line in a GM-only journal entry for the map
+  let stories = 0;
+  if (layout && battle) {
+    try { stories = await storyNotes(layout, sceneById(sceneId), plan, levelOf?.get(0) ?? null); } catch (e) { warnings.push(`The stories' pins couldn't all be placed (${e.message}); their lines are in the map's notes.`); }
+  }
+
   onProgress(1, "Published");
-  return { sceneId, created, backup, thumb, labels: labels.length, title, parts, overheads, layers, furniture, props, animals, mist, walls, roofs, heights, lights, stairs, zones, levels: levelOf ? levelOf.size : 1, rules: R.id, ruled, warnings };
+  return { sceneId, created, backup, thumb, labels: labels.length, title, parts, overheads, layers, furniture, props, animals, mist, walls, roofs, heights, lights, stairs, zones, stories, levels: levelOf ? levelOf.size : 1, rules: R.id, ruled, warnings };
 }
 
 /**
@@ -771,10 +778,65 @@ export function battleWalls(layout, sceneX, sceneY, pps, plan) {
     if (f3 && f4) out.push({ ...fenceOnly, c: c(f3.path.at(-1), f4.path[0]), door: D.DOOR, doorSound: "woodBasic",
       animation: swing(CORE_GATE), flags: flags("gate", doorGrid(FENCE_THICK)) });
   }
+  // (a tree's trunk: a large one stops movement and sight, a token behind it hidden; a smaller one stops movement only)
+  for (const t of layout.items.filter((i) => i.kind === "tree" && i.trunk)) {
+    const ring = trunkRing(t);
+    for (let k = 0; k < ring.length; k++) out.push(t.trunk.large ? { c: c(ring[k], ring[(k + 1) % ring.length]), move: M.NORMAL, sight: S.NORMAL, light: S.NORMAL, sound: S.NONE, flags: flags("trunk") } : { ...fenceOnly, c: c(ring[k], ring[(k + 1) % ring.length]), flags: flags("trunk-small") });
+  }
   // (none wholly off the map, where a building at its edge runs past it, and none whose ends round to one pixel)
   const [MW, MH] = layout.size?.squares ?? [Infinity, Infinity];
   const x1 = sceneX + MW * pps, y1 = sceneY + MH * pps;
   return out.filter(({ c: [ax, ay, bx, by] }) => (ax !== bx || ay !== by) && Math.max(ax, bx) >= sceneX && Math.min(ax, bx) <= x1 && Math.max(ay, by) >= sceneY && Math.min(ay, by) <= y1);
+}
+
+/**
+ * A battle map's stories as map notes (M3): one GM-only journal entry for the plan ("<map> Stories", a page a story,
+ * its line), and a pin on the scene at each story opening its page, its name as the pin's text, on the ground level
+ * (level: its id, on a scene with levels). The entry's pages are updated in place by story, so pins on another scene
+ * made from the same plan still open theirs, and a GM's name for the entry is kept; on this scene every story pin
+ * AtlasScribe placed (for any plan) is replaced. A story taken out loses its page and its pins on every scene; the
+ * entry goes once no story is left and no scene has a pin of it. Returns the pins placed.
+ */
+export async function storyNotes(layout, scene, plan, level = null) {
+  const key = plan.id ?? `scene:${scene.id}`, list = layout.items.filter((i) => i.kind === "story" && Array.isArray(i.at));
+  const flagged = (d) => isObj(d.flags?.[MOD]) && "story" in d.flags[MOD];
+  const ofPlan = (d) => flagged(d) && d.flags[MOD].story === key;
+  let entry = game.journal.find(ofPlan) ?? null;
+  const esc = (t) => String(t ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+  const pageOf = (st, k) => ({ name: st.name || `Story ${k + 1}`, type: "text", sort: k * 100, text: { content: `<p>${esc(st.note)}</p>`, format: 1 }, flags: { [MOD]: { story: key, at: st.id } } });
+  const want = new Set(list.map((st) => st.id));
+  if (list.length) {
+    if (!entry) entry = await JournalEntry.create({ name: `${plan.name || "Battle Map"} Stories`, ownership: { default: CONST.DOCUMENT_OWNERSHIP_LEVELS.NONE }, flags: { [MOD]: { story: key } }, pages: list.map(pageOf) });
+    else {
+      const have = new Map(entry.pages.filter(ofPlan).map((p) => [p.flags[MOD].at, p]));
+      const update = list.map((st, k) => (have.has(st.id) ? { _id: have.get(st.id).id, ...pageOf(st, k) } : null)).filter(Boolean);
+      const create = list.map((st, k) => (have.has(st.id) ? null : pageOf(st, k))).filter(Boolean);
+      const gone = [...have].filter(([at]) => !want.has(at)).map(([, p]) => p.id);
+      if (update.length) await entry.updateEmbeddedDocuments("JournalEntryPage", update);
+      if (create.length) await entry.createEmbeddedDocuments("JournalEntryPage", create);
+      if (gone.length) await entry.deleteEmbeddedDocuments("JournalEntryPage", gone);
+    }
+  }
+  // (this scene's story pins, any plan's, out; another scene's pins of this plan for a story taken out, out too)
+  const here = scene.notes.filter(flagged).map((n) => n.id);
+  let notes = [];
+  if (list.length) {
+    const { sceneX, sceneY } = scene.dimensions, pps = plan.output.pxPerSquare;
+    const byStory = new Map(entry.pages.filter(ofPlan).map((p) => [p.flags[MOD].at, p.id]));
+    notes = list.map((st) => ({ entryId: entry.id, pageId: byStory.get(st.id) ?? null, x: Math.round(sceneX + st.at[0] * pps), y: Math.round(sceneY + st.at[1] * pps), text: st.name || "Story", iconSize: 40, fontSize: 20, global: false, texture: { src: "icons/svg/book.svg" }, ...(level ? { levels: [level] } : {}), flags: { [MOD]: { story: key, at: st.id } } }));
+    await scene.createEmbeddedDocuments("Note", notes);
+  }
+  if (here.length) await scene.deleteEmbeddedDocuments("Note", here);
+  let elsewhere = 0;
+  for (const sc of game.scenes) {
+    if (sc.id === scene.id) continue;
+    const mine = sc.notes.filter(ofPlan);
+    const old = mine.filter((n) => !want.has(n.flags[MOD].at)).map((n) => n.id);
+    if (old.length) await sc.deleteEmbeddedDocuments("Note", old);
+    elsewhere += mine.length - old.length;
+  }
+  if (!list.length && entry && !elsewhere) await entry.delete();
+  return notes.length;
 }
 
 /**

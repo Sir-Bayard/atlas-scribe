@@ -283,6 +283,12 @@ export const TYPES = {
       dark: bool(false),
     },
   },
+  story: {
+    // On a battle map: something that happened here (M3), told to the GM: a pin on the scene only the GM sees,
+    // opening its line in a journal entry, and the line in the map's notes. name: a few words for the pin; note: the line
+    geometry: "point",
+    fields: { name: str(), note: str("") },
+  },
   region: {
     // On a battle map: a region of the plan's own, set on the scene. difficult and greater: walking there costs twice
     // or three times as much; hazard, cover, squeeze and note: a marked region whose note is shown when a token enters
@@ -359,7 +365,7 @@ export const TYPES = {
     // (campfire, fire pit, brazier, torch and lamp post: lights on a battle map, each lit where it stands)
     // (cairn, standing stone, sledge, tracks and ribbon: what tells a place's story on a battle map; tracks are
     // footprints in snow, drawn in winter only)
-    classes: ["tree", "bush", "cart", "wagon", "well", "barrel", "crate", "statue", "fountain", "cross", "maypole", "sundial", "boat", "ship", "crane", "fern", "log", "stump", "rock", "boulder", "branch", "roots", "leaves", "campfire", "firepit", "brazier", "torch", "lamp-post", "tent", "bedroll", "cairn", "standing-stone", "sledge", "tracks", "ribbon", "horse", "mule", "ox"],
+    classes: ["tree", "bush", "cart", "wagon", "well", "barrel", "crate", "statue", "fountain", "cross", "maypole", "sundial", "boat", "ship", "crane", "fern", "log", "stump", "rock", "boulder", "branch", "roots", "leaves", "campfire", "firepit", "brazier", "torch", "lamp-post", "tent", "bedroll", "cairn", "standing-stone", "sledge", "tracks", "ribbon", "horse", "mule", "ox", "firewood", "hay", "sacks", "cauldron", "trough", "planks"],
     // (variant: which of its art's pieces, else from the seed: a soldiers' camp's tents all one cloth)
     // (rot: degrees clockwise from how its art is drawn: at 0 a cart, wagon, boat, bedroll or animal runs down the map,
     // a wagon's shafts and an animal's head to the south, and a sledge lies across it; size: its length in feet along its longest side, a wagon's with its shafts, a tree's crown

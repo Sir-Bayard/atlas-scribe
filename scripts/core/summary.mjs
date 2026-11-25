@@ -118,6 +118,7 @@ export function asBuilt(plan, layout, { scene = null } = {}) {
     ["Regions", battleOnly.filter((f) => f.type === "region")],
     ["Lights", battleOnly.filter((f) => f.type === "light")],
     ["Trails and Picket Lines", battleOnly.filter((f) => f.type === "trail" || f.type === "tether")],
+    ["Stories", battleOnly.filter((f) => f.type === "story")],
   ].filter(([, l]) => l.length);
   // (a region's and a trail's kind in words; a region's note and a light's reach after it)
   const KIND_WORDS = { difficult: "difficult terrain", greater: "greater difficult terrain", foot: "footprints", hoof: "hoofprints", paw: "paw prints", wheel: "wheel ruts" };
@@ -125,6 +126,7 @@ export function asBuilt(plan, layout, { scene = null } = {}) {
     out.push("", `## ${title}`, "");
     for (const f of list) {
       if (f.type === "region") { out.push(`- ${named(f)} (${KIND_WORDS[f.class] ?? f.class ?? "note"})${f.note ? `: ${f.note}` : ""}`); continue; }
+      if (f.type === "story") { out.push(`- ${f.name || named(f)}${f.note ? `: ${f.note}` : ""}`); continue; }
       if (f.type === "light") { const bright = f.bright ?? 10; out.push(`- ${named(f)}: ${bright} ft bright, ${Math.max(bright, f.dim ?? 20)} ft dim${f.dark ? ", lit after dark" : ""}`); continue; }
       const what = f.type === "tether" ? "picket line" : KIND_WORDS[f.class] ?? f.class ?? f.use ?? f.type;
       const walls = f.type === "wall" ? layout?.notes?.find((n) => n.id === f.id && /towers?/.test(n.message))?.message.replace(/^"[^"]*": /, "") : null;

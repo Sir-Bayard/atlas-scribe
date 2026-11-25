@@ -19,6 +19,8 @@ import { footprint, roofHeight } from "../../core/layout/battle.mjs";
 import { FURNITURE } from "../../core/layout/rooms.mjs";
 import { tiersOf, shelfOf, edgeSpan, shiftRight, resample, waterBand, TERRAIN } from "../../core/layout/terrain.mjs";
 import { fieldOf } from "../../core/layout/ground.mjs";
+import { TRUNK } from "../../core/layout/trunks.mjs";
+import { firesOf } from "../../core/layout/paths.mjs";
 import { paintRoof } from "./textured.mjs";
 import { groundOf, levelAt, deckOf } from "../../core/height.mjs";
 import { union, offset, difference, intersect, bands } from "../../core/lots/poly.mjs";
@@ -66,8 +68,12 @@ const ART_PX = 200;
  *   water thicker toward its middle (a share of a stream's width, or in squares in from a pond's shore) and darker
  *   in its deep middle (a stream's shallower), ripples (one by chance every step squares) and white water over
  *   stones (at most every so many squares, by chance, where it's no wider than widest)
+ * - worn: a worn path (alpha, blurred) and the bare earth around a fire (radius, alpha)
+ * - mud: a way's ruts (alpha), and puddles of mud in them, one by chance every step squares, likelier in a wet season
  * - ford: the water over a way at a ford (alpha, and a dark tint), the shade and white water (lip wide) along its
  *   downstream side, ripples across it (rows rippleStep apart), and stepping stones (radius, every stoneStep squares)
+ * - trunk: a tree's trunk and roots on the ground: its bark's colors (body, roots and rim, sunlit side) for a broadleaf and
+ *   a conifer, its shadow, and snow on top in winter
  * - ramp: a way up a drop: worn earth (alpha), and hachures every step squares down it (wide at the top, reaching a
  *   long or short share of its span by turns)
  * - falls: a waterfall: the wet rock behind a tall one's curtain (dark at behind), the rings, churn and spray at its
@@ -88,7 +94,10 @@ export const BLEND = {
   trail: { snow: "rgb(96,118,146)", mud: "rgb(54,40,26)", alpha: 0.6, size: 0.42, side: 0.12, step: { foot: 0.55, hoof: 0.8, paw: 0.45 }, gauge: 0.95, rut: 0.13 },
   rise: { dark: 0.5, light: 0.45, reach: 0.4 },
   water: { wet: { width: 0.16, color: "rgb(38,32,22)", blur: 0.12, alpha: 0.45 }, clear: { alpha: 0.45, blur: 0.12 }, mid: { share: 0.7, in: 0.7, alpha: 0.45, blur: 0.35 }, deep: { share: 0.4, in: 1.6, color: "rgb(8,38,52)", blur: 0.6, alpha: 0.4, stream: 0.22 }, ripple: { step: 0.6, chance: 0.45, len: 0.55, width: 0.03, alpha: 0.35 }, riffle: { every: 5, chance: 0.35, widest: 2.6, stone: 0.12, width: 0.05, alpha: 0.75 } },
+  worn: { path: 0.7, blur: 0.3, fire: 2.3, bare: 0.75 },
+  mud: { rut: 0.45, step: 2.6, spring: 0.08, autumn: 0.07, summer: 0.02 },
   ford: { water: 0.55, tint: 0.12, shade: 0.3, lip: 0.14, foam: 0.85, ripple: 0.3, rippleStep: 0.55, stone: 0.17, stoneStep: 0.5 },
+  trunk: { broad: ["rgb(96,74,52)", "rgb(70,52,36)", "rgb(138,112,84)"], conifer: ["rgb(104,66,48)", "rgb(74,46,34)", "rgb(146,104,78)"], shadow: 0.35, snow: 0.55 },
   ramp: { step: 0.3, worn: 0.5, wide: 0.045, long: 0.8, short: 0.5, hachure: 0.5 },
   falls: { behind: 0.6, rings: 0.3, churn: 0.55, spray: 0.3, streak: 0.085, glass: 0.22, brink: 0.6, foam: 0.5 },
   hills: { sample: 0.125, dark: 1.25, light: 1.5, most: 0.45, blur: 0.12, contour: { width: 0.04, alpha: 0.4, light: 0.25 } },
@@ -211,8 +220,8 @@ const UNPAVED = { dirt: "surface.dirt", gravel: "surface.gravel", trodden: "surf
 /** A building's floor: stone in a temple, a smithy or a tower; boards elsewhere, in one of two woods. */
 const STONE_FLOORS = new Set(["temple", "smithy", "watch", "shrine", "tower", "keep", "chapel"]);
 
-/** A tree crown's tile height, in feet above the ground: above any roof (a roof's own: roofHeight). */
-export const OVERHEAD_ELEVATION = { canopy: 30 };
+/** A tree crown's tile height, in feet above the ground: the tall trees' (canopy) and the rest's (lower), above most roofs (a roof's own: roofHeight). */
+export const OVERHEAD_ELEVATION = { canopy: 30, lower: 20 };
 /** Trees are gathered onto canopy tiles about this many squares across (a tile per tree would be hundreds). */
 const CANOPY_CELL = 24;
 
@@ -901,10 +910,15 @@ function undergroundPass(brush) {
  * 2. Ground worn by feet around the buildings
  */
 function wornPass(brush) {
-  const { boxAround, feet, meets, noiseMask, poly, pp, s, soft, tex } = brush;
+  const { X, Y, bboxOf, boxAround, feet, items, meets, noiseMask, poly, pp, s, soft, stroke, tex } = brush;
   const trodden = tex(`surface.trodden.${s}`);
   const near = feet.filter(({ bb }) => meets(bb, 4));
   if (near.length) soft((k) => { k.lineJoin = "round"; k.lineWidth = 2.2 * pp; for (const { f } of near) { poly(k, f); k.stroke(); k.fill(); } }, trodden, { blur: 0.9, noise: noiseMask("battle-yard", 3, -0.2, 0.3), alpha: 0.75, box: boxAround(near.map((x) => x.bb), 1.2) });
+  // (B6: the worn paths between doors, fires, wells and the road, and bare earth around each fire)
+  const WP = BLEND.worn, paths = items("worn").filter((w) => Array.isArray(w.path) && meets(bboxOf(w.path), 2));
+  if (paths.length) soft((k) => { for (const w of paths) stroke(k, w.path, w.width ?? 0.9); }, trodden, { blur: WP.blur, alpha: WP.path, noise: noiseMask("battle-worn", 1.1, -0.3, 0.4), box: boxAround(paths.map((w) => bboxOf(w.path)), 1) });
+  const fires = firesOf(brush.L.items).filter((p) => meets([p.x, p.y, p.x, p.y], WP.fire + 1));
+  if (fires.length) soft((k) => { for (const f of fires) { k.beginPath(); k.arc(X(f.x), Y(f.y), WP.fire * pp, 0, 2 * Math.PI); k.fill(); } }, trodden, { blur: 0.6, alpha: WP.bare, noise: noiseMask("battle-fire-earth", 1.6, -0.25, 0.4), box: boxAround(fires.map((f) => [f.x, f.y, f.x, f.y]), WP.fire + 1) });
   Object.assign(brush, { trodden, near });
 }
 
@@ -1509,7 +1523,7 @@ function crossingsOf(a, b) {
  * narrower first so the main road runs through a junction. Ways of one look share a pass
  */
 function waysPass(brush) {
-  const { H, L, W, X, Y, art, bboxOf, boxAround, fill, items, meets, noiseMask, poly, progress, s, soft, stripPath, stroke, tex, trodden, ways } = brush;
+  const { H, L, W, X, Y, art, bboxOf, boxAround, fill, hashHere, items, meets, noiseMask, poly, pp, progress, s, soft, stripPath, stroke, tex, trodden, ways } = brush;
   const g = brush.g;
   progress(0.25, "Streets");
   const wayBox = (list, add) => boxAround(list.map((w) => { const bb = bboxOf(w.path), r = (w.width ?? 1) / 2 + add; return [bb[0] - r, bb[1] - r, bb[2] + r, bb[3] + r]; }));
@@ -1584,6 +1598,21 @@ function waysPass(brush) {
   const dirt = new Map();
   for (const w of ways.filter((w) => !wayPaving(w) && !snowWays.includes(w))) { const r = wayRole(w, s); if (!dirt.has(r)) dirt.set(r, []); dirt.get(r).push(w); }
   for (const [r, list] of dirt) soft((k) => { for (const w of list) wayStroke(k, w, 0); }, tex(r), { blur: 0.15, box: wayBox(list, 0) });
+  // (B6: an unpaved way with ruts: two worn ruts a cart's width apart, broken here and there, and in a wet season
+  // mud and puddles in them now and then)
+  const rutted = ways.filter((w) => w.ruts && !wayPaving(w) && !snowWays.includes(w) && (w.width ?? 1) >= 1.4);
+  if (rutted.length) {
+    const T = BLEND.trail, M = BLEND.mud, box = wayBox(rutted, 0);
+    const lines = rutted.flatMap((w) => [-1, 1].map((sg) => shiftRight(resample(w.path, 0.3), (sg * T.gauge) / 2)));
+    soft((k) => { for (const l of lines) stroke(k, l, T.rut * 1.6); }, "rgb(52,38,24)", { blur: 0.06, alpha: M.rut, noise: () => noiseMask("battle-ruts", 0.9, -0.35, 0.35), box, op: "multiply" });
+    const wet = { spring: M.spring, autumn: M.autumn, summer: M.summer }[s] ?? 0;
+    const puddles = [];
+    for (const l of lines) for (const p of resample(l, M.step)) if (meets([p[0], p[1], p[0], p[1]], 1) && hashHere(p[0], p[1], 131) < wet) puddles.push([p, 0.25 + hashHere(p[0], p[1], 132) * 0.35, hashHere(p[0], p[1], 133) * 3]);
+    if (puddles.length) {
+      soft((k) => { for (const [p, r0, a] of puddles) { k.beginPath(); k.ellipse(X(p[0]), Y(p[1]), r0 * 1.6 * pp, r0 * pp, a, 0, 2 * Math.PI); k.fill(); } }, "rgb(58,42,26)", { blur: 0.1, alpha: 0.6, box });
+      soft((k) => { for (const [p, r0, a] of puddles) { k.beginPath(); k.ellipse(X(p[0]), Y(p[1]), r0 * pp, r0 * 0.55 * pp, a, 0, 2 * Math.PI); k.fill(); } }, "rgb(96,104,100)", { blur: 0.05, alpha: 0.4, box });
+    }
+  }
   if (snowWays.length) {
     // (disturbed snow in a ragged band, a trail down its middle, and wheel tracks on a track or wider; a path gets
     // footprints instead, laid after)
@@ -1950,6 +1979,32 @@ function propsPass(brush) {
     }
   }
   const inHedge = new Set([...hedges.values()].filter((b) => b.length >= 3).flat());
+  // Each tree's trunk at its crown's foot, with its roots: seen when the crown over it opens for a token
+  const TB = BLEND.trunk;
+  for (const t of items("tree").filter((t) => t.trunk && meets([t.x, t.y, t.x, t.y], 1.5))) {
+    const r = t.trunk.r, conifer = t.species !== "bare", n = 4 + Math.floor(hashHere(t.x, t.y, 91) * 3), a0 = hashHere(t.x, t.y, 92) * 6.3;
+    const bark = conifer ? TB.conifer : TB.broad;
+    g.save(); g.translate(X(t.x), Y(t.y));
+    // (its shadow, then its roots, tapering out from it, then the trunk lit on the sun's side)
+    g.fillStyle = `rgba(14,20,34,${TB.shadow})`; g.beginPath(); g.ellipse(-SHADOW[0] * r * 0.5 * pp, -SHADOW[1] * r * 0.5 * pp, r * 1.25 * pp, r * 1.25 * pp, 0, 0, 2 * Math.PI); g.fill();
+    for (let k = 0; k < n; k++) {
+      const a = a0 + (k / n) * 2 * Math.PI + (hashHere(t.x, t.y, 100 + k) - 0.5) * 0.7, len = r * TRUNK.roots * (0.7 + hashHere(t.x, t.y, 110 + k) * 0.5);
+      const bend = (hashHere(t.x, t.y, 120 + k) - 0.5) * 0.6, u = [Math.cos(a), Math.sin(a)], w = r * 0.7;
+      const mid = [u[0] * len * 0.6 - u[1] * bend * r, u[1] * len * 0.6 + u[0] * bend * r];
+      g.fillStyle = bark[1];
+      const nn = [-u[1], u[0]], side = (sg) => [(mid[0] + nn[0] * sg * w * 0.45) * pp, (mid[1] + nn[1] * sg * w * 0.45) * pp];
+      g.beginPath(); g.moveTo(nn[0] * w * pp, nn[1] * w * pp); g.quadraticCurveTo(...side(1), u[0] * len * pp, u[1] * len * pp); g.quadraticCurveTo(...side(-1), -nn[0] * w * pp, -nn[1] * w * pp); g.closePath(); g.fill();
+    }
+    const grad = g.createRadialGradient(-SHADOW[0] * r * 0.35 * pp, -SHADOW[1] * r * 0.35 * pp, r * 0.1 * pp, 0, 0, r * pp);
+    grad.addColorStop(0, bark[2]); grad.addColorStop(0.7, bark[0]); grad.addColorStop(1, bark[1]);
+    g.fillStyle = grad; g.beginPath(); g.arc(0, 0, r * pp, 0, 2 * Math.PI); g.fill();
+    g.strokeStyle = "rgba(26,18,12,0.7)"; g.lineWidth = Math.max(1, pp * 0.025); g.stroke();
+    // (a cut-stump look would be rings; a standing trunk seen from above shows bark: a few dark furrows)
+    g.strokeStyle = "rgba(26,18,12,0.35)";
+    for (let k = 0; k < 3; k++) { const a = a0 + k * 2.1; g.beginPath(); g.arc(0, 0, r * (0.45 + 0.15 * k) * pp, a, a + 1.1); g.stroke(); }
+    if (s === "winter") { g.fillStyle = `rgba(244,247,250,${TB.snow})`; g.beginPath(); g.arc(SHADOW[0] * r * 0.2 * pp, SHADOW[1] * r * 0.2 * pp, r * 0.55 * pp, 0, 2 * Math.PI); g.fill(); }
+    g.restore();
+  }
   // A plan's picket lines: the rope from stake to stake (FA's rope art, else drawn), a stake at each end and every few
   // squares between, under the animals tied to it
   for (const t of items("tether")) {
@@ -1990,7 +2045,8 @@ function propsPass(brush) {
   const inBed = (p) => levels.some((Lv) => Lv.bed && Lv.rings.some((r) => r.length >= 3 && pointInPolygon(p, r)));
   // (each prop's size across in squares: the plan's own; else its art's at the layout's scale, never under its least)
   const wildSize = (p, im) => {
-    if (Number.isFinite(p.size)) return [p.size, (p.size * im.height) / im.width];
+    // (a size is the long side: a log's length whichever way its art lies)
+    if (Number.isFinite(p.size)) return im.height > im.width ? [(p.size * im.width) / im.height, p.size] : [p.size, (p.size * im.height) / im.width];
     const k = Math.max(1, (WILD_LEAST[p.class] ?? 0) / (im.width / ART_PX)) * (p.scale ?? 1);
     return [(im.width / ART_PX) * k, (im.height / ART_PX) * k];
   };
@@ -2007,15 +2063,16 @@ function propsPass(brush) {
     if (wildOne) [w, h] = wildSize(p, im);
     else [w, h] = propSize(p, im, s === "winter" && inHedge.has(p) ? BLEND.winter.hedge.bush : 1);
     if (!meets([p.x, p.y, p.x, p.y], Math.max(w, h) / 2 + 0.5)) continue;
-    placed.push({ p, im, w, h, wildOne, flat: FLAT_PROPS.has(p.class) });
+    // (a log lies along its turn, its art upright or across: at a turn of 0 it lies across the map)
+    placed.push({ p, im, w, h, wildOne, flat: FLAT_PROPS.has(p.class), turn: (p.rot ?? 0) + (p.class === "log" && im.height > im.width ? 90 : 0) });
   }
   // (a soft contact shadow under everything standing on the ground, in one pass)
   const standing = placed.filter((x) => !x.flat && x.p.class !== "tracks" && x.p.class !== "ribbon");
-  if (standing.length) soft((k) => { for (const { p, w, h } of standing) { k.beginPath(); k.ellipse(X(p.x), Y(p.y), (w * P.aoSize * pp) / 2, (h * P.aoSize * pp) / 2, ((p.rot ?? 0) * Math.PI) / 180, 0, 2 * Math.PI); k.fill(); } }, "rgb(14,20,32)", { blur: 0.12, alpha: P.ao, box: boxAround(standing.map(({ p, w, h }) => [p.x - w / 2, p.y - h / 2, p.x + w / 2, p.y + h / 2]), 0.3) });
+  if (standing.length) soft((k) => { for (const { p, w, h, turn } of standing) { k.beginPath(); k.ellipse(X(p.x), Y(p.y), (w * P.aoSize * pp) / 2, (h * P.aoSize * pp) / 2, (turn * Math.PI) / 180, 0, 2 * Math.PI); k.fill(); } }, "rgb(14,20,32)", { blur: 0.12, alpha: P.ao, box: boxAround(standing.map(({ p, w, h }) => [p.x - w / 2, p.y - h / 2, p.x + w / 2, p.y + h / 2]), 0.3) });
   // (the flat ones first, under the logs, stumps and rocks; then the wild ones; then the rest)
   const order = (x) => (x.flat ? 0 : x.wildOne ? 1 : 2);
-  for (const { p, im, w, h, flat } of placed.sort((a, b) => order(a) - order(b))) {
-    g.save(); g.translate(X(p.x), Y(p.y)); g.rotate(((p.rot ?? 0) * Math.PI) / 180);
+  for (const { p, im, w, h, flat, turn } of placed.sort((a, b) => order(a) - order(b))) {
+    g.save(); g.translate(X(p.x), Y(p.y)); g.rotate((turn * Math.PI) / 180);
     if (!flat && p.class !== "tracks") { clipNear(w, h); const o = (p.class === "boulder" ? P.boulder : P.offset) * pp; g.shadowColor = `rgba(16,24,40,${P.alpha})`; g.shadowBlur = pp * P.blur; g.shadowOffsetX = SHADOW[0] * o; g.shadowOffsetY = SHADOW[1] * o; }
     g.drawImage(im, (-w / 2) * pp, (-h / 2) * pp, w * pp, h * pp);
     g.restore();
@@ -2158,9 +2215,16 @@ export function overheads(layout) {
     const ts = cells.get(k);
     const r = (t) => crownOf(t, s) / 2;
     const box = clip([Math.min(...ts.map((t) => t.x - r(t))), Math.min(...ts.map((t) => t.y - r(t))), Math.max(...ts.map((t) => t.x + r(t))), Math.max(...ts.map((t) => t.y + r(t)))]);
-    // (crowns above the highest ground their trees stand on)
-    const up = Math.max(0, ...ts.map((t) => levelAt(levelItems, [t.x, t.y])));
-    if (ok(box)) out.push({ name: `canopy-${String(++n).padStart(3, "0")}`, kind: "canopy", box, ids: ts.map((t) => t.id), elevation: OVERHEAD_ELEVATION.canopy + up });
+    // (crowns above the highest ground their trees stand on; on a battle map in two heights, the tall trees' crowns
+    // over the rest, each its own tile)
+    const tiered = ts.some((t) => t.trunk);
+    for (const tier of tiered ? [false, true] : [true]) {
+      const part = tiered ? ts.filter((t) => !!t.trunk?.tall === tier) : ts;
+      if (!part.length) continue;
+      const pb = clip([Math.min(...part.map((t) => t.x - r(t))), Math.min(...part.map((t) => t.y - r(t))), Math.max(...part.map((t) => t.x + r(t))), Math.max(...part.map((t) => t.y + r(t)))]);
+      const up = Math.max(0, ...part.map((t) => levelAt(levelItems, [t.x, t.y])));
+      if (ok(pb)) out.push({ name: `canopy-${String(++n).padStart(3, "0")}`, kind: "canopy", box: pb, ids: part.map((t) => t.id), elevation: (tier ? OVERHEAD_ELEVATION.canopy : OVERHEAD_ELEVATION.lower) + up });
+    }
   }
   // (a tall waterfall's curtain, at the height of the ground at its top: a token below it or behind it is under it)
   n = 0;

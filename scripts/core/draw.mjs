@@ -73,6 +73,7 @@ export const TOOLS = [
   { id: "pawprints", label: "Paw prints", icon: "fa-paw", geometry: "path", make: { type: "trail", class: "paw" } },
   { id: "ruts", label: "Wheel ruts", icon: "fa-grip-lines", geometry: "path", make: { type: "trail", class: "wheel" } },
   { id: "light", label: "Light", icon: "fa-sun", geometry: "point", make: { type: "light" } },
+  { id: "story", label: "Story", icon: "fa-book-open", geometry: "point", make: { type: "story" } },
   { id: "difficult", label: "Difficult terrain", icon: "fa-person-hiking", geometry: "shape", make: { type: "region", class: "difficult" } },
   { id: "greater", label: "Greater difficult", icon: "fa-hill-rockslide", geometry: "shape", make: { type: "region", class: "greater" } },
   { id: "hazard", label: "Hazard", icon: "fa-triangle-exclamation", geometry: "shape", make: { type: "region", class: "hazard" } },

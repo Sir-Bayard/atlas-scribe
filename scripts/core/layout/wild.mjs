@@ -18,6 +18,8 @@ import { tiersOf, shiftRight, resample } from "./terrain.mjs";
  */
 export const WILD = {
   spacing: { sparse: 5.5, open: 3.6, thick: 2.6, dense: 2.2 },
+  // (B5: the farthest from a standing tree a fallen log, the smaller litter and a fern lie, in squares)
+  byTree: { log: 3.5, litter: 2.5, fern: 3 },
   clearing: { sparse: 0.1, open: 0.15, thick: 0.15, dense: 0.08 },
   per100: { fern: 3.2, bush: 1.2, log: 0.5, stump: 0.5, rocks: 0.35, branch: 0.8, roots: 0.25 },
 };
@@ -79,25 +81,38 @@ export function battleWoods({ area, r, free, season, keepOut = () => false, clea
     const t = (turn * Math.PI) / 180;
     parts.forEach(([u, v, cls, sc], j) => items.push({ kind: "prop", id: `${area.id}/rocks${g}-${j + 1}`, from: area.id, class: cls, x: x + u * Math.cos(t) - v * Math.sin(t), y: y + u * Math.sin(t) + v * Math.cos(t), rot: (turn + j * 77) % 360, variant: vs[j], scale: sc, wild: true }));
   }
+  // (B5: what falls from trees lies by them: a grid of the wood's trees to find the nearest fast)
+  const cells = new Map(), CELL = 4;
+  for (const t of items.filter((i) => i.kind === "tree")) { const key = `${Math.floor(t.x / CELL)},${Math.floor(t.y / CELL)}`; if (!cells.has(key)) cells.set(key, []); cells.get(key).push(t); }
+  const nearestTree = (x, y) => {
+    let best = Infinity;
+    const cx = Math.floor(x / CELL), cy = Math.floor(y / CELL);
+    for (let j = cy - 1; j <= cy + 1; j++) for (let i = cx - 1; i <= cx + 1; i++) for (const t of cells.get(`${i},${j}`) ?? []) best = Math.min(best, Math.hypot(t.x - x, t.y - y));
+    return best;
+  };
   const put = (cls, count, opts = {}) => {
     const kr = r.fork(cls);
     const [x0, y0, x1, y1] = bbox(poly);
     const rad = opts.r ?? 0.6;
     let k = 0;
-    for (let i = 0; i < count; i++) {
+    // (tried up to three times as often where it must lie by a tree, until as many lie as asked)
+    for (let i = 0; i < count * (opts.byTree ? 3 : 1) && k < count; i++) {
       const x = kr.range(x0, x1), y = kr.range(y0, y1), rot = kr.next() * 360, variant = kr.int(12), sc = kr.range(opts.min ?? 0.8, opts.max ?? 1.1);
       if (!pointInPolygon([x, y], poly) || keepOut(x, y, rad) || !free(x, y, rad) || clash(x, y, rad)) continue;
       if (opts.inOpen === false && open(x, y)) continue;
+      if (opts.byTree && cells.size && nearestTree(x, y) > opts.byTree) continue;
       taken.push({ x, y, r: rad });
       items.push({ kind: "prop", id: `${area.id}/${cls}${++k}`, from: area.id, class: opts.as ?? cls, x, y, rot, variant, scale: sc, wild: true });
     }
   };
-  put("log", per("log"), { r: 1.8, min: 0.75, max: 1 });
-  put("stump", per("stump"), { r: 0.9, min: 0.45, max: 0.6 });
+  // (logs, stumps, roots and branches within WILD.byTree squares of a standing tree; ferns in its shade)
+  const T = WILD.byTree;
+  put("log", per("log"), { r: 1.8, min: 0.75, max: 1, byTree: T.log });
+  put("stump", per("stump"), { r: 0.9, min: 0.45, max: 0.6, byTree: T.litter });
   put("bush", per("bush"), { r: 0.6, as: "bush" });
-  put("roots", per("roots"), { r: 0.9, inOpen: false });
-  if (!winter) put("fern", per("fern"), { r: 0.5 });
-  put("branch", per("branch"), { r: 0.4 });
+  put("roots", per("roots"), { r: 0.9, inOpen: false, byTree: T.litter });
+  if (!winter) put("fern", per("fern"), { r: 0.5, byTree: T.fern });
+  put("branch", per("branch"), { r: 0.4, byTree: T.litter });
   if (season === "autumn") put("leaves", per("fern"), { r: 0.6, min: 0.6, max: 1 });
   return { items, notes: [] };
 }

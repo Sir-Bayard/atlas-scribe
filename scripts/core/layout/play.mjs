@@ -13,6 +13,7 @@
  */
 import { pointInPolygon } from "../geom.mjs";
 import { heightRegions, deepSquares } from "../height.mjs";
+import { trunkRing } from "./trunks.mjs";
 
 /** Steps are tested between points a hair off the squares' middles, so a wall's end never lies exactly on one. */
 const OFF = [0.5137, 0.5071];
@@ -38,6 +39,8 @@ function barriers(items) {
     if (i.kind === "wall" && Array.isArray(i.path) && (["stone", "palisade"].includes(i.class) || i.curtain || (i.height ?? 0) >= 1)) line(i.path);
     if (i.kind === "boundary" && i.class === "fence" && Array.isArray(i.path)) line(i.path);
     if (i.kind === "cliff" && Array.isArray(i.path)) line(i.path);
+    // (a tree's trunk, large or small: both stop movement on the scene)
+    if (i.kind === "tree" && i.trunk) { const r = trunkRing(i); line([...r, r[0]]); }
   }
   return segs;
 }

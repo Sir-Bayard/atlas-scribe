@@ -31,6 +31,7 @@ export function battleTabHTML() {
     <div class="as-qs-two">
       ${select("trees", "Trees", "trees", b.trees)}${select("litter", "Stumps and Logs", "litter", b.litter)}
       ${select("rocks", "Rocks", "rocks", b.rocks)}${select("brush", "Bushes and Ferns", "brush", b.brush)}
+      ${select("story", "Story Props", "story", b.story)}
     </div>
     <div data-site="roadside" hidden>
       <h4>Building</h4>
@@ -75,7 +76,7 @@ export function briefFromForm(form, seed) {
   return normalizeBrief({
     site: v("site"), size: v("size"), season: v("season"), time: v("time"), weather: v("weather"), ground: v("ground"),
     features: BRIEF.features.filter((f) => form.elements[`b-f-${f}`]?.checked && !form.elements[`b-f-${f}`]?.disabled),
-    trees: v("trees"), litter: v("litter"), rocks: v("rocks"), brush: v("brush"),
+    trees: v("trees"), litter: v("litter"), rocks: v("rocks"), brush: v("brush"), story: v("story"),
     building: { use: v("use"), size: v("bsize"), rooms: v("rooms"), name: v("bname"), floors: v("floors"), cellar: v("cellar"), upstairs: v("upstairs"), cellarRooms: v("crooms") },
     street: { place: v("place"), quarter: v("quarter") },
     camp: { kind: v("camp"), tents: v("tents") ? Number(v("tents")) : null },
@@ -88,7 +89,7 @@ export function briefFromForm(form, seed) {
 /** Sets the form to a brief (every choice; the brief already filled in), the shared Name too. */
 function setForm(form, b) {
   const set = (n, value) => { const el = form.elements[`b-${n}`]; if (el) el.value = value ?? ""; };
-  for (const k of ["site", "size", "season", "time", "weather", "ground", "trees", "litter", "rocks", "brush"]) set(k, b[k]);
+  for (const k of ["site", "size", "season", "time", "weather", "ground", "trees", "litter", "rocks", "brush", "story"]) set(k, b[k]);
   for (const f of BRIEF.features) if (form.elements[`b-f-${f}`]) form.elements[`b-f-${f}`].checked = b.features.includes(f);
   set("use", b.building.use); set("bsize", b.building.size); set("rooms", b.building.rooms); set("bname", b.building.name);
   set("floors", b.building.floors ?? ""); set("cellar", b.building.cellar === true ? "yes" : b.building.cellar === false ? "no" : ""); set("upstairs", b.building.upstairs); set("crooms", b.building.cellarRooms);

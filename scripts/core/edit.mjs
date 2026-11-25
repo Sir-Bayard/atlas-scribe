@@ -183,6 +183,8 @@ export const FIELD_TEXT = {
   "light.alpha": { label: "Color strength", help: "How strongly its color tints what it lights, 0 to 1", more: true },
   "light.animation": { label: "Flicker", names: { none: "none", torch: "a torch's", flame: "a fire's", pulse: "a slow pulse", wave: "a wave", fog: "drifting fog" } },
   "light.dark": { label: "Lit after dark", help: "Lit only from dusk on (a lamp's); else always lit" },
+  "story.name": { label: "Name", help: "A few words on its pin, which only the GM sees (\"Overturned cart\")" },
+  "story.note": { label: "Note", help: "What happened here, for the GM: shown when its pin is opened, and in the map's notes" },
   "region.note": { label: "Note", help: "Shown to the GM when a token moves into it: what it is and what it does (\"Squeezing between the wagons\")" },
   "region.rot": { label: "Turned", help: "Degrees clockwise", more: true },
   "height.rock": { label: "Rock", names: { earthy: "earthy brown stone", slate: "gray slate", mossy: "mossy stone" }, auto: "picked from its seed" },

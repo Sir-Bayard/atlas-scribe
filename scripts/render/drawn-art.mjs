@@ -1138,7 +1138,7 @@ function drawOne(role, variant, look) {
     if (b === "cross" || b === "standing-stone") return obelisk(L, r); if (b === "crane") return crane(L, r); if (b === "grave") return grave(L, r);
     if (b === "topiary") return topiary(L, r, s); if (b === "firewood") return firewood(L, r); if (b === "planks") return plankStack(L, r); if (b === "sacks") return sacks(L, r);
     if (b === "rack") return rack(L, r); if (b === "pots") return pots(L, r); if (b === "anvil") return metalThing(L, r, "anvil", 1, 1); if (b === "cannonballs") return cannonballs(L, r);
-    if (b === "cogs") return cog(L, r); if (b === "cauldron") return cauldron(L, r); if (b === "cairn") return cairn(L, r, w ? [2, 1] : [1, 2]); if (b === "sledge") return sledge(L, r);
+    if (b === "cogs") return cog(L, r); if (b === "cauldron") return cauldron(L, r); if (b === "trough") return trough(L, r, 2, 1, L.ink ? "#b3ccd1" : "#3b5a66"); if (b === "cairn") return cairn(L, r, w ? [2, 1] : [1, 2]); if (b === "sledge") return sledge(L, r);
     if (b === "ribbon") return ribbon(L, r); if (b === "reeds") return reeds(L, r, s); if (b === "lily") return lily(L, r);
     if (b === "floe" || b === "icechunk" || b === "foam") return ice(L, r, b); if (b === "tracks") return tracks(L, r);
     return null;

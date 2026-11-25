@@ -31,9 +31,9 @@ const ROAD_WIDTH_FT = { highway: 30, street: 20, lane: 15, track: 10, path: 5 };
  * is for its length: to tell when one sits on a height's edge or in a building. A sledge lies across the map at a turn
  * of 0, the rest along it.
  */
-const PROP_FT = { wagon: 30, cart: 15, sledge: 15, boat: 20, tent: 15, bedroll: 10, horse: 11, mule: 9, ox: 13, barrel: 5, crate: 5 };
-const PROP_WIDE = { wagon: 0.5, cart: 0.67, sledge: 0.33, boat: 0.25, tent: 1, bedroll: 0.5, horse: 0.5, mule: 0.5, ox: 0.5, barrel: 1, crate: 1 };
-const ACROSS = new Set(["sledge"]);
+const PROP_FT = { wagon: 30, cart: 15, sledge: 15, boat: 20, tent: 15, bedroll: 10, horse: 11, mule: 9, ox: 13, barrel: 5, crate: 5, firewood: 12, hay: 10, sacks: 5, cauldron: 5, trough: 10 };
+const PROP_WIDE = { wagon: 0.5, cart: 0.67, sledge: 0.33, boat: 0.25, tent: 1, bedroll: 0.5, horse: 0.5, mule: 0.5, ox: 0.5, barrel: 1, crate: 1, firewood: 0.33, hay: 0.5, trough: 0.5, sacks: 1, cauldron: 1 };
+const ACROSS = new Set(["sledge", "log", "firewood", "hay", "trough"]);
 /** The plan's cliffs with a usable line. */
 const cliffsOf = (plan) => plan.features.filter((f) => f.type === "wall" && f.class === "cliff" && Array.isArray(f.path) && f.path.length >= 2 && f.path.every(isPoint));
 
@@ -138,7 +138,7 @@ export function checkPlan(raw) {
     // (a rise or a hollow is drawn on a battle map only: a settlement map's squares are too big for one)
     if (f?.type === "place" && plan.kind !== "region") warn(f.id ?? null, "type", `"${where}" is a place, which only a region map draws; it's left off this map.`);
     if (f?.type === "height" && plan.kind !== "battle") warn(f.id ?? null, "type", `"${where}" is a rise or hollow, which only a battle map draws; it's left off this map.`);
-    if ((f?.type === "light" || f?.type === "region" || f?.type === "trail" || f?.type === "tether") && plan.kind !== "battle") warn(f.id ?? null, "type", `"${where}" is a ${f.type}, which only a battle map places; it's left off this map.`);
+    if ((f?.type === "light" || f?.type === "region" || f?.type === "trail" || f?.type === "tether" || f?.type === "story") && plan.kind !== "battle") warn(f.id ?? null, "type", `"${where}" is a ${f.type}, which only a battle map places; it's left off this map.`);
     if (f?.type === "light" && typeof f.color === "string" && !/^#[0-9a-f]{6}$/i.test(f.color)) warn(f.id ?? null, "color", `"${where}": color "${f.color}" should be a color like #ffc56b; a lantern's warm yellow will be used.`);
     if (f?.type === "light" && Number.isFinite(f.bright) && Number.isFinite(f.dim) && f.dim < f.bright) warn(f.id ?? null, "dim", `"${where}": its dim light (${f.dim} ft) is less than its bright light (${f.bright} ft); it will reach as far as its bright light.`);
     if (f?.type === "road" && f.sunken != null && f.class === "street") warn(f.id ?? null, "sunken", `"${where}" is a street, whose houses front it at the ground's level, so it isn't sunken; make it a lane, track or road to sink it.`);

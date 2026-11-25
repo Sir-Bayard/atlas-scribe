@@ -8,6 +8,8 @@ import { seasonOf } from "../../roles.mjs";
 import { levelAt } from "../../height.mjs";
 import { shapeToPolygon } from "../../geom.mjs";
 import { playOf } from "../play.mjs";
+import { trunkOf } from "../trunks.mjs";
+import { wornPaths } from "../paths.mjs";
 
 const isPoint = (p) => Array.isArray(p) && p.length === 2 && p.every(Number.isFinite);
 
@@ -32,6 +34,11 @@ export function finishLayout(ctx) {
     for (const f of plan.features.filter((x) => (x.type === "trail" || x.type === "tether") && Array.isArray(x.path) && x.path.length >= 2 && x.path.every(isPoint))) {
       items.push({ kind: f.type, id: f.id, from: f.id, ...(f.type === "trail" ? { class: f.class } : {}), path: f.path.map((p) => [...p]) });
     }
+    // (each story: the GM's pin and line, and the line in the map's notes)
+    for (const f of plan.features.filter((x) => x.type === "story" && isPoint(x.at))) {
+      items.push({ kind: "story", id: f.id, from: f.id, at: [...f.at], name: f.name ?? "", note: f.note ?? "" });
+      if (f.note) notes.push({ level: "info", id: f.id, message: `${f.name ? `${f.name}: ` : "A story here: "}${f.note}` });
+    }
     for (const f of plan.features.filter((x) => x.type === "region" && x.shape)) {
       const poly = shapeToPolygon(f.shape, f.rot ?? 0);
       if (poly.length >= 3) items.push({ kind: "zone", id: f.id, from: f.id, class: f.class, poly, name: f.name ?? null, note: f.note ?? "" });
@@ -40,6 +47,10 @@ export function finishLayout(ctx) {
   if (lit.length) for (let k = items.length - 1; k >= 0; k--) if (lit.includes(items[k])) items.splice(k, 1);
 
   // A battle map read as an encounter: where a walker and a Large creature can go, and its notes
+  // (a battle map's trees each with a trunk: painted at the crown's foot, a wall on the scene)
+  if (battle) for (const t of items) if (t.kind === "tree") t.trunk = trunkOf(t);
+  // (and its worn paths, from doors and fires to the road: B6)
+  if (battle && !items.some((i) => i.kind === "rock")) items.push(...wornPaths(items, W, H));
   const play = battle ? playOf(items, [W, H], plan) : null;
   if (play) notes.push(...play.notes);
   const layout = {
