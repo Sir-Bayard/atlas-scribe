@@ -25,7 +25,7 @@ import { firesOf } from "../../core/layout/paths.mjs";
 import { paintRoof } from "./textured.mjs";
 import { groundOf, levelAt, deckOf } from "../../core/height.mjs";
 import { union, offset, difference, intersect, bands } from "../../core/lots/poly.mjs";
-import { distanceToPath, pointInPolygon } from "../../core/geom.mjs";
+import { distanceToPath, pointInPolygon, segmentNearPath } from "../../core/geom.mjs";
 import { offsetPath } from "../../core/layout/walls.mjs";
 import { CASTLE } from "../../core/layout/castle.mjs";
 
@@ -105,6 +105,9 @@ export const BLEND = {
   hills: { sample: 0.125, dark: 1.25, light: 1.5, most: 0.45, blur: 0.12, contour: { width: 0.04, alpha: 0.4, light: 0.25 } },
   drop: { face: { dark: 0.38, light: 0.3 }, foot: { alphas: [0.34, 0.22, 0.12], reach: 0.5, most: 1.8 } },
   quarter: { alpha: 0.6, scale: 4, cut: 0.05, soft: 0.3, lift: 0.8, gain: 1.5 },
+  // (a wall's dry ditch: its edge blur, earth's strength and how much darker it lies, its floor's share of its width, blur and darkness; its banks' blur, lit and
+  // shaded strength; its lips' width and darkness)
+  ditch: { blur: 0.2, earth: 0.92, sunk: 0.22, floor: 0.45, floorBlur: 0.35, floorAlpha: 0.4, bankBlur: 0.18, lit: 0.22, shade: 0.6, lip: 0.08, lipAlpha: 0.55 },
   deadEnd: { reach: 2.6, perHalf: 2.2, tip: 0.35, blur: 0.35, alpha: 0.85, bare: 0.75, rag: 0.7, cut: -0.45 },
   ice: { shadow: { width: 0.4, blur: 0.14, alpha: 0.5 }, cracked: 0.55, snow: 0.6, edge: 0.95, edgeWidth: 0.5, drift: { step: 1.3, chance: 0.5, floe: 0.85, icechunk: 0.55, foam: 0.75, foamAlpha: 0.85 } },
 };
@@ -421,7 +424,11 @@ const winterSurface = (surface) => WINTER_SURFACE[surface] ?? `surface.${surface
 const wayRole = (w, s) => wayPaving(w) ?? (s === "winter" ? winterSurface(w.surface) : UNPAVED[w.surface] ?? "surface.dirt");
 const floorRole = (b) => (STONE_FLOORS.has(b.use) || b.tower ? "floor.stone" : "floor.wood");
 /** A room's floor (its kind's: a kitchen's stone, a stable's dirt). */
-const ROOM_FLOOR = { wood: "floor.wood", stone: "floor.stone", dirt: "surface.dirt", earth: "surface.dirt" };
+const ROOM_FLOOR = { wood: "floor.wood", stone: "floor.stone", dirt: "surface.dirt", earth: "surface.dirt", tiles: "surface.tiles", herringbone: "surface.herringbone" };
+/** A door's sill: how far it runs past the wall's faces, its worn middle's width and its edge line's, in squares. */
+export const SILL = { over: 0.06, worn: 0.08, edge: 0.03 };
+/** Daylight through a window: how far in it reaches and how much wider it spreads either side, its blur, its strength. */
+export const WINDOW_LIGHT = { reach: 1.6, spread: 0.4, blur: 0.3, alpha: 0.32 };
 /** A quarter's own ground (look.ground: a market's paving, a crafts quarter's dirt), or null for lush grass. */
 const isQuarter = (i) => i.kind === "surface" && i.class === "quarter" && !i.lush && Array.isArray(i.poly);
 const quarterRole = (q, s) => PAVING[q.surface] ?? (q.surface === "trodden" ? `surface.trodden.${s}` : s === "winter" ? winterSurface(q.surface) : UNPAVED[q.surface] ?? "surface.dirt");
@@ -569,6 +576,7 @@ export function rolesFor(layout) {
     if (i.kind === "prop" && i.class === "fountain") roles.add(s === "winter" ? "water.ice" : "water.pond");
     if (i.kind === "surface" && i.class === "park" && i.basin) roles.add(s === "winter" ? "water.ice" : "water.pond");
     if (i.kind === "rock") { roles.add("stone.rough.summer"); roles.add(i.style === "cave" ? "surface.dirt.summer" : "floor.stone"); }
+    if (i.kind === "ditch") roles.add(s === "winter" ? "ground.snow.disturbed" : `surface.dirt.${s}`);
     if (i.kind === "reed") roles.add("prop.reeds");
     if (i.kind === "lily") roles.add("prop.lily");
     if (i.kind === "prop" && i.class !== "fountain") roles.add(i.class === "bush" ? bushRole(s) : propRole(i.class, s));
@@ -1922,6 +1930,53 @@ function waysPass(brush) {
 }
 
 /**
+ * 9b. A wall's dry ditch, after the ground's heights are painted (a castle's rise is painted over the ground it stands on)
+ */
+function ditchesPass(brush) {
+  const { W, H, bboxOf, boxAround, items, meets, noiseMask, poly, s, soft, stroke, sub, tex, ways } = brush;
+  const g = brush.g;
+  // (a wall's dry ditch, cut where a road crosses it on a causeway: bare earth (snow in winter) between two shaded banks, its floor
+  // darker, the bank toward the sun lit and the other in shade)
+  // (a closed ditch around a wall begins and ends at the middle of its first side, so its banks and lips run on
+  // unbroken where it closes, as they would through a corner of an open path they don't)
+  const closeUp = (d) => {
+    const p = d.path, closed = p.length >= 4 && Math.hypot(p[0][0] - p.at(-1)[0], p[0][1] - p.at(-1)[1]) < 1e-6;
+    if (!closed) return d;
+    const m = [(p[0][0] + p[1][0]) / 2, (p[0][1] + p[1][1]) / 2];
+    return { ...d, path: [m, ...p.slice(1, -1), p[0], m] };
+  };
+  const ditches = items("ditch").filter((d) => Array.isArray(d.path) && d.path.length >= 2 && meets(bboxOf(d.path), (d.width ?? 2) / 2 + 1)).map(closeUp);
+  if (ditches.length) {
+    const box = boxAround(ditches.map((d) => { const bb = bboxOf(d.path), r = (d.width ?? 2) / 2 + 0.6; return [bb[0] - r, bb[1] - r, bb[2] + r, bb[3] + r]; }));
+    const D = BLEND.ditch;
+    // (the roads across it run on causeways: the ditch isn't painted under them)
+    // (the ways that meet a ditch, their bands joined into one outline, so where two overlap nothing is cut twice)
+    const near = (w) => { const bb = bboxOf(w.path), r = (w.width ?? 1) / 2; return bb[0] - r < box[2] && bb[2] + r > box[0] && bb[1] - r < box[3] && bb[3] + r > box[1] && ditches.some((d) => w.path.some((p, i) => i && segmentNearPath(w.path[i - 1], p, d.path, r + (d.width ?? 2) / 2 + 0.5))); };
+    const over = ways.filter((w) => !w.faint && !w.approach && Array.isArray(w.path) && w.path.length >= 2 && near(w));
+    g.save();
+    if (over.length) { g.beginPath(); g.rect(0, 0, W, H); for (const q of bands(over.map((w) => ({ path: w.path, half: (w.width ?? 1) / 2 + 0.15 })))) sub(g, q); g.clip("evenodd"); }
+    soft((k) => { for (const d of ditches) stroke(k, d.path, d.width ?? 2); }, s === "winter" ? tex("ground.snow.disturbed") : tex(`surface.dirt.${s}`), { blur: D.blur, alpha: D.earth, box });
+    soft((k) => { for (const d of ditches) stroke(k, d.path, d.width ?? 2); }, "rgb(34,28,22)", { blur: D.blur, alpha: D.sunk, box });
+    soft((k) => { for (const d of ditches) stroke(k, d.path, (d.width ?? 2) * D.floor); }, "rgb(26,22,18)", { blur: D.floorBlur, alpha: D.floorAlpha, box });
+    // (each bank: where its slope runs down toward the sun, lit; away from it, in shade; its lip a fine dark line)
+    const lit = [], shade = [], lips = [];
+    for (const d of ditches) for (const side of [-1, 1]) {
+      const lip = offsetPath(d.path, (side * (d.width ?? 2)) / 2), floor = offsetPath(d.path, (side * (d.width ?? 2) * D.floor) / 2);
+      lips.push(lip);
+      for (let i = 1; i < Math.min(lip.length, floor.length); i++) {
+        // (which way this stretch of bank runs down: by the stretch's own line, not its corners' mitres)
+        const a = d.path[i - 1], b = d.path[i], Ls = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, dn = [(-side * (b[1] - a[1])) / Ls, (side * (b[0] - a[0])) / Ls], t = (dn[0] * SHADOW[0] + dn[1] * SHADOW[1]) / Math.hypot(...SHADOW);
+        if (Math.abs(t) > 0.2) (t > 0 ? shade : lit).push([lip[i - 1], lip[i], floor[i], floor[i - 1]]);
+      }
+    }
+    soft((k) => { for (const q of lit) { poly(k, q); k.fill(); } }, "rgb(255,246,220)", { blur: D.bankBlur, alpha: D.lit, box });
+    soft((k) => { for (const q of shade) { poly(k, q); k.fill(); } }, "rgb(16,24,40)", { blur: D.bankBlur, alpha: D.shade, box });
+    soft((k) => { for (const lip of lips) stroke(k, lip, D.lip); }, "rgb(30,26,22)", { blur: 0.04, alpha: D.lipAlpha, box });
+    g.restore();
+  }
+}
+
+/**
  * 5. Squares: flagstones inside a curb
  */
 function squaresPass(brush) {
@@ -2139,7 +2194,7 @@ function fountainsPass(brush) {
  * 9. Buildings: their shadows, floors, a contact shadow along their walls, and the walls (from art, or plain)
  */
 function buildingsPass(brush) {
-  const { X, Y, art, bboxOf, boxAround, curlStairs, curls, feet, fill, items, line, masonry, meets, poly, pp, progress, rectAt, soft, strip, stroke, tex } = brush;
+  const { L, X, Y, art, bboxOf, boxAround, curlStairs, curls, feet, fill, items, line, masonry, meets, poly, pp, progress, rectAt, soft, strip, stroke, sub, tex } = brush;
   const g = brush.g;
   progress(0.55, "Buildings");
   if (feet.length) soft((k) => {
@@ -2167,6 +2222,25 @@ function buildingsPass(brush) {
     const role = ROOM_FLOOR[r.floor] ?? "floor.wood";
     if (b && role === floorRole(b)) continue;
     fill((k) => { poly(k, r.poly); k.fill(); }, tex(role, role === "floor.wood" ? woodV : 0, rot));
+  }
+  // Daylight through the windows (D6): a soft warm patch on the floor inside each window of a building with a way in,
+  // spreading as it comes in, by day only (at dawn and dusk fainter); on the floor of the room it lights, under the walls
+  const dayK = { dawn: 0.55, dusk: 0.55, night: 0, dark: 0 }[L.time] ?? 1;
+  if (dayK > 0) {
+    const shellsHere = items("shell").filter((sh) => !sh.closed && Array.isArray(sh.walls) && meets(bboxOf(sh.walls.flatMap((w) => [w.a, w.b])), 2));
+    const rooms = interiors.flatMap(({ it }) => it.rooms.map((r) => r.poly));
+    const pools = shellsHere.flatMap((sh) => sh.walls.filter((w) => w.type === "window" && Array.isArray(w.inward)).map((w) => {
+      const L0 = Math.hypot(w.b[0] - w.a[0], w.b[1] - w.a[1]) || 1, u = [(w.b[0] - w.a[0]) / L0, (w.b[1] - w.a[1]) / L0], n = w.inward, d0 = sh.thickness / 2, d1 = d0 + WINDOW_LIGHT.reach, s1 = WINDOW_LIGHT.spread;
+      const ring = [[w.a[0] + n[0] * d0, w.a[1] + n[1] * d0], [w.b[0] + n[0] * d0, w.b[1] + n[1] * d0], [w.b[0] + u[0] * s1 + n[0] * d1, w.b[1] + u[1] * s1 + n[1] * d1], [w.a[0] - u[0] * s1 + n[0] * d1, w.a[1] - u[1] * s1 + n[1] * d1]];
+      const m = [(w.a[0] + w.b[0]) / 2 + n[0] * (d0 + 0.3), (w.a[1] + w.b[1]) / 2 + n[1] * (d0 + 0.3)];
+      const room = rooms.find((r) => pointInPolygon(m, r)) ?? feet.find(({ f }) => pointInPolygon(m, f))?.f ?? null;
+      return room ? { ring, room } : null;
+    })).filter((x) => x && meets(bboxOf(x.ring), 1));
+    for (const { ring, room } of pools) {
+      g.save(); g.beginPath(); sub(g, room); g.clip();
+      soft((k) => { poly(k, ring); k.fill(); }, "rgb(255,236,190)", { blur: WINDOW_LIGHT.blur, alpha: WINDOW_LIGHT.alpha * dayK, box: boxAround([bboxOf(ring)], 0.5) });
+      g.restore();
+    }
   }
   if (feet.length) {
     const outlines = (k, w) => { k.lineWidth = w * pp; k.lineJoin = "miter"; for (const { f } of feet) { poly(k, f); k.stroke(); } };
@@ -2226,6 +2300,22 @@ function buildingsPass(brush) {
         g.restore();
       }
     }
+  }
+  // Door thresholds (B11): a sill across each door's gap in the wall, stone in a stone or timber-framed building's outer
+  // wall, a board in a wooden one's and between rooms, worn pale along its middle and edged in shade
+  const sills = [
+    ...shells.flatMap((sh) => sh.walls.filter((w) => w.type === "door").map((w) => ({ w, t: sh.thickness, stone: sh.material !== "wood" }))),
+    ...interiors.flatMap(({ it }) => it.walls.filter((w) => w.type === "door").map((w) => ({ w, t: it.thickness ?? 0.2, stone: false }))),
+  ].filter(({ w }) => meets(bboxOf([w.a, w.b]), 1));
+  const sillRing = ({ w, t }) => { const L = Math.hypot(w.b[0] - w.a[0], w.b[1] - w.a[1]) || 1, n = [-(w.b[1] - w.a[1]) / L, (w.b[0] - w.a[0]) / L], h = t / 2 + SILL.over; return [[w.a[0] + n[0] * h, w.a[1] + n[1] * h], [w.b[0] + n[0] * h, w.b[1] + n[1] * h], [w.b[0] - n[0] * h, w.b[1] - n[1] * h], [w.a[0] - n[0] * h, w.a[1] - n[1] * h]]; };
+  for (const stone of [true, false]) {
+    const list = sills.filter((x) => x.stone === stone);
+    if (!list.length) continue;
+    if (stone) fill((k) => { for (const x of list) { poly(k, sillRing(x)); k.fill(); } }, tex("stone.curb"));
+    // (a board's grain along it, whichever way its wall runs)
+    else for (const x of list) fill((k) => { poly(k, sillRing(x)); k.fill(); }, tex("floor.wood", 3, (Math.atan2(x.w.b[1] - x.w.a[1], x.w.b[0] - x.w.a[0]) * 180) / Math.PI));
+    fill((k) => { for (const { w } of list) line(k, [w.a, w.b], SILL.worn); }, "rgba(235,225,205,0.22)");
+    fill((k) => { k.lineWidth = Math.max(1, SILL.edge * pp); for (const x of list) { poly(k, sillRing(x)); k.stroke(); } }, "rgba(24,20,16,0.55)");
   }
 }
 
@@ -2513,7 +2603,7 @@ function farmsAndDocksPass(brush) {
   }
 }
 
-const PASSES = [groundPass, undergroundPass, reliefPass, wornPass, waterPass, farmsAndDocksPass, waysPass, fordsPass, hillsPass, dropsPass, squaresPass, gardensPass, yardsPass, fountainsPass, buildingsPass, propsPass, roofsPass, gradePass];
+const PASSES = [groundPass, undergroundPass, reliefPass, wornPass, waterPass, farmsAndDocksPass, waysPass, fordsPass, hillsPass, dropsPass, ditchesPass, squaresPass, gardensPass, yardsPass, fountainsPass, buildingsPass, propsPass, roofsPass, gradePass];
 
 
 /**

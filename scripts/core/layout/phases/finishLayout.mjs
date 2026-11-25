@@ -64,6 +64,8 @@ export function finishLayout(ctx) {
     title: typeof plan.name === "string" && plan.name.trim() ? plan.name.trim() : null,
     dressing: plan.output.dressing === true,
     sun: plan.sun,
+    // (a battle map's time of day, when it isn't day: what the painter's daylight through windows waits for)
+    ...(plan.output?.scene?.time && plan.output.scene.time !== "day" ? { time: plan.output.scene.time } : {}),
     pxPerSquare: plan.output.pxPerSquare,
     items,
     labels,

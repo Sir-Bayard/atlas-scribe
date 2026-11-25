@@ -36,14 +36,14 @@ export const ROOMS = {
   workroom: { words: ["workshop", "workroom"], floor: "wood", weight: 2 },
   forge: { words: ["forge"], floor: "stone", weight: 2 },
   shop: { words: ["shop", "shopfront", "counter room"], floor: "wood", weight: 2 },
-  nave: { words: ["nave", "chapel", "sanctuary"], floor: "stone", weight: 4 },
+  nave: { words: ["nave", "chapel", "sanctuary"], floor: "tiles", weight: 4 },
   vestry: { words: ["vestry", "sacristy"], floor: "stone", private: true },
   bunks: { words: ["bunk room", "bunks", "dormitory"], floor: "wood", weight: 2 },
   mess: { words: ["mess hall", "mess"], floor: "wood", weight: 1.5 },
   armory: { words: ["armory"], floor: "stone", private: true },
   stalls: { words: ["stalls", "stable"], floor: "dirt" },
   storage: { words: ["storage"], floor: "wood", weight: 3 },
-  dining: { words: ["dining room", "dining hall"], floor: "wood", weight: 1.5 },
+  dining: { words: ["dining room", "dining hall"], floor: "herringbone", weight: 1.5 },
 };
 /** What a room can have beside its kind's own furniture, said in a program ("common room with stage"). */
 export const ROOM_FEATURES = ["stage", "bar", "hearth", "bed"];

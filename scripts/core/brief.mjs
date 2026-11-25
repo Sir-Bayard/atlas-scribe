@@ -14,10 +14,11 @@
  */
 import { titleCase } from "./titles.mjs";
 import { rng, hash128 } from "./rng.mjs";
-import { PLAN_VERSION } from "./plan.mjs";
+import { PLAN_VERSION, normalize } from "./plan.mjs";
 import { CHARACTERS } from "./character.mjs";
 import { turnOf, turnPlan } from "./turn.mjs";
 import { edgeSpan } from "./layout/terrain.mjs";
+import { layWall } from "./layout/walls.mjs";
 import { shapeToPolygon, pointInPolygon, distanceToPath, segmentNearPath } from "./geom.mjs";
 
 /** The choices, the first of each the default. features and scatter levels as below. */
@@ -38,6 +39,7 @@ export const BRIEF = {
   place: ["village", "hamlet", "town", "city"],
   quarter: CHARACTERS,
   neighbors: ["roofs", "inside"],
+  castleSite: ["seed", "level", "rise", "crag"],
   camp: ["campsite", "caravan", "soldiers"],
   towers: ["open", "roofed"],
   moat: ["none", "moat"],
@@ -67,6 +69,7 @@ export const BRIEF_LABELS = {
   buildingSize: { small: "Small", medium: "Medium", large: "Large" },
   place: { hamlet: "Hamlet", village: "Village", town: "Town", city: "City quarter" },
   neighbors: { roofs: "Roofs only", inside: "Full interiors" },
+  castleSite: { seed: "By seed", level: "Level ground", rise: "On a rise, ditched", crag: "On a crag" },
   quarter: { homes: "Homes", market: "Market", merchants: "Merchants", crafts: "Crafts", docks: "Docks", nobles: "Nobles", temple: "Temple", poor: "Poor quarter", garrison: "Garrison" },
   camp: { campsite: "Campsite", caravan: "Caravan", soldiers: "Soldiers" },
   towers: { open: "Open, with battlements", roofed: "Roofed" },
@@ -107,10 +110,36 @@ export const CASTLES = {
   large: { map: [58, 54], wall: [44, 38], at: [7, 6], keep: [17, 10], spacing: 80, yard: [["barracks", 12, 5, "slate"], ["stable", 10, 5, "thatch"], ["chapel", 8, 5, "slate"], ["smithy", 6, 5, "slate"], ["store", 8, 5, "slate"], ["armory", 6, 5, "slate"], ["barracks", 9, 5, "slate"]] },
 };
 
+/**
+ * A castle's site (B10), picked by the seed by weight unless asked: how high a rise and a crag stand (feet), how far
+ * their edges run out past the curtain (squares; a rise's past its dry ditch, which lies beyond the towers), the squares
+ * each one's map is wider on every side, how far each one's corners are cut back on the slant, the spacing of its
+ * outline's points, the rise's dry ditch (feet), and the half width of the ramp up a crag to its gate (squares).
+ */
+export const CASTLE_SITE = { weights: [["level", 0.4], ["rise", 0.35], ["crag", 0.25]], rise: 10, crag: 20, riseOut: 10.5, riseRoom: 8, riseCut: 2.5, cragOut: 8, cragRoom: 7, cragCut: 5, step: 2, ditch: 10, ramp: 2.5 };
+
+/**
+ * A castle's yard ranges: how far in from the curtain's middle line they stand (past its inner face) and how far they
+ * keep off its towers and gatehouse, in squares; how far in one stands free where no stretch of wall has room for it;
+ * the least share of its length a range is shortened to; the bay of wall kept clear each side of the gatehouse for the
+ * wall stairs.
+ */
+export const CASTLE_YARD = { inner: 1.25, free: 4.4, offTower: 0.6, shortest: 0.6, bay: 7 };
+
 /** A castle moat's width in feet, and the squares added around the map for it on every side. */
 const MOAT_FT = 15, MOAT_ROOM = 6;
 /** A castle's map size and where its wall's corner stands: wider all around by MOAT_ROOM with a moat. */
-const castleFrame = (b) => { const C = CASTLES[b.size], m = b.castle?.moat === "moat" ? MOAT_ROOM : 0; return { map: [C.map[0] + 2 * m, C.map[1] + 2 * m], at: [C.at[0] + m, C.at[1] + m] }; };
+/** A castle's site as asked, or by the seed (its own stream) by CASTLE_SITE's weights; a moat's water keeps it level. */
+export function castleSiteOf(b) {
+  const asked = b.castle?.site ?? "seed";
+  if (asked !== "seed") return asked;
+  if (b.castle?.moat === "moat") return "level";
+  const W8 = CASTLE_SITE.weights, total = W8.reduce((a, x) => a + x[1], 0);
+  let u = rng(b.seed ?? 1, "brief", "castle-site").next() * total;
+  for (const [k, w] of W8) { if (u < w) return k; u -= w; }
+  return W8.at(-1)[0];
+}
+const castleFrame = (b) => { const C = CASTLES[b.size], site = castleSiteOf(b), m = b.castle?.moat === "moat" && site === "level" ? MOAT_ROOM : { crag: CASTLE_SITE.cragRoom, rise: CASTLE_SITE.riseRoom }[site] ?? 0; return { map: [C.map[0] + 2 * m, C.map[1] + 2 * m], at: [C.at[0] + m, C.at[1] + m] }; };
 
 /** Each site's own defaults where the brief leaves a choice out (a camp in a clearing, a roadside by its road). */
 const SITE_DEFAULTS = {
@@ -182,7 +211,7 @@ export function normalizeBrief(input = {}) {
     },
     street: { place: oneOf(BRIEF.place, b.street?.place), quarter: oneOf(BRIEF.quarter, b.street?.quarter), neighbors: oneOf(BRIEF.neighbors, b.street?.neighbors) },
     camp: { kind: oneOf(BRIEF.camp, b.camp?.kind), tents: Number.isFinite(Number(b.camp?.tents)) && Number(b.camp.tents) > 0 ? Math.min(TENTS.most, Math.round(Number(b.camp.tents))) : null },
-    castle: { towers: oneOf(BRIEF.towers, b.castle?.towers), moat: oneOf(BRIEF.moat, b.castle?.moat === true ? "moat" : b.castle?.moat) },
+    castle: { towers: oneOf(BRIEF.towers, b.castle?.towers), moat: oneOf(BRIEF.moat, b.castle?.moat === true ? "moat" : b.castle?.moat), site: oneOf(BRIEF.castleSite, b.castle?.site) },
     underground: { openness: oneOf(BRIEF.openness, b.underground?.openness), corridors: oneOf(BRIEF.corridors, b.underground?.corridors), doors: oneOf(BRIEF.doors, b.underground?.doors) },
     name: typeof b.name === "string" ? b.name.trim() : "",
     seed,
@@ -510,7 +539,7 @@ const BRIEF_KEYS = {
   building: { use: "use", size: "buildingSize", rooms: null, name: null, floors: null, cellar: null, upstairs: null, cellarRooms: null },
   street: { place: "place", quarter: "quarter", neighbors: "neighbors" },
   camp: { kind: "camp", tents: null },
-  castle: { towers: "towers", moat: "moat" },
+  castle: { towers: "towers", moat: "moat", site: "castleSite" },
   underground: { openness: "openness", corridors: "corridors", doors: "doors" },
 };
 
@@ -1130,8 +1159,35 @@ function roadside(b, r, W, H, road, features, taken) {
 function castle(b, r, W, H, features, taken, crossRoad) {
   const C = CASTLES[b.size], [cw, ch] = C.wall, [X0, Y0] = castleFrame(b).at, X1 = X0 + cw, Y1 = Y0 + ch;
   const cx = r2((X0 + X1) / 2);
-  const moat = b.castle.moat === "moat" ? { outside: "moat", ditchWidth: MOAT_FT } : {};
+  // Its site (B10): level ground, a rise with a dry ditch around the wall, or a crag with a ramp up to the gate; by the
+  // seed unless asked (a moat's water wants level ground), each by a stream of its own
+  const notes = [];
+  const wet = b.castle.moat === "moat", site = castleSiteOf(b);
+  if (wet && site !== "level") notes.push(`A moat's water can't stand ${site === "rise" ? "on a rise" : "on a crag"}, so the castle has ${site === "rise" ? "a dry ditch" : "its cliffs"} instead.`);
+  const moat = wet && site === "level" ? { outside: "moat", ditchWidth: MOAT_FT } : site === "rise" ? { outside: "ditch", ditchWidth: CASTLE_SITE.ditch } : {};
   features.push({ id: "curtain", type: "wall", class: "town", path: [[X0, Y0], [X1, Y0], [X1, Y1], [X0, Y1], [X0, Y0]], straight: true, towers: b.castle.towers, towerSpacing: C.spacing, ...moat });
+  const out = site === "rise" ? CASTLE_SITE.riseOut : CASTLE_SITE.cragOut;
+  // (its outline: a box out past the wall, its corners cut back on the slant, the ramp's two points on its south side,
+  // and a point every CASTLE_SITE.step squares between, so the ground's rounding takes off only a little at each corner
+  // and leaves the corner towers, and a rise's ditch, standing on top. Returns { shape, edges })
+  const siteOutline = (half, cut) => {
+    const a = X0 - out, b = Y0 - out, c = X1 + out, d = Y1 + out;
+    const corners = [[a + cut, b], [c - cut, b], [c, b + cut], [c, d - cut], [c - cut, d], [cx + half, d], [cx - half, d], [a + cut, d], [a, d - cut], [a, b + cut]];
+    const shape = [];
+    let from = 0, to = 0;
+    corners.forEach((p, i) => {
+      const q = corners[(i + 1) % corners.length], L = Math.hypot(q[0] - p[0], q[1] - p[1]), n = i === 5 ? 1 : Math.max(1, Math.round(L / CASTLE_SITE.step));
+      if (i === 5) from = shape.length;
+      if (i === 6) to = shape.length;
+      for (let k = 0; k < n; k++) shape.push(pt([p[0] + ((q[0] - p[0]) * k) / n, p[1] + ((q[1] - p[1]) * k) / n]));
+    });
+    return { shape, edges: [{ from, to, edge: "slope" }] };
+  };
+  // (a rise's steep banks all around, flat on top, and a slope where the gate's road comes up: a slope all around would
+  // make it a smooth dome)
+  if (site === "rise") features.push({ id: "castle-rise", type: "height", name: "Castle Rise", height: CASTLE_SITE.rise, edge: "bank", ...siteOutline(CASTLE_SITE.ramp * 2, CASTLE_SITE.riseCut) });
+  // (a crag's cliffs all around but where the gate's road comes up: a ramp there, the way a cliff gives a road)
+  if (site === "crag") features.push({ id: "castle-crag", type: "height", name: "Castle Crag", height: CASTLE_SITE.crag, edge: "cliff", ...siteOutline(CASTLE_SITE.ramp, CASTLE_SITE.cragCut) });
   // (the gate's road: up from the map's foot, or off a track across it, through the gate to the keep's door)
   const [kl, kd] = C.keep, ky0 = Y0 + 5, ky1 = ky0 + kd;
   const foot = crossRoad ? H - 2.6 : H + 2;
@@ -1139,35 +1195,64 @@ function castle(b, r, W, H, features, taken, crossRoad) {
   features.push({ id: "gate-road", type: "road", class: "track", surface: "dirt", width: 10, path: [[cx, foot], [cx, ky1 + 1.5]], straight: true });
   features.push({ id: "bailey", type: "square", name: "Bailey", surface: "trodden", middle: "none", shape: { rect: [X0 + 1.2, Y0 + 1.2, X1 - 1.2, Y1 - 1.2] } }); // (the yard up to the wall's inner face)
   features.push({ id: "keep", type: "building", use: "keep", name: "Keep", roof: "slate", height: 40, roofStyle: "hip", shape: { rect: [r2(cx - kl / 2), ky0, r2(cx + kl / 2), ky1] } });
-  // (the yard's buildings: each in the first clear place down its sides from the top, west and east in turn, then
-  // along the south wall either side of the gate's road; clear of the keep, the road, each other and the wall's strip)
-  const inset = 4.4, gap = 1, yard = [X0 + inset, Y0 + inset, X1 - inset, Y1 - inset];
+  // (the yard's buildings (B10): ranges against the curtain's inner face, down its sides from the top, west and east in
+  // turn, then along the south wall either side of the gate's road and the north wall either side of the keep; clear
+  // of the towers and gatehouse (laid as the wall will lay them), the keep, the road and each other)
+  const gap = 1.5, inner = CASTLE_YARD.inner;
+  let yard = [X0 + inner, Y0 + inner, X1 - inner, Y1 - inner];
   const keepBox = [cx - kl / 2, ky0, cx + kl / 2, ky1], roadBox = [cx - 1, ky1, cx + 1, Y1];
-  const placed = [keepBox];
+  const towers = (() => {
+    try {
+      const P = normalize({ kind: "battle", seed: b.seed, size: { squares: [W, H], ftPerSquare: 5 }, features: features.filter((f) => f.id === "curtain" || f.id === "gate-road") });
+      const c = P.features.find((f) => f.id === "curtain"), gr = P.features.find((f) => f.id === "gate-road");
+      return layWall(c, { roads: gr ? [{ id: gr.id, path: gr.path, width: (gr.width ?? 10) / 5 }] : [], sq: 5, r: rng(b.seed, "brief", "castle-towers"), battle: true }).towers.map((t) => { const q = shapeToPolygon(t.shape, t.rot ?? 0); return [Math.min(...q.map((p) => p[0])), Math.min(...q.map((p) => p[1])), Math.max(...q.map((p) => p[0])), Math.max(...q.map((p) => p[1]))]; });
+    } catch { return []; }
+  })();
+  // (the yard's well kept a place: the things about the yard come after the buildings)
+  const wellAt = [cx - 4, (ky1 + Y1) / 2], wellBox = [wellAt[0] - 0.6, wellAt[1] - 0.6, wellAt[0] + 0.6, wellAt[1] + 0.6], placed = [keepBox, wellBox];
   const meets = (a, q, pad) => a[0] < q[2] + pad && a[2] > q[0] - pad && a[1] < q[3] + pad && a[3] > q[1] - pad;
-  const fits = (q) => q[0] >= yard[0] - 1e-9 && q[1] >= yard[1] - 1e-9 && q[2] <= yard[2] + 1e-9 && q[3] <= yard[3] + 1e-9 && !meets(q, roadBox, gap) && !placed.some((o) => meets(q, o, gap));
+  const fits = (q) => q[0] >= yard[0] - 1e-9 && q[1] >= yard[1] - 1e-9 && q[2] <= yard[2] + 1e-9 && q[3] <= yard[3] + 1e-9 && !meets(q, roadBox, gap) && !placed.some((o) => meets(q, o, gap)) && !towers.some((t) => meets(q, t, CASTLE_YARD.offTower));
+  // (how far the towers along the walls, not the corners' or the gatehouse, stand into the yard from the wall's line)
+  const towerLine = Math.min(CASTLE_YARD.free, CASTLE_YARD.offTower + Math.max(inner, ...towers.map((t) => {
+    const c = [(t[0] + t[2]) / 2, (t[1] + t[3]) / 2], nearCorner = [X0, X1].some((x) => Math.abs(c[0] - x) < 4) && [Y0, Y1].some((y) => Math.abs(c[1] - y) < 4);
+    if (nearCorner || (t[0] <= cx && t[2] >= cx && t[3] >= Y1 - 0.5)) return 0;
+    return Math.abs(c[0] - X0) < 1 ? t[2] - X0 : Math.abs(c[0] - X1) < 1 ? X1 - t[0] : Math.abs(c[1] - Y0) < 1 ? t[3] - Y0 : Math.abs(c[1] - Y1) < 1 ? Y1 - t[1] : 0;
+  })));
+  // (a bay of the gate's south wall kept clear each side of the gatehouse for the wall stairs up to the walk)
+  const gateBox = towers.find((t) => t[0] <= cx && t[2] >= cx && t[3] >= Y1 - 0.5) ?? [cx - 3.5, Y1 - 3, cx + 3.5, Y1 + 3];
+  for (const sg of [-1, 1]) { const x0 = sg > 0 ? gateBox[2] + CASTLE_YARD.offTower : gateBox[0] - CASTLE_YARD.offTower - CASTLE_YARD.bay; placed.push([x0, Y1 - inner - 1.5, x0 + CASTLE_YARD.bay, Y1 - inner]); }
   const slots = (len, dep, west) => {
     const out = [];
     for (let y = yard[1]; y + len <= yard[3]; y += 0.5) out.push(west ? [yard[0], y, yard[0] + dep, y + len] : [yard[2] - dep, y, yard[2], y + len]);
     for (let x = west ? yard[0] : yard[2] - len; west ? x + len <= cx : x >= cx; x += west ? 0.5 : -0.5) out.push([x, yard[3] - dep, x + len, yard[3]]);
+    for (let x = west ? yard[0] : yard[2] - len; west ? x + len <= cx : x >= cx; x += west ? 0.5 : -0.5) out.push([x, yard[1], x + len, yard[1] + dep]);
     return out;
   };
-  C.yard.forEach(([use, len, dep, roof], k) => {
-    const q = [...slots(len, dep, k % 2 === 0), ...slots(len, dep, k % 2 === 1)].find(fits);
+  // (a range shortened, down to CASTLE_YARD.shortest of its length, to fit a stretch of wall between towers)
+  C.yard.forEach(([use, len0, dep, roof], k) => {
+    let q = null;
+    // (and where no stretch of wall has room, just inside the line of the towers along the walls, a narrow way left
+    // behind it; else standing free in the yard, its old place)
+    for (const ins of [inner, towerLine, CASTLE_YARD.free]) {
+      yard = [X0 + ins, Y0 + ins, X1 - ins, Y1 - ins];
+      for (let len = len0; !q && len >= Math.max(5, len0 * CASTLE_YARD.shortest) - 1e-9; len -= 0.5) q = [...slots(len, dep, k % 2 === 0), ...slots(len, dep, k % 2 === 1)].find(fits);
+      if (q) break;
+    }
     if (!q) return;
     placed.push(q);
     features.push({ id: `yard-${k + 1}`, type: "building", use, roof, shape: { rect: q.map(r2) } });
   });
   // (a well and a few things about the yard)
-  const things = [["well", [cx - 4, (ky1 + Y1) / 2]], ["cart", [cx + 4.5, ky1 + 4]], ["barrel", [cx + 4, Y1 - inset - 3]], ["barrel", [cx + 4.6, Y1 - inset - 2.6]], ["crate", [cx - 4.5, Y1 - inset - 3]]];
+  const inset = 4.4;
+  const things = [["well", wellAt], ["cart", [cx + 4.5, ky1 + 4]], ["barrel", [cx + 4, Y1 - inset - 3]], ["barrel", [cx + 4.6, Y1 - inset - 2.6]], ["crate", [cx - 4.5, Y1 - inset - 3]]];
   // (each where no building stands)
-  things.forEach(([cls, at], k) => { if (!placed.some((o) => meets([at[0], at[1], at[0], at[1]], o, 1.2))) features.push({ id: `${cls}-${k + 1}`, type: "prop", class: cls, at: pt(at), rot: Math.round(r.range(-30, 30)) }); });
+  things.forEach(([cls, at], k) => { if (!placed.some((o) => o !== wellBox && meets([at[0], at[1], at[0], at[1]], o, 1.2))) features.push({ id: `${cls}-${k + 1}`, type: "prop", class: cls, at: pt(at), rot: Math.round(r.range(-30, 30)) }); });
   // (kept clear: the castle and a little around it)
   const pts = [];
   // (with a moat, out past it: nothing scattered in the water or on its banks)
   const m = moat.outside ? MOAT_ROOM + 5 : 4;
   for (let x = X0 - m; x <= X1 + m; x += 1.5) for (let y = Y0 - m; y <= Y1 + m + 0.5; y += 1.5) { pts.push([x, y]); taken.push({ at: [x, y], r: 1.2 }); }
-  return { at: [cx, (Y0 + Y1) / 2], r: Math.hypot(cw, ch) / 2 + 4, pts };
+  return { at: [cx, (Y0 + Y1) / 2], r: Math.hypot(cw, ch) / 2 + 4, pts, notes };
 }
 
 /** The notable building a street map's quarter stands around. */
