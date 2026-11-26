@@ -1,5 +1,5 @@
 // One step of making a city's plan from Quick Start's choices (quick-city.mjs, cityPlan): ctx holds what the steps share.
-import { TAU, add, apart, biggest, crossings, densify, dirOf, distToPath, easeOverGround, inside, mul, onMapRuns, outline, pathsCross, pt, segCross, simplify, wander, widestOf } from "../quick-city.mjs";
+import { TAU, add, apart, biggest, crossings, densify, dirOf, distToPath, easeOverGround, inside, mul, onMapRuns, pathsCross, pt, segCross, simplify, wander, widestOf } from "../quick-city.mjs";
 import { area, bands, difference } from "../lots/poly.mjs";
 import { cliffOf, cliffWidth, offsetLine } from "../cliffs.mjs";
 
@@ -7,11 +7,13 @@ import { cliffOf, cliffWidth, offsetLine } from "../cliffs.mjs";
 const lengthOf = (path) => path.slice(1).reduce((t, q, i) => t + Math.hypot(q[0] - path[i][0], q[1] - path[i][1]), 0);
 
 /**
- * A cliff across the map behind the city, clear of the water; the wall ends at it and nothing is built on it
+ * A cliff across the map behind where the city will stand, clear of the water: the city grows up to it (cityGrowth.mjs),
+ * its wall ends at it and nothing is built on it. Sets ctx.cliff, cutLine (where the city stops), cliffAway (the way
+ * from the city across it), beyond (the ground past the cut line, a polygon) and cliffKeep (its band); and inWater.
  */
-export function cliffAndGates(ctx) {
-  const { C, H, R, S, W, choices, headland, r, radiusAt, shape, sp, wet } = ctx;
-  ctx.cliff = null; ctx.cutLine = null; ctx.cliffAway = null; let cliffKeep = null; // (cliffAway: the way from the city across the cliff)
+export function placeCliff(ctx) {
+  const { C, H, R, W, radiusAt, shape, sp, wet } = ctx;
+  ctx.cliff = null; ctx.cutLine = null; ctx.cliffAway = null; ctx.beyond = null; ctx.cliffKeep = null;
   if (shape === "cliff") {
     let sides = [sp.next() * TAU];
     if (ctx.sea || ctx.lake) sides = [ctx.seaward + Math.PI];
@@ -36,18 +38,26 @@ export function cliffAndGates(ctx) {
       // The city stops at its toe (at its foot) or just back from its top edge, with room for the tower at the wall's end
       ctx.cutLine = offsetLine(run, -((foot ? cliffWidth(height, 25) : 0) + 1.4));
       const beyond = [...ctx.cutLine, ...[...ctx.cutLine].reverse().map((p) => add(p, mul(U, span)))];
+      // (well back from the middle the city was laid out around, so the most of it stays this side)
       const kept = biggest(difference([ctx.wallPoly], [beyond]));
-      if (!kept || area(kept) < area(ctx.wallPoly) * 0.5) { ctx.cliff = null; continue; }
-      ctx.wallPoly = outline(kept);
-      ctx.cliffAway = U;
-      cliffKeep = cliffOf(ctx.cliff, 25, [W, H]).keep;
-      wet.push(...bands([{ path: cliffKeep.path, half: cliffKeep.half + 0.5 }]));
+      if (!kept || area(kept) < area(ctx.wallPoly) * 0.5) { ctx.cliff = null; ctx.cutLine = null; continue; }
+      ctx.cliffAway = U; ctx.beyond = beyond;
+      ctx.cliffKeep = cliffOf(ctx.cliff, 25, [W, H]).keep;
+      wet.push(...bands([{ path: ctx.cliffKeep.path, half: ctx.cliffKeep.half + 0.5 }]));
       break found;
     }
   }
-  const inWater = (p) => wet.some((q) => inside(p, q)); ctx.inWater = inWater;
+  ctx.inWater = (p) => wet.some((q) => inside(p, q));
+}
 
-  // Gates spread around the land side of the wall. Each main road runs from the center out to the wall, then wanders
+/**
+ * The main roads: gates spread around the land side of where the wall will be (ctx.radiusAt from the city's middle),
+ * each road running from the middle out past it, then wandering to the map's edge
+ */
+export function gateRoads(ctx) {
+  const { C, H, S, W, choices, headland, r, radiusAt } = ctx, cliffKeep = ctx.cliffKeep;
+
+  // Each main road runs from the center out to the wall, then wanders
   // to the map's edge, kept only when it stays out of the sea and lake and crosses the river at 40 degrees or more
   // (a headland's wall crosses only its neck, with one gate)
   const gateCount = headland ? 1 : S.gates[choices.roads] ?? S.gates.through;
@@ -81,6 +91,20 @@ export function cliffAndGates(ctx) {
     if (hits.some((p, i) => hits.some((q, j) => j > i && Math.hypot(p[0] - q[0], p[1] - q[1]) > 0.3 && Math.hypot(p[0] - q[0], p[1] - q[1]) < 6))) return false;
     return true;
   };
+  // (and leaves through the wall once, not along it: crossing it at 35 degrees or more, never running beside it for
+  // longer than such a crossing takes)
+  const ring = [...ctx.wallPoly, ctx.wallPoly[0]], steep = (35 * Math.PI) / 180;
+  const throughTheWall = (path) => {
+    let run = 0, hits = 0;
+    for (const p of densify(path, 0.5)) { run = distToPath(p, ring) < 1.5 ? run + 0.5 : 0; if (run > 3 / Math.sin(steep) + 0.5) return false; }
+    for (let i = 1; i < path.length; i++) for (let j = 1; j < ring.length; j++) {
+      if (!segCross(path[i - 1], path[i], ring[j - 1], ring[j])) continue;
+      hits++;
+      const a = Math.atan2(path[i][1] - path[i - 1][1], path[i][0] - path[i - 1][0]), b = Math.atan2(ring[j][1] - ring[j - 1][1], ring[j][0] - ring[j - 1][0]);
+      if (Math.min(apart(a, b), apart(a, b + Math.PI)) < steep) return false;
+    }
+    return hits === 1;
+  };
   const roads = []; ctx.roads = roads;
   for (const share of ctx.cliff ? [0.6, 0.5, 0.4, 0.3, 0.22, 0.15] : [0.6, 0.5, 0.4, 0.3]) { // (closer together where a cliff leaves less room)
     // (the region's roads first, each as near its own direction as a gate can be; then the seed's)
@@ -91,6 +115,7 @@ export function cliffAndGates(ctx) {
       const path = roadAt(a);
       if ((ctx.sea || ctx.lake) && densify(path, 0.5).some((p) => inside(p, ctx.sea ?? ctx.lake))) continue;
       if (!crossesWell(path)) continue;
+      if (!throughTheWall(path)) continue;
       // (none up or down the cliff or along its face, and none at the wall's end by it)
       if (ctx.cliff && (densify(path, 0.5).some((p) => distToPath(p, cliffKeep.path) < cliffKeep.half + 0.9) || distToPath(add(C, mul(dirOf(a), radiusAt(a))), ctx.cutLine) < 5)) continue;
       // (its gate clear of where a river passes the wall, where the wall stops at a tower each side)

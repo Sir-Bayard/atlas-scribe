@@ -95,8 +95,9 @@ export function ringFields({ shape, id, rings, uses, side = "", minArea = 80 }) 
     if (edge) rest = difference(rest, edge);
     const use = uses[k];
     if (!use) continue;
-    // (Clipper's holes come back as their own outlines, wound the other way: left out, the piece around them kept)
-    const sign = Math.sign(signedArea(shape)) || 1;
+    // (Clipper's holes come back as their own outlines, wound the other way: left out, the piece around them kept;
+    // Clipper winds an outline positive whichever way the wedge was wound)
+    const sign = 1;
     // (and no sliver: a piece at least a couple of squares across on average, its area over its outline's length)
     const across = (p) => (2 * area(p)) / p.reduce((t, q, i) => t + dist(q, p[(i + 1) % p.length]), 0);
     const kept = pieces.filter((p) => p.length >= 3 && Math.sign(signedArea(p)) === sign && area(p) >= minArea && across(p) >= 2.5).map(outline).filter((p) => p.length >= 3 && !polygonCrossesItself(p));

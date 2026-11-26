@@ -1,5 +1,5 @@
 // One step of making a city's plan from Quick Start's choices (quick-city.mjs, cityPlan): ctx holds what the steps share.
-import { TAU, add, chain, dirOf, distToRing, mergeSmall, mul, pathLen, pathOutside, pt, voronoiIn } from "../quick-city.mjs";
+import { TAU, add, chain, densify, dirOf, distToPath, distToRing, mergeSmall, mul, pathLen, pathOutside, pt, simplify, voronoiIn } from "../quick-city.mjs";
 import { area, difference, intersect, offset } from "../lots/poly.mjs";
 import { cityRings } from "./rings.mjs";
 
@@ -63,5 +63,21 @@ export function wards(ctx) {
     }
     streets.push(...chain([...seen.values()]));
   }
-  streets.filter((p) => pathLen(p) >= 2).forEach((p, k) => roads.push({ id: `ward-street-${k + 1}`, type: "road", class: "street", surface: "cobble", straight: true, path: p.map(pt) }));
+  // (a ward street never runs beside an inner wall: a stretch along one, within a square and a bit for longer than
+  // crossing it takes, is left out, the street on either side of it kept)
+  const inner = (ctx.innerWalls ?? []).map((w) => w.path).filter((q) => q?.length > 1);
+  const offWalls = (path) => {
+    if (!inner.length) return [path];
+    const pts = densify(path, 0.5), near = pts.map((p) => inner.some((q) => distToPath(p, q) < 1.2)), out = [];
+    let cur = [], run = [];
+    for (let i = 0; i < pts.length; i++) {
+      if (near[i]) { run.push(pts[i]); continue; }
+      if (run.length) { if (run.length > 5) { if (cur.length > 1) out.push(cur); cur = []; } else cur.push(...run); run = []; }
+      cur.push(pts[i]);
+    }
+    if (run.length && run.length <= 5) cur.push(...run);
+    if (cur.length > 1) out.push(cur);
+    return out.map((q) => simplify(q, 0.05));
+  };
+  streets.flatMap(offWalls).filter((p) => pathLen(p) >= 2).forEach((p, k) => roads.push({ id: `ward-street-${k + 1}`, type: "road", class: "street", surface: "cobble", straight: true, path: p.map(pt) }));
 }

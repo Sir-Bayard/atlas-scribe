@@ -71,7 +71,7 @@ export function cityWater(ctx) {
   }
   // Running water: one of four river forms, chosen or picked by the seed, so cities don't all read alike; a river
   // meeting the sea takes a form that can reach it
-  ctx.rivers = []; ctx.island = null;
+  ctx.rivers = []; ctx.island = null; ctx.riverBands = []; // (riverBands: the rivers' bands in wet)
   if (water === "river" || water === "estuary") {
     made ??= riverForm({ form: ctx.form, water, r: rng(seed, "quick", "river"), C, R, W, H, S, radiusAt, riverAngle: ctx.riverAngle, sea: ctx.sea, bendSize: shape === "shore" || shape === "cliff" ? R * 0.6 : R });
     ctx.rivers = made.rivers.map((rv) => ({ ...rv, path: rv.path.map(pt) }));
@@ -92,7 +92,8 @@ export function cityWater(ctx) {
     }
     const mouthAt = ctx.sea ? dense.findIndex((p) => inside(p, ctx.sea)) : -1;
     const halves = dense.map((_, i) => wide[i] / 2 * (mouthAt < 0 ? 1 : 1 + 0.9 * Math.max(0, 1 - Math.abs(i - mouthAt) * 0.5 / 6)) + 1.2);
-    wet.push(...bands(dense.slice(1).map((p, i) => ({ path: [dense[i], p], half: Math.max(halves[i], halves[i + 1]) }))));
+    const band = bands(dense.slice(1).map((p, i) => ({ path: [dense[i], p], half: Math.max(halves[i], halves[i + 1]) })));
+    wet.push(...band); ctx.riverBands.push(...band);
     if (ctx.sea && mouthAt >= 0) {
       const e = rv.path[rv.path.length - 1], rad = wide[wide.length - 1] / 2 * 1.9 + 1.2;
       wet.push(Array.from({ length: 16 }, (_, k) => add(e, mul(dirOf((k / 16) * TAU), rad))));

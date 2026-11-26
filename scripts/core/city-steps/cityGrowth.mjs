@@ -1,0 +1,256 @@
+// One step of making a city's plan from Quick Start's choices (quick-city.mjs, cityPlan): ctx holds what the steps share.
+import { add, biggest, densify, dirOf, distToPath, inside, mul, openRun, outline, pt, tidyRing, widestOf } from "../quick-city.mjs";
+import { polygonCrossesItself } from "../geom.mjs";
+import { area, centroid, difference, signedArea } from "../lots/poly.mjs";
+import { costForArea, growthField, outlineAt, reachInto, simplifyRing } from "../growth.mjs";
+import { STEEP } from "../terrain.mjs";
+import { makeNoise } from "../noise.mjs";
+import { rng } from "../rng.mjs";
+import { gateRoads } from "./cliffAndGates.mjs";
+
+/**
+ * The city grown over its land. Where it was founded, by its land: a headland's tip, under or atop its cliff, in its
+ * river's bend, on its river's island, in the fork where its rivers meet, on its shore, or on the highest ground near
+ * the middle. The ground it spread over from there, up to the area its people need: cheaply over flat dry ground and
+ * along its water, dearly up slopes, across its river or near the map's edge, never into the sea or past its cliff.
+ * Its wall around that ground, out over the water where the ground meets it, and its main roads out through it. Sets
+ * ctx.site, C (its middle), wallPoly, radiusAt (the wall's reach from C by direction) and roads.
+ */
+export function cityGrowth(ctx) {
+  const { W, H, R, S, shape, terrain, choices } = ctx;
+  const C0 = ctx.C, ring0 = ctx.wallPoly;
+  const cell = Math.max(1, Math.ceil(Math.max(W, H) / 250)), nx = Math.ceil(W / cell) + 1, ny = Math.ceil(H / cell) + 1, n = nx * ny;
+  const P = (k) => [Math.min(W, (k % nx) * cell), Math.min(H, Math.floor(k / nx) * cell)];
+  const idx = (p) => Math.max(0, Math.min(ny - 1, Math.round(p[1] / cell))) * nx + Math.max(0, Math.min(nx - 1, Math.round(p[0] / cell)));
+
+  // The land on a grid: 0 dry ground, 1 still water or past the cliff (never crossed, though the wall may stand
+  // there), 2 a river (crossed at a cost); and how far each point is from water and from the map's edge
+  const still = [ctx.sea, ctx.lake].filter(Boolean), keep = ctx.cliffKeep;
+  const rivers = ctx.rivers.map((rv) => ({ path: rv.path, half: widestOf(rv) / 25 / 2 + 1.2 }));
+  const kind = new Uint8Array(n), edge = new Float64Array(n), wetMark = new Uint8Array(n);
+  for (const rv of rivers) {
+    const d = nearPaths([rv.path], rv.half, { nx, ny, cell, W, H });
+    for (let k = 0; k < n; k++) if (d[k] < rv.half) wetMark[k] = 1;
+  }
+  // (whatever else is kept off as water, each polygon tested only over the grid points in its box: a river's flared
+  // mouth, the sea's edge)
+  const bandsDone = new Set(ctx.riverBands ?? []);
+  for (const q of ctx.wet) {
+    if (bandsDone.has(q)) continue; // (the rivers' own bands, marked above)
+    const xs = q.map((v) => v[0]), ys = q.map((v) => v[1]);
+    const i0 = Math.max(0, Math.floor(Math.min(...xs) / cell)), i1 = Math.min(nx - 1, Math.ceil(Math.max(...xs) / cell));
+    const j0 = Math.max(0, Math.floor(Math.min(...ys) / cell)), j1 = Math.min(ny - 1, Math.ceil(Math.max(...ys) / cell));
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const k = j * nx + i; if (!wetMark[k] && inside(P(k), q)) wetMark[k] = 1; }
+  }
+  for (let k = 0; k < n; k++) {
+    const p = P(k);
+    edge[k] = Math.min(p[0], p[1], W - p[0], H - p[1]);
+    if (still.some((q) => inside(p, q)) || (ctx.beyond && (inside(p, ctx.beyond) || distToPath(p, keep.path) < keep.half + 0.5))) kind[k] = 1;
+    else if (wetMark[k]) kind[k] = 2;
+  }
+  const wetAt = (k) => kind[k] === 2 || (kind[k] === 1 && !(ctx.beyond && inside(P(k), ctx.beyond)));
+  const dWet = chamfer(nx, ny, cell, wetAt);
+  const anyWater = still.length > 0 || rivers.length > 0;
+  // (a city along a shore lies along its sea or lake, not up the river that meets it)
+  const dShore = still.length ? chamfer(nx, ny, cell, (k) => kind[k] === 1 && !(ctx.beyond && inside(P(k), ctx.beyond))) : dWet;
+
+  // (crossing a river costs half the city's reach in all, or as much as all of it, so the far bank fills later)
+  const bridge = rivers.length ? 1 + (R * rng(ctx.seed, "quick", "city-bridge").range(0.5, 1)) / (2 * rivers[0].half) : 1;
+  // (kept off the map's edge, room left for its roads out and its country: more for a bigger city)
+  const edgeOff = Math.max(8, 0.2 * R), edgeNear = Math.max(22, 0.55 * R);
+  const base = new Float64Array(n), patches = makeNoise(ctx.seed, "city-growth", { scale: 0.6 * R, octaves: 2, mixed: true });
+  for (let k = 0; k < n; k++) {
+    if (kind[k] === 1 || edge[k] < edgeOff) { base[k] = Infinity; continue; }
+    const p = P(k);
+    let c = kind[k] === 2 ? bridge : 1 + (terrain ? Math.min(3, terrain.slope(p[0], p[1]) / STEEP) * 0.8 : 0);
+    // (some ground better than other, in broad patches, so it doesn't spread in a circle even on the flat)
+    c *= Math.exp(0.55 * patches(p[0], p[1]));
+    // (drawn along its water: a little everywhere, a great deal for a city along its shore or river)
+    if (anyWater) c *= 1 + 0.25 * Math.min(1, dWet[k] / (0.8 * R));
+    if (shape === "shore" && anyWater) c *= Math.min(12, 1 + 2.5 * (dShore[k] / ctx.shortR) ** 2);
+    if (edge[k] < edgeNear) c *= 1 + 3 * ((edgeNear - edge[k]) / (edgeNear - edgeOff)) ** 2;
+    base[k] = c;
+  }
+
+  // Where it was founded
+  const site = siteOf(ctx, { kind, dWet, edge, P, idx, n, C0 });
+  ctx.site = pt(site);
+
+  // The area its people need: the land its wall was laid out to hold (a headland's tip and a city under a cliff
+  // leaving room behind them)
+  const landWas = difference([ring0], ctx.wet).reduce((s, q) => s + area(q), 0);
+  const want = Math.max(R * R, landWas * (ctx.headland ? 0.85 : ctx.beyond ? 0.9 : 1));
+
+  // The city as it grew from its site, and its middle
+  const g = growthField({ W, H, cell, site, step: (x, y) => base[idx([x, y])] });
+  const level = costForArea(g, want, (k) => kind[k] === 0).cost, grown = outlineAt(g, level);
+  // (no room to grow: as it was laid out, stopping at its cliff)
+  const asLaidOut = () => { ctx.site = pt(C0); if (ctx.beyond) ctx.wallPoly = outline(biggest(difference([ring0], [ctx.beyond])) ?? ring0); gateRoads(ctx); };
+  if (!grown || area(grown) < want * 0.3) return asLaidOut();
+  let C = centroid(grown);
+  // (its middle clear of the water by its square's reach, and on its island when it has one)
+  const clearBy = S.square * 1.6 + 1.5;
+  if (ctx.island && ctx.form === "island") { const c = centroid(ctx.island); if (inside(c, ctx.island) && dWet[idx(c)] >= clearBy) C = c; }
+  if (kind[idx(C)] !== 0 || dWet[idx(C)] < clearBy || !inside(C, grown)) C = nearest(n, P, C, (k) => kind[k] === 0 && dWet[k] >= clearBy && edge[k] >= 14 && inside(P(k), grown)) ?? C;
+  C = pt(C);
+  // Its wall around the grown ground: out over the water and past the cliff where the ground meets them (not near the
+  // map's edge), and across its river where the river leaves it rather than up the channel
+  const reach = Math.max(4, ...rivers.map((rv) => rv.half + 1));
+  const line = outlineAt(reachInto(g, (k) => kind[k] !== 0 && edge[k] >= edgeOff, reach), level);
+  if (!line || !inside(C, line)) return asLaidOut();
+  // (straight between corners, as many as a wall laid out around a city of its size has or a few more, but never
+  // crossing itself; a city under or atop a cliff stopping at its cut line, the wall ending there; wound as a wall laid
+  // out by angle is, so what's grown from it grows out)
+  const corners = (choices.size === "metropolis" ? 24 : 16) + (shape === "lobed" || shape === "shore" ? 7 : 0);
+  const wallAt = (tol) => {
+    let w = simplifyRing(line, tol);
+    if (ctx.beyond) w = biggest(difference([w], [ctx.beyond])) ?? w;
+    w = outline(signedArea(w) < 0 ? [...w].reverse() : w);
+    return polygonCrossesItself(w) ? tidyRing(w) : w;
+  };
+  let tol = 1;
+  while (simplifyRing(line, tol).length > corners * 1.4 && tol < 4) tol *= 1.2;
+  let wall = wallAt(tol);
+  while (polygonCrossesItself(wall) && tol > 0.4) { tol /= 1.25; wall = wallAt(tol); }
+  if (polygonCrossesItself(wall) || !inside(C, wall)) return asLaidOut();
+  // (a cliff's city reaching it, its wall open along it)
+  if (ctx.cutLine && !openRun(wall, ctx.cutLine)) return asLaidOut();
+  ctx.C = C; ctx.wallPoly = wall;
+  ctx.radiusAt = reachFrom(C, wall, R);
+  // Its main roads, out from its middle through gates in that wall
+  gateRoads(ctx);
+}
+
+/** How far each point of the grid is from the nearest of some paths, out to reach (Infinity past it). */
+function nearPaths(paths, reach, { nx, ny, cell, W, H }) {
+  const d = new Float64Array(nx * ny).fill(Infinity);
+  for (const path of paths) for (let s = 1; s < path.length; s++) {
+    const a = path[s - 1], b = path[s], dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy;
+    const i0 = Math.max(0, Math.floor((Math.min(a[0], b[0]) - reach) / cell)), i1 = Math.min(nx - 1, Math.ceil((Math.max(a[0], b[0]) + reach) / cell));
+    const j0 = Math.max(0, Math.floor((Math.min(a[1], b[1]) - reach) / cell)), j1 = Math.min(ny - 1, Math.ceil((Math.max(a[1], b[1]) + reach) / cell));
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      const x = Math.min(W, i * cell), y = Math.min(H, j * cell);
+      const t = l2 ? Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / l2)) : 0;
+      const e = Math.hypot(a[0] + dx * t - x, a[1] + dy * t - y), k = j * nx + i;
+      if (e < d[k]) d[k] = e;
+    }
+  }
+  return d;
+}
+
+/** How far each point of the grid is from the nearest point wet(k) says is water (two passes, 1 and the root of 2). */
+function chamfer(nx, ny, cell, wet) {
+  const d = new Float64Array(nx * ny), D = Math.SQRT2 * cell;
+  for (let k = 0; k < d.length; k++) d[k] = wet(k) ? 0 : Infinity;
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+    const k = j * nx + i;
+    if (i > 0) d[k] = Math.min(d[k], d[k - 1] + cell);
+    if (j > 0) { d[k] = Math.min(d[k], d[k - nx] + cell); if (i > 0) d[k] = Math.min(d[k], d[k - nx - 1] + D); if (i < nx - 1) d[k] = Math.min(d[k], d[k - nx + 1] + D); }
+  }
+  for (let j = ny - 1; j >= 0; j--) for (let i = nx - 1; i >= 0; i--) {
+    const k = j * nx + i;
+    if (i < nx - 1) d[k] = Math.min(d[k], d[k + 1] + cell);
+    if (j < ny - 1) { d[k] = Math.min(d[k], d[k + nx] + cell); if (i < nx - 1) d[k] = Math.min(d[k], d[k + nx + 1] + D); if (i > 0) d[k] = Math.min(d[k], d[k + nx - 1] + D); }
+  }
+  return d;
+}
+
+/** The grid point nearest p that ok(k) holds for, or null. */
+function nearest(n, P, p, ok) {
+  let best = null, bd = Infinity;
+  for (let k = 0; k < n; k++) {
+    const q = P(k), d = (q[0] - p[0]) ** 2 + (q[1] - p[1]) ** 2;
+    if (d < bd && ok(k)) { bd = d; best = q; }
+  }
+  return best;
+}
+
+/** A ring's reach from C by direction: where a ray from C first leaves it (fallback if it never does). */
+function reachFrom(C, ring, fallback) {
+  return (a) => {
+    const d = dirOf(a);
+    let best = Infinity;
+    for (let i = 0; i < ring.length; i++) {
+      const p = ring[i], q = ring[(i + 1) % ring.length], ex = q[0] - p[0], ey = q[1] - p[1];
+      const den = d[0] * ey - d[1] * ex;
+      if (Math.abs(den) < 1e-12) continue;
+      const qx = p[0] - C[0], qy = p[1] - C[1], t = (qx * ey - qy * ex) / den, u = (qx * d[1] - qy * d[0]) / den;
+      if (t > 1e-6 && u >= 0 && u <= 1 && t < best) best = t;
+    }
+    return Number.isFinite(best) ? best : fallback;
+  };
+}
+
+/**
+ * Where the city was founded: a headland's tip; under or atop its cliff, nearest the middle; on its river's island;
+ * in the fork where its rivers meet; inside its river's sharpest bend near the middle (or at a ford there); where its
+ * river reaches the sea; on its shore nearest the middle; or the highest ground near the middle.
+ */
+function siteOf(ctx, { kind, dWet, edge, P, idx, n, C0 }) {
+  const { R, water } = ctx;
+  const ok = (k, wet = 2.5) => kind[k] === 0 && dWet[k] >= wet && edge[k] >= 14;
+  const near = (p, wet = 2.5) => nearest(n, P, p, (k) => ok(k, wet)) ?? C0;
+  if (ctx.headland) {
+    const toSea = [-ctx.landEdge[0], -ctx.landEdge[1]], room = Math.max(3, 0.1 * R);
+    let best = null, bv = -Infinity;
+    for (let k = 0; k < n; k++) {
+      if (!ok(k, room)) continue;
+      const p = P(k), v = p[0] * toSea[0] + p[1] * toSea[1];
+      if (v > bv) { bv = v; best = p; }
+    }
+    return best ?? near(C0);
+  }
+  if (ctx.cutLine) {
+    const line = densify(ctx.cutLine, 1), q = line.reduce((a, p) => (Math.hypot(p[0] - C0[0], p[1] - C0[1]) < Math.hypot(a[0] - C0[0], a[1] - C0[1]) ? p : a));
+    return near(add(q, mul(ctx.cliffAway, -3)));
+  }
+  if (ctx.form === "island" && ctx.island) {
+    const c = centroid(ctx.island);
+    if (inside(c, ctx.island) && ok(idx(c), 1.5)) return c;
+  }
+  if (ctx.form === "meeting" && ctx.rivers.length > 1) {
+    // (in the fork between the joining river and the main one above the meeting)
+    const [main, trib] = ctx.rivers, E = trib.path.at(-1);
+    const up = (path) => { const d = densify(path, 0.5); let s = 0; for (let i = d.length - 2; i >= 0; i--) { s += Math.hypot(d[i + 1][0] - d[i][0], d[i + 1][1] - d[i][1]); if (s >= 8) return d[i]; } return d[0]; };
+    const md = densify(main.path, 0.5), j = md.reduce((b, p, i) => (Math.hypot(p[0] - E[0], p[1] - E[1]) < Math.hypot(md[b][0] - E[0], md[b][1] - E[1]) ? i : b), 0);
+    const a = up(trib.path), b = up(md.slice(0, j + 1));
+    const ua = norm([a[0] - E[0], a[1] - E[1]]), ub = norm([b[0] - E[0], b[1] - E[1]]), bis = norm(add(ua, ub));
+    const half = Math.acos(Math.max(-1, Math.min(1, ua[0] * ub[0] + ua[1] * ub[1]))) / 2;
+    const d = Math.min(0.5 * R, (widestOf(main) / 25 / 2 + 5) / Math.max(0.2, Math.sin(half)));
+    const s = add(E, mul(bis, d));
+    return ok(idx(s)) ? s : near(s);
+  }
+  if (ctx.form === "loop") return near(C0);
+  if (water === "estuary" && ctx.river) return near(ctx.river.path.at(-1));
+  if (ctx.sea || ctx.lake) return nearest(n, P, C0, (k) => ok(k) && dWet[k] <= 4.5) ?? near(C0);
+  if (ctx.river) {
+    // (inside its sharpest bend near the middle; on gentle water, at a ford nearest the middle)
+    const d = densify(ctx.river.path, 1), half = widestOf(ctx.river) / 25 / 2;
+    let best = -1, turn = 0;
+    for (let i = 6; i < d.length - 6; i++) {
+      if (Math.hypot(d[i][0] - C0[0], d[i][1] - C0[1]) > 0.8 * R) continue;
+      const u = norm([d[i][0] - d[i - 6][0], d[i][1] - d[i - 6][1]]), v = norm([d[i + 6][0] - d[i][0], d[i + 6][1] - d[i][1]]);
+      const t = Math.atan2(u[0] * v[1] - u[1] * v[0], u[0] * v[0] + u[1] * v[1]);
+      if (Math.abs(t) > Math.abs(turn)) { turn = t; best = i; }
+    }
+    if (best >= 0 && Math.abs(turn) > 0.25) {
+      const u = norm([d[best + 1][0] - d[best - 1][0], d[best + 1][1] - d[best - 1][1]]), inner = turn > 0 ? [-u[1], u[0]] : [u[1], -u[0]];
+      const s = add(d[best], mul(inner, half + 4.5));
+      return ok(idx(s)) ? s : near(s);
+    }
+    return nearest(n, P, C0, (k) => ok(k) && dWet[k] <= 4.5) ?? near(C0);
+  }
+  // (open ground: the highest near the middle)
+  const T = ctx.terrain;
+  if (!T) return near(C0);
+  let best = null, bv = -Infinity;
+  for (let k = 0; k < n; k++) {
+    const p = P(k), dist = Math.hypot(p[0] - C0[0], p[1] - C0[1]);
+    if (dist > 0.35 * R || !ok(k)) continue;
+    const v = T.at(p[0], p[1]) / (T.rise || 1) - 0.6 * (dist / (0.35 * R));
+    if (v > bv) { bv = v; best = p; }
+  }
+  return best ?? near(C0);
+}
+
+const norm = (v) => { const l = Math.hypot(v[0], v[1]) || 1; return [v[0] / l, v[1] / l]; };

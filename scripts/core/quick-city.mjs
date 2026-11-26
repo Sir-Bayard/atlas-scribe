@@ -13,7 +13,7 @@ import { watermill, windmill } from "./mills.mjs";
 import { marshOf, terrainOf, waterOf } from "./terrain.mjs";
 import { avenue, bandAround, countryClear, landmarks, ringFields } from "./countryside.mjs";
 import { farmForm } from "./layout/settlement.mjs";
-import { cityOutline, cityWater, cliffAndGates, wards, cityDistricts, cityGreens, wallsAndHarbor, outsideTheWalls } from "./city-steps/index.mjs";
+import { cityOutline, cityWater, placeCliff, cityGrowth, wards, cityDistricts, cityGreens, wallsAndHarbor, outsideTheWalls } from "./city-steps/index.mjs";
 
 /**
  * Per size: the map in squares, the wall's mean radius, the wards wanted, pixels a square (so the image stays under
@@ -220,11 +220,14 @@ export function simplify(path, tol) {
  */
 export function cityPlan(choices, seed, dirs = null, census = null) {
   const ctx = { choices, seed, dirs, census };
+  // Its land first: its water and cliff laid out around the middle of the map, as a city there would have them
   cityOutline(ctx);
   cityWater(ctx);
   // (its ground, from its water: where its heights are, for the citadel and the nobles, terrain.mjs)
   ctx.terrain = terrainOf({ seed, terrain: { ground: choices.ground } }, { W: ctx.W, H: ctx.H, water: waterOf(ctx.features) });
-  cliffAndGates(ctx);
+  placeCliff(ctx);
+  // Then the city grown over it from where it was founded, its roads and its wall
+  cityGrowth(ctx);
   wards(ctx);
   cityDistricts(ctx);
   cityGreens(ctx);
@@ -601,9 +604,11 @@ export function countryside({ choices, counted = null, C, R, W, H, wallPoly, wal
     mixed: [["closes", "strips", "pasture"], ["closes", null, null]],
     woodland: [["closes", "strips", null], ["closes", null, null]],
   }[choices.surroundings] ?? [["closes", "strips", "farms"], ["closes", null, null]];
-  sorted.forEach((rd, k) => {
-    const next = sorted[(k + 1) % sorted.length];
-    const a0 = rd.angle, a1 = next.angle + (next.angle <= rd.angle ? 2 * Math.PI : 0);
+  let kept = null;
+  const roomless = () => (kept ??= [...builtUp, ...wet, ...bands(roads.map((rd) => ({ path: rd.path, half: 2.5 }))), ...farms.map((c) => [[c[0] - 3.5, c[1] - 3.5], [c[0] + 3.5, c[1] - 3.5], [c[0] + 3.5, c[1] + 3.5], [c[0] - 3.5, c[1] + 3.5]])]);
+  // (one road out: the country around split into two halves at it, each its own wedge, so neither rings the city)
+  const spans = sorted.length === 1 ? [[sorted[0].angle, sorted[0].angle + Math.PI], [sorted[0].angle + Math.PI, sorted[0].angle + 2 * Math.PI]] : sorted.map((rd, k) => { const next = sorted[(k + 1) % sorted.length]; return [rd.angle, next.angle + (next.angle <= rd.angle ? 2 * Math.PI : 0)]; });
+  spans.forEach(([a0, a1]) => {
     const keep = r.next();
     const rough = choices.surroundings === "woodland" ? keep > 0.3 : keep > 0.8; // not every wedge: some stay rough
     const arc = [];
@@ -613,11 +618,14 @@ export function countryside({ choices, counted = null, C, R, W, H, wallPoly, wal
     const big = pieces.reduce((a, b) => (!a || area(b) > area(a) ? b : a), null);
     if (!big || area(big) < 120) return;
     const shape = tidyRing(outline(big));
-    if (shape.length >= 3 && !polygonCrossesItself(shape)) out.push(...ringFields({ shape, id: `fields-${compass((a0 + a1) / 2)}`, rings: bandRings, uses: USES[rough ? 1 : 0] }).map((f) => ({ ...f, shape: tidyRing(f.shape) })).filter((f) => f.shape.length >= 3 && !polygonCrossesItself(f.shape)));
+    // (a piece the layout would leave nothing of, once it keeps the water, the built ground, the roads and the farmyards
+    // clear, left out)
+    if (shape.length >= 3 && !polygonCrossesItself(shape)) out.push(...ringFields({ shape, id: `fields-${compass((a0 + a1) / 2)}`, rings: bandRings, uses: USES[rough ? 1 : 0] }).map((f) => ({ ...f, shape: tidyRing(f.shape) })).filter((f) => f.shape.length >= 3 && !polygonCrossesItself(f.shape) && difference([f.shape], roomless()).reduce((t, q) => t + area(q), 0) >= 50));
   });
   // Ids made unique (two wedges on one side)
-  const seenId = new Map();
-  for (const f of out) { const n = (seenId.get(f.id) ?? 0) + 1; seenId.set(f.id, n); if (n > 1) f.id = `${f.id}-${n}`; }
+  // (a later one numbered on past any id already taken, its own numbered ones too)
+  const taken = new Set();
+  for (const f of out) { let id = f.id; for (let n = 2; taken.has(id); n++) id = `${f.id}-${n}`; f.id = id; taken.add(id); }
 
   // Woods toward the edges, clear of everything
   const woods = [];
@@ -861,10 +869,15 @@ export const biggest = (ps) => (ps ?? []).reduce((a, b) => (!a || area(b) > area
  */
 export function openRun(poly, line) {
   const n = poly.length, on = poly.map((p) => distToPath(p, line) < 0.15);
-  const start = on.findIndex((v, i) => v && !on[(i + 1) % n]);
-  if (start < 0) return null;
-  const path = [poly[start]];
-  for (let k = 1; k <= n; k++) { const i = (start + k) % n; path.push(poly[i]); if (on[i]) break; }
+  // (the longest stretch off the line, so a little jog where the outline meets it twice isn't taken for the wall)
+  let path = null;
+  for (let start = 0; start < n; start++) {
+    if (!on[start] || on[(start + 1) % n]) continue;
+    const run = [poly[start]];
+    for (let k = 1; k <= n; k++) { const i = (start + k) % n; run.push(poly[i]); if (on[i]) break; }
+    if (!path || pathLen(run) > pathLen(path)) path = run;
+  }
+  if (!path) return null;
   // The inside is on its left when a point just left of its first stretch's middle lies inside
   const [a, b] = path, l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, m = [(a[0] + b[0]) / 2 + ((b[1] - a[1]) / l) * 0.3, (a[1] + b[1]) / 2 - ((b[0] - a[0]) / l) * 0.3];
   return { path, side: inside(m, poly) ? "right" : "left" };

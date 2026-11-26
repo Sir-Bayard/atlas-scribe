@@ -1,7 +1,7 @@
 // One step of making a city's plan from Quick Start's choices (quick-city.mjs, cityPlan): ctx holds what the steps share.
 import { CITY_SHAPES, citySize, CITY_WATER, RIVER_FORMS, SHAPE_FORMS, SHAPE_WATER, TAU, add, dirOf, mul, pt, toEdge } from "../quick-city.mjs";
 import { rng } from "../rng.mjs";
-import { offset, signedArea, union } from "../lots/poly.mjs";
+import { signedArea, union } from "../lots/poly.mjs";
 import { biggest } from "../quick-city.mjs";
 import { OUTPUT_LIMITS } from "../plan.mjs";
 
@@ -92,16 +92,16 @@ export function cityOutline(ctx) {
     return pt(add(C, mul(dirOf(a), wallAt(a) * r.range(0.97, 1.03))));
   });
 
-  // A headland's land: the strip along its landward edge, the neck and the head the city stands on (its shore a
-  // square inside the wall, so the wall stands in the water but where it crosses the neck)
-  ctx.headland = head ? head.land(ctx.wallPoly) : null;
+  // A headland's land: the strip along its landward edge, the neck and the head the city stands on (a little bigger
+  // than the city laid out on it)
+  ctx.headland = head ? head.land() : null;
 
 }
 
 /**
  * A headland's layout: the city's middle out toward the sea, the map grown where it must be for open water past
- * its tip and sides and room for the neck behind it: { C, radiusAt, land(wallPoly), W, H }, land the strip along the
- * landward edge, the neck back to it and the head inside the wall.
+ * its tip and sides and room for the neck behind it: { C, radiusAt, land(), W, H }, land the strip along the
+ * landward edge, the neck back to it and the head, a little bigger than the city laid out on it.
  */
 function headlandOf(ctx, radiusAt) {
   const { R, sp } = ctx, edge = ctx.landEdge, toSea = [-edge[0], -edge[1]], V = [-toSea[1], toSea[0]];
@@ -131,7 +131,7 @@ function headlandOf(ctx, radiusAt) {
   const strip = A * fs, neck = A * fn;
   const uc = strip + neck + along, vc = B / 2 + sp.range(-0.05, 0.05) * B;
   const C = at(uc, vc);
-  const land = (wallPoly) => {
+  const land = () => {
     // (the strip: its shore wavering a little)
     const shore = [];
     for (let v = -2; v <= B + 2; v += 6) shore.push(at(strip + sp.range(-0.025, 0.025) * A, v));
@@ -143,7 +143,14 @@ function headlandOf(ctx, radiusAt) {
       sides[0].push(at(u, vc + w)); sides[1].push(at(u, vc - w));
     }
     const neckPoly = [...sides[0], ...sides[1].reverse()];
-    const headPoly = biggest(offset([wallPoly], -2)) ?? wallPoly;
+    // (the head: a little more than the city laid out on it needs, its shore wavering in coves and points, so the city
+    // grown from its tip stops short of the neck and its wall crosses the head)
+    const waves = [[sp.range(0.025, 0.05), 3], [sp.range(0.02, 0.04), 5], [sp.range(0.01, 0.025), 8]].map(([amp, k]) => [amp, k, sp.next() * TAU]);
+    const reach = fk < 1 ? (a) => shaped(a) * fk : shaped;
+    const headPoly = Array.from({ length: 96 }, (_, k) => {
+      const a = (k / 96) * TAU;
+      return add(C, mul(dirOf(a), reach(a) * (1.05 + waves.reduce((s, [amp, n, ph]) => s + amp * Math.sin(n * a + ph), 0)) - 1));
+    });
     // (each wound the same way, so the union joins them)
     const wound = (q) => (signedArea(q) < 0 ? [...q].reverse() : q);
     return biggest(union([stripPoly, neckPoly, headPoly].map(wound)));

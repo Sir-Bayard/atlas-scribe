@@ -17,7 +17,7 @@ export function outsideTheWalls(ctx) {
   const label = { at: pt([Math.max(6, Math.min(W - 6, C[0])), Math.max(1.5, top - 3)]) };
 
   return {
-    W, H, px: S.px, center: C, rings: ctx.rings, walls: ctx.walls, wallPoly: ctx.wallPoly, ringPoly, river: ctx.form, shape: ctx.cliff || shape !== "cliff" ? shape : "compact",
+    W, H, px: S.px, center: C, site: ctx.site ?? C, rings: ctx.rings, walls: ctx.walls, wallPoly: ctx.wallPoly, ringPoly, river: ctx.form, shape: ctx.cliff || shape !== "cliff" ? shape : "compact",
     features: [
       ...(ctx.cliff ? [ctx.cliff] : []),
       ...roads.map(({ angle, ...rd }) => rd),
