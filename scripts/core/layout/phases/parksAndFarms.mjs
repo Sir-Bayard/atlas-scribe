@@ -19,7 +19,7 @@ export function parksAndFarms(ctx) {
   for (const f of plan.features.filter((f) => f.type === "area" && f.class === "farmstead")) {
     const r = streamFor(f.id);
     const before = items.length;
-    notes.push(...fillFarmstead({ area: f, r, free, addBuilding: (b, id, br) => addBuilding(b, id, br, f.id), items }));
+    notes.push(...fillFarmstead({ area: f, r, free, addBuilding: (b, id, br) => addBuilding(b, id, br, f.id), items, ftPerSquare: plan.size.ftPerSquare }));
     const yard = items.slice(before).find((i) => i.class === "farmyard");
     if (yard) {
       space.reserved.push(grow(yard.poly, 0.35));

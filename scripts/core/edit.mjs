@@ -84,6 +84,7 @@ export const FIELD_TEXT = {
   "building.subject": { label: "Subject", help: "On a street map whose neighbors are roofs only, this building is drawn in full", more: true },
   "building.tower": { label: "Tower", help: "Drawn as a tower: a flat roof inside a parapet (a round one too, if its roof form is flat)", more: true },
   "building.crenels": { label: "Battlements", help: "A tower's parapet notched as battlements", more: true },
+  "building.ruin": { label: "Ruin", help: "Drawn as a roofless ruin: its walls broken, rubble inside", more: true },
   "building.chimneyAt": { hidden: true },
   "district.notables": { hidden: true }, // (Quick Start's: a temple, inn or smithy asked for or left out)
   "district.anchorToward": { hidden: true },
@@ -176,6 +177,7 @@ export const FIELD_TEXT = {
   "area.fieldSize": { label: "Field size", help: "About how big a field (or a furlong of strips) is, in feet", auto: "by system" },
   "area.border": { label: "Border", help: "What bounds its fields, or a cemetery: a hedge, a drystone wall or nothing", auto: "by seed" },
   "area.coverage": { label: "Cultivated", help: "The share of its fields that are farmed; the rest is grass (0 to 1)", auto: "0.65" },
+  "area.form": { label: "Farmstead form", names: { ell: "house and barn at a right angle", row: "house and byre end to end", court: "around a yard", pair: "facing across a yard" }, help: "How its house and barns stand", auto: "house and barn at a right angle" },
 
   "height.height": { label: "Height", help: "In feet: how far its ground stands above the ground around it (below zero, a hollow). A token's elevation follows it on the scene" },
   "height.edge": { label: "Edge", names: { cliff: "a cliff", bank: "a steep bank", slope: "a walkable slope" }, help: "How its edge comes down. A cliff stops walkers (they climb, leap or fly); a bank or slope slows them", auto: "a bank for 5 ft or less, else a cliff" },

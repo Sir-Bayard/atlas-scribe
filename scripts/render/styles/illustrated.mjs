@@ -10,6 +10,8 @@ import { dress } from "./furniture.mjs";
 import { fallbackColor } from "../../core/roles.mjs";
 import { roofFacets, outlineOf } from "../roofs.mjs";
 import { paintRelief } from "../relief.mjs";
+import { hachureGround, shadeGround } from "../ground.mjs";
+import { paintRuin, paintGibbet } from "../ruin.mjs";
 import { paintRiverbed } from "../riverbed.mjs";
 import { offset, union, difference, intersect, bands, shapes } from "../../core/lots/poly.mjs";
 import { wayDirectionAt, paintRows, tangentBand } from "./textured.mjs";
@@ -193,6 +195,9 @@ export function paint(ctx) {
     g.strokeStyle = rgb(P.ink, 0.3); g.lineWidth = Math.max(1, pp * 0.025); outline(); g.stroke();
   }
 
+  // The ground's steep slopes hachured, under the town and the water (render/ground.mjs)
+  const tile = { X, Y, pp, x0, y0, w: W / pp, h: H / pp };
+  hachureGround(g, L.ground, { ...tile, color: P.ink });
   // The built-up ground: every town and city district one pale mass (a village's a lighter wash of it)
   // Hills, mountains and marshes, over the fields and under the town
   paintRelief(g, L.items, { X, Y, pp, near: (b) => b[2] >= x0 - 1 && b[3] >= y0 - 1 && b[0] <= x0 + W / pp + 1 && b[1] <= y0 + H / pp + 1, colors: { ink: rgb(P.ink), light: rgb(P.paper), shade: "rgb(64,52,40)", stone: rgb(P.stone), stoneInk: rgb(P.ink, 0.8), water: rgb(P.water), waterInk: rgb(P.waterInk), reed: rgb(P.canopyInk), marsh: rgb(mixA(P.land, P.water, 0.35)) } });
@@ -424,6 +429,8 @@ export function paint(ctx) {
   }
 
   // Buildings: a soft shadow, roofs in two tones (the sunlit slopes paler), inked eaves and ridges
+  // The ground's light and shade over everything but the roofs and trees, faint unless it's steep
+  shadeGround(g, L.ground, { ...tile, shade: inked ? [60, 60, 60] : [54, 44, 70], light: P.paper });
   progress(0.6, "Roofs");
   // (only what reaches this tile: a big map is painted tile by tile)
   const tx0 = x0 - 1, ty0 = y0 - 1, tx1 = x0 + W / pp + 1, ty1 = y0 + H / pp + 1;
@@ -431,6 +438,7 @@ export function paint(ctx) {
   const buildings = items("building").filter((b) => here(b.cx, b.cy, Math.hypot(b.len, b.dep) / 2 + 1));
   g.fillStyle = P.shadow;
   for (const b of buildings) {
+    if (b.ruin) continue; // (a ruin, roofless, casts none)
     const sh = 0.14 + 0.12 * (b.tall || 0);
     g.save(); g.translate(X(b.cx) + sh * 0.35 * pp, Y(b.cy) - sh * pp); g.rotate((b.rot * Math.PI) / 180);
     if (b.round) { g.beginPath(); g.arc(0, 0, (Math.min(b.len, b.dep) * pp) / 2, 0, 2 * Math.PI); g.fill(); }
@@ -438,6 +446,8 @@ export function paint(ctx) {
     g.restore();
   }
   for (const b of buildings) {
+    // (a ruin: no roof, its broken walls and rubble)
+    if (b.ruin) { paintRuin(g, b, { X, Y, pp, wall: rgb(mixA(P.stone, P.ink, 0.45)), top: rgb(mixA(P.stone, P.paper, 0.15)), rubble: rgb(mixA(P.stone, P.ink, 0.3), 0.9), floor: rgb(mixA(P.stone, P.land ?? P.paper, 0.5), 0.75), ink: rgb(P.ink, 0.85) }); continue; }
     const th = (b.rot * Math.PI) / 180, c = Math.cos(th), sn = Math.sin(th);
     const facets = roofFacets(b);
     let roof = tame(col(`roof.${b.roof}`), 0.2, P.paper);
@@ -497,6 +507,8 @@ export function paint(ctx) {
   }
   // (only the bigger things a map like this would show: wells, carts and the like as small inked dots; clutter left out)
   const SHOWN = new Set(["well", "cart", "wagon", "statue", "shrine", "crane", "obelisk", "hay", "sundial"]);
+  // (loose stones the plan places, a quarry's boulders or a ruin's fallen blocks: small inked stones)
+  for (const p of items("prop").filter((p) => (p.class === "boulder" || p.class === "rock") && !p.felled)) { const rad = (p.class === "boulder" ? 0.22 : 0.14) * Math.min(1.6, p.scale ?? 1); dot(p.x, p.y, rad + 0.04, rgb(P.ink, 0.75)); dot(p.x, p.y, rad, rgb(mixA(P.stone, P.ink, 0.18))); }
   // A maypole: its pole, and its ribbons out to a ring
   for (const p of items("prop").filter((p) => p.class === "maypole")) {
     const rad = (0.6 * (p.scale ?? 1)) / 2;
@@ -506,6 +518,7 @@ export function paint(ctx) {
     g.restore();
     dot(p.x, p.y, 0.09, rgb([150, 116, 82]));
   }
+  for (const p of items("prop", "gibbet")) paintGibbet(g, p, { X, Y, pp, wood: rgb(mixA([120, 92, 64], P.ink, inked ? 0.6 : 0.15)), iron: rgb(P.ink, 0.9), shadow: rgb(P.ink, 0.18) });
   for (const p of items("prop").filter((p) => SHOWN.has(p.class))) { dot(p.x, p.y, 0.16 * (p.scale ?? 1) + 0.04, rgb(P.ink, 0.8)); dot(p.x, p.y, 0.16 * (p.scale ?? 1), rgb(mixA(P.stone, P.paper, 0.2))); }
   // (a cleared wood's stumps, logs and woodpiles: specks of cut wood)
   for (const p of items("prop").filter((p) => p.felled)) dot(p.x, p.y, p.class === "stump" ? 0.05 : 0.08, rgb([128, 98, 66], 0.9));

@@ -855,6 +855,16 @@ function crane(L, r) {
 function grave(L, r) {
   return sprite(2, 3, (g, w, h) => { g.strokeStyle = L.stone[0]; g.lineWidth = w * 0.06; g.strokeRect(w * 0.2, h * 0.13, w * 0.6, h * 0.74); if (L.ink) { g.strokeStyle = L.ink; g.lineWidth = 1.5; g.strokeRect(w * 0.17, h * 0.1, w * 0.66, h * 0.8); g.strokeRect(w * 0.23, h * 0.16, w * 0.54, h * 0.68); } });
 }
+/** A gibbet from above: its post, the arm out from it down the map and the iron cage hanging at its end (2 by 3). */
+function gibbet(L, r) {
+  return sprite(2, 3, (g, w, h) => {
+    finish(g, L, roundRect(g, w * 0.36, h * 0.06, w * 0.28, w * 0.28, 4), L.wood[1]);
+    finish(g, L, roundRect(g, w * 0.44, h * 0.12, w * 0.12, h * 0.7, 3), L.wood[0]);
+    g.strokeStyle = L.ink ?? "#2e2a28"; g.lineWidth = w * 0.05;
+    g.strokeRect(w * 0.3, h * 0.66, w * 0.4, h * 0.22);
+    g.beginPath(); g.moveTo(w / 2, h * 0.66); g.lineTo(w / 2, h * 0.88); g.stroke();
+  });
+}
 /** A topiary: a neatly clipped round bush (2 by 2). */
 function topiary(L, r, season) {
   const [d, l] = L.leaf[season === "autumn" ? "summer" : season] ?? L.leaf.summer;
@@ -1141,7 +1151,7 @@ function drawOne(role, variant, look) {
     if (b === "stall") return stall(L, r, 2); if (b === "stall-long") return stall(L, r, 3); if (b === "sails") return sails(L, r); if (b === "waterwheel") return waterwheel(L, r);
     if (b === "boat" || b === "ship") return boat(L, r, b === "ship"); if (b === "sail") return sail(L, r);
     if (b === "maypole") return maypole(L, r); if (b === "sundial") return sundial(L, r);
-    if (b === "cross" || b === "standing-stone") return obelisk(L, r); if (b === "crane") return crane(L, r); if (b === "grave") return grave(L, r);
+    if (b === "cross" || b === "standing-stone") return obelisk(L, r); if (b === "gibbet") return gibbet(L, r); if (b === "crane") return crane(L, r); if (b === "grave") return grave(L, r);
     if (b === "topiary") return topiary(L, r, s); if (b === "firewood") return firewood(L, r); if (b === "planks") return plankStack(L, r); if (b === "sacks") return sacks(L, r);
     if (b === "rack") return rack(L, r); if (b === "pots") return pots(L, r); if (b === "anvil") return metalThing(L, r, "anvil", 1, 1); if (b === "cannonballs") return cannonballs(L, r);
     if (b === "cogs") return cog(L, r); if (b === "cauldron") return cauldron(L, r); if (b === "trough") return trough(L, r, 2, 1, L.ink ? "#b3ccd1" : "#3b5a66"); if (b === "cairn") return cairn(L, r, w ? [2, 1] : [1, 2]); if (b === "sledge") return sledge(L, r);

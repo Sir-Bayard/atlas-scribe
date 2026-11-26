@@ -1,5 +1,6 @@
 // One phase of laying out a plan (layout/index.mjs, layoutPlan): ctx holds what the phases share.
 import { labelsOf } from "../../labels.mjs";
+import { terrainOf, waterOf } from "../../terrain.mjs";
 import { normalize } from "../../plan.mjs";
 import { bbox, polygonsOverlap, shapeToPolygon } from "../../geom.mjs";
 import { rng } from "../../rng.mjs";
@@ -21,6 +22,8 @@ export function readPlan(ctx) {
   for (const f of plan.features) if (f.type === "district") { if (battle) f.battleScale = true; else delete f.battleScale; }
   const ft = (v) => (v == null ? null : v / sq); ctx.ft = ft;
   const [W, H] = plan.size.squares; ctx.H = H; ctx.W = W;
+  // (a settlement's ground: its height field, from its seed, its ground kind and its water; flat without one)
+  ctx.terrain = plan.kind === "settlement" ? terrainOf(plan, { W, H, water: waterOf(plan.features, sq) }) : null;
   const notes = []; ctx.notes = notes;
   const items = []; ctx.items = items;
   // Labels: placed, or following their district or area (as the window and the scene place them)

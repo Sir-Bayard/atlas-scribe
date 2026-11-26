@@ -1,5 +1,5 @@
 // One step of making a city's plan from Quick Start's choices (quick-city.mjs, cityPlan): ctx holds what the steps share.
-import { TAU, add, apart, biggest, crossings, densify, dirOf, distToPath, inside, mul, onMapRuns, outline, pathsCross, pt, segCross, simplify, wander, widestOf } from "../quick-city.mjs";
+import { TAU, add, apart, biggest, crossings, densify, dirOf, distToPath, easeOverGround, inside, mul, onMapRuns, outline, pathsCross, pt, segCross, simplify, wander, widestOf } from "../quick-city.mjs";
 import { area, bands, difference } from "../lots/poly.mjs";
 import { cliffOf, cliffWidth, offsetLine } from "../cliffs.mjs";
 
@@ -59,7 +59,8 @@ export function cliffAndGates(ctx) {
     for (const f of [0.33, 0.66]) inner.push(add(add(C, mul(U, wallAt * f)), mul(V, r.range(-0.8, 0.8))));
     const gate = add(C, mul(U, wallAt * 1.06));
     inner.push(gate);
-    const outer = wander(r, gate, dirOf(a + r.range(-0.1, 0.1)), W, H, { step: r.range(7, 10), amp: r.range(1, 2) });
+    // (eased around the ground's rises on its way out)
+    const outer = easeOverGround(wander(r, gate, dirOf(a + r.range(-0.1, 0.1)), W, H, { step: r.range(7, 10), amp: r.range(1, 2) }), ctx.terrain, W, H);
     return [...inner, ...outer.slice(1)].map(pt);
   };
   // (and never runs along a river within its banks for longer than crossing it takes)

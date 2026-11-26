@@ -83,6 +83,7 @@ export const TOOLS = [
   { id: "crane", label: "Crane", icon: "fa-person-digging", geometry: "point", make: { type: "prop", class: "crane" } },
   { id: "cairn", label: "Cairn", icon: "fa-cubes-stacked", geometry: "point", make: { type: "prop", class: "cairn" } },
   { id: "standing-stone", label: "Standing stone", icon: "fa-grip-lines-vertical", geometry: "point", make: { type: "prop", class: "standing-stone" } },
+  { id: "gibbet", label: "Gibbet", icon: "fa-skull", geometry: "point", make: { type: "prop", class: "gibbet" } },
   { id: "sledge", label: "Sledge", icon: "fa-sleigh", geometry: "point", make: { type: "prop", class: "sledge" } },
   { id: "cave", label: "Cave", icon: "fa-dungeon", geometry: "shape", make: { type: "area", class: "cave" } },
   { id: "dungeon", label: "Dungeon", icon: "fa-door-closed", geometry: "shape", make: { type: "area", class: "dungeon" } },

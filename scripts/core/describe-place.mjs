@@ -3,6 +3,8 @@
  * fixed set of words with no AI, shown as chips the GM can take out. "A walled port city with a cathedral, a citadel
  * and no slums" reads as a city on a sea coast, a cathedral at its center, a citadel, and no poor quarter. Pure.
  */
+import { GROUND_LABELS } from "./terrain.mjs";
+import { LANDMARKS, LANDMARK_LABELS } from "./countryside.mjs";
 import { sizeOf, peopleText, PEOPLE_RANGE } from "./census.mjs";
 import { QUICK_LABELS, QUARTERS, CENTERS, QUICK_HIGH_LABELS } from "./quick.mjs";
 
@@ -18,7 +20,17 @@ const WORDS = {
   shape: { compact: ["compact", "round", "circular"], lobed: ["lobed", "uneven", "irregular"], promontory: ["promontory", "peninsula", "headland", "cape"], shore: ["along the shore", "along the river", "strung out", "long and thin"], cliff: ["cliff", "cliffs", "escarpment", "clifftop", "bluff"] },
 };
 /** High ground along an edge (a village's or town's). */
-const HIGH_WORDS = { hills: ["hills", "hilly", "hillside", "foothills", "high ground"], mountains: ["mountains", "mountain", "mountainous", "peaks"] };
+/** The ground under a place (terrain.mjs). */
+const GROUND_WORDS = { flat: ["flat", "level ground", "flat ground"], rolling: ["rolling", "undulating", "gentle hills", "rolling hills"], hilly: ["hilly", "on a hill", "on a hilltop", "hilltop", "on a slope", "steep hills", "steep slopes", "hill town", "on the hills", "climbing a hill"] };
+const LANDMARK_WORDS = {
+  quarry: ["quarry", "quarries", "stone pit"],
+  "windmill-hill": ["windmill hill", "windmill on a hill", "mill hill"],
+  shrine: ["wayside shrine", "roadside shrine", "shrine by the road", "wayside cross"],
+  "ruined-tower": ["ruined tower", "tower ruin", "old tower", "ruined keep"],
+  gallows: ["gallows", "gibbet", "gallows hill"],
+  hamlet: ["hamlet across the river", "hamlet across a bridge", "hamlet over the bridge", "hamlet across the bridge", "second village", "second hamlet"],
+};
+const HIGH_WORDS = { hills: ["hills", "hillside", "foothills", "high ground"], mountains: ["mountains", "mountain", "mountainous", "peaks"] };
 /** A village's or town's buildings and places. */
 const HAS_WORDS = { temple: ["temple", "church", "chapel", "shrine"], inn: ["inn", "tavern", "pub", "alehouse"], smithy: ["smithy", "blacksmith", "forge", "smith"], cemetery: ["cemetery", "graveyard", "churchyard", "burial ground"], watermill: ["watermill", "water mill"], windmill: ["windmill", "wind mill"], walled: ["walled", "walls", "wall", "palisade", "stockade", "fortified", "fortifications"] };
 /** A city's quarters. */
@@ -107,8 +119,13 @@ export function readPlace(text = "", opts = {}) {
     chip("name", n, `Named ${n}`);
     used.push([named.index, named.index + named[0].length]);
   }
-  // (words inside the name aren't read as anything else)
-  const inName = (m) => named && m.at >= named.index && m.end <= named.index + named[0].length;
+  // (words inside the name, or inside a thing out in the country said by name, aren't read as anything else)
+  const inNameOnly = (m) => named && m.at >= named.index && m.end <= named.index + named[0].length;
+  let markHits = [];
+  const inName = (m) => inNameOnly(m) || markHits.some((x) => x.at <= m.at && x.end >= m.end);
+
+  // (things out in the country, said by name: read before the size, so "a hamlet across the river" isn't its size)
+  markHits = hits(LANDMARK_WORDS).filter((x) => !inNameOnly(x));
 
   // Size first: the rest depends on it
   const size = (() => {
@@ -184,9 +201,30 @@ export function readPlace(text = "", opts = {}) {
     chip(k, v, QUICK_LABELS[k][v]);
   }
 
+  // Things out in the country: those said ("a quarry", "a gallows hill"); "no landmarks" says none
+  {
+    mark(Object.values(LANDMARK_WORDS).flat());
+    const asked = LANDMARKS.filter((k) => markHits.some((x) => x.value === k && !x.no));
+    const none = find("no landmarks").length > 0;
+    if (none) mark(["no landmarks"]);
+    // (a hamlet across the river asked for: a river, when no water's said)
+    if (asked.includes("hamlet") && !choices.water) { choices.water = "river"; chip("water", "river", QUICK_LABELS.water.river); }
+    if (asked.length) { choices.landmarks = asked; const words = asked.map((k) => LANDMARK_LABELS[k].toLowerCase()).join(", "); chip("landmarks", asked.join(","), words[0].toUpperCase() + words.slice(1)); }
+    else if (none) { choices.landmarks = "none"; chip("landmarks", "none", "Nothing out in the country"); }
+  }
+
+  // Its ground: the last said
+  {
+    const gh = hits(GROUND_WORDS).filter((x) => !x.no && !inName(x)).sort((a, b) => a.at - b.at);
+    mark(Object.values(GROUND_WORDS).flat());
+    if (gh.length) { const v = gh.at(-1).value; choices.ground = v; chip("ground", v, `${GROUND_LABELS[v]} ground`); }
+  }
+
   // High ground: mountains over hills when both are said; "no hills" says none
   {
-    const hh = hits(HIGH_WORDS).filter((x) => !inName(x));
+    // (not the hills of "rolling hills" or "gentle hills": those say its ground, read above)
+    const gw = hits(GROUND_WORDS).filter((x) => !inName(x));
+    const hh = hits(HIGH_WORDS).filter((x) => !inName(x) && !gw.some((g) => g.at <= x.at && g.end >= x.end));
     mark(Object.values(HIGH_WORDS).flat());
     const v = hh.some((x) => !x.no && x.value === "mountains") ? "mountains" : hh.some((x) => !x.no) ? "hills" : hh.length ? "none" : null;
     if (v && city && v !== "none") skipped.push({ label: v, why: "High ground along an edge is a village's or town's" });

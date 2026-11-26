@@ -58,10 +58,11 @@ function axisOf(roads) {
  * district: the plan feature (profile, bend, spacing, axis). poly: its polygon. roads: [{ path }] the plan's roads
  * touching it. water: [{ path, clear }]. radials: [{ at, radius, pull? }] radial squares (pull: how far, in street spacings, they turn the streets; 1.2 if left out). blocked: polygons streets stop
  * at (squares, yards, landmarks). gates: this district's gates (districtGates). borders: its edges shared with
- * other districts. ftPerSquare. r: the district's stream. Returns { streets: [{ path, kind, width, ends }],
+ * other districts. ftPerSquare. r: the district's stream. slope: the ground's rise, (x, y) -> [dh/dx, dh/dy]
+ * (core/terrain.mjs), or null. Returns { streets: [{ path, kind, width, ends }],
  * bridges, field } (in squares), or nothing for a hamlet.
  */
-export function streetsFor({ district, poly, roads, water = [], radials = [], blocked = [], gates = [], borders = [], ftPerSquare, r }) {
+export function streetsFor({ district, poly, roads, water = [], radials = [], blocked = [], gates = [], borders = [], ftPerSquare, r, slope = null }) {
   const type = typeOf(district);
   if (!type.streets) return { streets: [], bridges: [], field: null };
   const sq = (ft) => ft / ftPerSquare;
@@ -81,6 +82,7 @@ export function streetsFor({ district, poly, roads, water = [], radials = [], bl
     seed: r.int(2 ** 31),
     key: district.id,
     wobble: spacing * 1.3,
+    slope,
   });
   const passes = [{ kind: "street", spacing, minLength: spacing * 0.6, bridge: type.streets.bridge ?? null }];
   // The back lanes' depth: from the street's center to the lane's, so a plot of the type's depth fits between

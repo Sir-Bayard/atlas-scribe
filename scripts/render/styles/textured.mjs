@@ -8,6 +8,8 @@ import { fallbackColor } from "../../core/roles.mjs";
 import { PROP_SQUARES } from "../../core/plan.mjs";
 import { roofFacets, outlineOf } from "../roofs.mjs";
 import { paintRelief } from "../relief.mjs";
+import { hachureGround, shadeGround } from "../ground.mjs";
+import { paintRuin, paintGibbet } from "../ruin.mjs";
 import { paintRiverbed } from "../riverbed.mjs";
 import { offsetLine as shiftLine } from "../../core/cliffs.mjs";
 
@@ -388,6 +390,9 @@ export function paint(ctx) {
   const balks = items("boundary", "balk");
   if (balks.length) soft((k) => { for (const b of balks) strokeLine(k, b.path, 0.16); }, tex(`ground.${gb}.grassy`, 4), 0.05, 0.95);
 
+  // A settlement's steep slopes hachured, faint (render/ground.mjs)
+  const tile = { X, Y, pp, x0, y0, w: W / pp, h: H / pp };
+  hachureGround(g, L.ground, { ...tile, color: [52, 46, 36] });
   // Hills, mountains and marshes, over the fields
   paintRelief(g, L.items, { X, Y, pp, near: (b) => b[2] >= x0 - 1 && b[3] >= y0 - 1 && b[0] <= x0 + W / pp + 1 && b[1] <= y0 + H / pp + 1, contours: false, colors: { ink: "rgb(60,52,42)", light: "rgb(255,250,236)", shade: "rgb(30,28,40)", stone: winter ? "rgb(214,218,222)" : "rgb(150,144,134)", stoneInk: "rgba(50,46,40,0.7)", water: "rgb(78,110,118)", waterInk: "rgba(40,60,66,0.7)", reed: winter ? "rgb(150,140,110)" : "rgb(88,96,52)", marsh: winter ? "rgba(200,206,212,0.5)" : "rgba(84,98,64,0.45)" } });
   progress(0.12, "Yards and gardens");
@@ -880,6 +885,8 @@ export function paint(ctx) {
     if (w.face) soft((k) => { k.lineCap = "butt"; k.setLineDash([T * 0.22 * pp, T * 0.22 * pp]); strokeLine(k, offsetLine(w.face, w.path, T * 0.095), T * 0.12); k.setLineDash([]); }, "rgb(40,38,40)", 0, 0.85, "source-over", box);
   }
 
+  // The ground's light and shade over all but the roofs and trees
+  shadeGround(g, L.ground, { ...tile, shade: [30, 28, 44], light: [255, 248, 228], most: 0.2 });
   // Buildings: shadows first, then roofs
   progress(0.6, "Roofs");
   const buildings = items("building");
@@ -887,6 +894,7 @@ export function paint(ctx) {
   const reachB = 1 + Math.max(0, ...buildings.map((b) => Math.max(b.len, b.dep))) + 1.05 * Math.max(0, ...buildings.map((b) => 0.35 + 0.3 * (b.tall || 0)));
   if (buildings.length) soft((k) => {
     for (const b of buildings) {
+      if (b.ruin) continue; // (a ruin, roofless, casts none)
       const sh = 0.35 + 0.3 * (b.tall || 0);
       k.save(); k.translate(X(b.cx) + sh * 0.3 * pp, Y(b.cy) - sh * pp); k.rotate((b.rot * Math.PI) / 180);
       if (b.round) { k.beginPath(); k.arc(0, 0, (Math.min(b.len, b.dep) * pp) / 2, 0, 2 * Math.PI); k.fill(); }
@@ -897,6 +905,8 @@ export function paint(ctx) {
   const rs = (ROOF_SCALE * pp) / 50;
   for (const b of buildings) {
     if (!near(b.cx, b.cy, Math.max(b.len, b.dep))) continue;
+    // (a ruin: no roof, its broken walls and rubble)
+    if (b.ruin) { paintRuin(g, b, { X, Y, pp, wall: "rgb(128,122,112)", top: "rgb(196,190,178)", rubble: "rgba(150,144,134,0.9)", floor: "rgba(146,138,112,0.55)", ink: "rgba(40,36,30,0.55)" }); continue; }
     paintRoof(g, b, { x: X(b.cx), y: Y(b.cy), pp, art, season: s, texPx: rs * 1200, chimney: 0.3, sunLong });
   }
 
@@ -940,6 +950,7 @@ export function paint(ctx) {
       }
       continue;
     }
+    if (p.class === "gibbet" && !art("prop.gibbet", p.variant)) { if (near(p.x, p.y, size)) paintGibbet(g, p, { X, Y, pp, wood: "rgb(104,78,54)", iron: "rgb(46,42,40)", shadow: "rgba(25,35,55,0.3)", size }); continue; }
     if (p.class === "cross" && !art("prop.cross", p.variant)) { cross(p.x, p.y, size * (p.scale ?? 1), p.rot); continue; }
     // (no art for a maypole or sundial: drawn plain)
     if ((p.class === "maypole" || p.class === "sundial") && !art(`prop.${p.class}`, p.variant)) { plainProp(p.class, p.x, p.y, size * (p.scale ?? 1), p.rot); continue; }

@@ -58,6 +58,7 @@ export function fixedFeatures(ctx) {
       ...(poly ? { poly } : {}),
       ...(round ? { round: true } : {}),
       ...(b.tower ? { tower: true, ...(b.crenels ? { crenels: true } : {}), ...(b.flatRoof ? { flatRoof: b.flatRoof } : {}) } : {}),
+      ...(b.ruin ? { ruin: true } : {}), // (drawn roofless, its walls broken)
       ...(b.join ? { join: b.join } : {}), // a wing's ends that run into another roof (valleys there, no hip)
       ...(b.cut ? { cut: b.cut } : {}), // hips that start in from their corner, where a flush wing covers it
       // (a row house's stands on its ridge, near one end of it)

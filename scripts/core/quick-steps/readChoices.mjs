@@ -4,6 +4,8 @@ import { CITY_SHAPES, CITY_WATER, RIVER_FORMS, SHAPE_FORMS, SHAPE_WATER } from "
 import { rng } from "../rng.mjs";
 import { readDirections } from "../directions.mjs";
 import { censusOf } from "../census.mjs";
+import { GROUNDS } from "../terrain.mjs";
+import { LANDMARKS } from "../countryside.mjs";
 
 /** The choices: each one asked for, else picked from the seed; a city or metropolis is handed to cityQuick here. */
 export function readChoices(ctx) {
@@ -24,6 +26,15 @@ export function readChoices(ctx) {
     if (ctx.census.counts.walls && ctx.census.size === "town" && ctx.options.has?.walled === undefined) ctx.options = { ...ctx.options, has: { ...(ctx.options.has ?? {}), walled: true } };
   }
   if (RIVER_FORMS.includes(ctx.options.river)) choices.river = ctx.options.river;
+  // (its ground: gentle unless asked, terrain.mjs)
+  choices.ground = GROUNDS.includes(ctx.options.ground) ? ctx.options.ground : "gentle";
+  // (things worth a GM's notice out in the country: "none", those of countryside.mjs's LANDMARKS listed, else one to
+  // three by the seed)
+  // (a list written out, "quarry,gallows", read as a list)
+  const marks = typeof ctx.options.landmarks === "string" && ctx.options.landmarks !== "none" ? ctx.options.landmarks.split(",").map((k) => k.trim()) : ctx.options.landmarks;
+  if (marks === "none" || marks === false || (Array.isArray(marks) && !marks.length)) choices.landmarks = "none";
+  else if (Array.isArray(marks) && LANDMARKS.some((k) => marks.includes(k))) choices.landmarks = LANDMARKS.filter((k) => marks.includes(k));
+  const wantsHamlet = Array.isArray(choices.landmarks) && choices.landmarks.includes("hamlet") && !QUICK.water.includes(ctx.options.water);
   // (a center the size can't have: a well or a landmark's square becomes a square)
   if (!CENTERS[choices.size].includes(choices.center)) choices.center = "square";
   // A city's water left out is any a city can have, a stream is a river there; its outline the one asked for when it
@@ -31,7 +42,8 @@ export function readChoices(ctx) {
   if (CITIES.includes(choices.size)) {
     const asked = CITY_SHAPES.includes(ctx.options.shape) ? ctx.options.shape : null;
     // (a river form asked for means a river)
-    if (!QUICK.water.includes(ctx.options.water)) choices.water = RIVER_FORMS.includes(ctx.options.river) ? "river" : rng(seed, "quick", "city-water").pick(asked ? SHAPE_WATER[asked] : CITY_WATER);
+    // (and a hamlet across the river asked for, a river, when the water's left to the seed)
+    if (!QUICK.water.includes(ctx.options.water)) choices.water = RIVER_FORMS.includes(ctx.options.river) || wantsHamlet ? "river" : rng(seed, "quick", "city-water").pick(asked ? SHAPE_WATER[asked] : CITY_WATER);
     else if (choices.water === "stream") choices.water = "river";
     // (and with the river's form, when one is asked for)
     const fits = CITY_SHAPES.filter((k) => SHAPE_WATER[k].includes(choices.water) && !(choices.water === "river" && RIVER_FORMS.includes(ctx.options.river) && SHAPE_FORMS[k] && !SHAPE_FORMS[k].includes(ctx.options.river)));
@@ -43,6 +55,7 @@ export function readChoices(ctx) {
   // (a village or town by the sea or a lake has its shore; a river mouth is a city's, so one asked for there is a
   // river, as before)
   if (!PICK.water.includes(choices.water) && !SHORES.includes(choices.water)) choices.water = "river";
+  if (wantsHamlet && choices.water !== "river" && choices.water !== "stream") choices.water = "river";
   delete choices.river; // (a city's)
   delete choices.shape;
   // (a size scaled by its people: its map and districts by the side's scale, its square a little, its farms by count)

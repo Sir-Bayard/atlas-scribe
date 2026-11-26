@@ -5,6 +5,8 @@
  * grayed out with why. A choice left on Any, and a building or place neither said nor checked or cleared by hand, is
  * picked from the seed.
  */
+import { GROUNDS, GROUND_LABELS } from "../core/terrain.mjs";
+import { LANDMARKS, LANDMARK_LABELS } from "../core/countryside.mjs";
 import { QUICK, QUICK_LABELS, QUICK_ANY, QUICK_HIGH, QUICK_HIGH_LABELS, QUICK_WALLS, HAS, QUARTERS, quickLacks } from "../core/quick.mjs";
 import { readPlace } from "../core/describe-place.mjs";
 import { PEOPLE, PEOPLE_RANGE, DENSITIES, WALL_RING, largerSize, sizeOf, peopleText } from "../core/census.mjs";
@@ -52,10 +54,11 @@ export function settlementTabHTML(fill = null) {
       <div class="form-group" data-field="people"><label for="as-qs-people">People</label><input type="number" id="as-qs-people" name="s-people" step="1" placeholder="By its size" data-tooltip-text="How many people live there, from ${peopleText(PEOPLE_RANGE[0])} to ${peopleText(PEOPLE_RANGE[1])}: it sets the size and the ground the place covers; a city's wards, gates and cemeteries and a village's or town's farms follow it"></div>
       ${select("density", "Density", DENSITIES, DENSITY_LABELS, false).replace(ANY, "")}
     </div>
+    <div class="as-qs-two">${select("ground", "Ground", GROUNDS, GROUND_LABELS, false).replace(ANY, "").replace("<select ", '<select data-tooltip-text="How the land rises and falls under it: shaded, its steep slopes hachured; its streets follow the slopes" ')}${select("landmarks", "Out in the Country", ["none", ...LANDMARKS], { none: "Nothing", ...LANDMARK_LABELS }, true).replace(ANY, `<option value="">Any (One to Three by the Seed)</option>`).replace("<select ", '<select data-tooltip-text="Something worth a visit out past its fields; Describe It can ask for several" ')}</div>
     <div class="as-qs-two" data-for="town">${select("high", "High Ground", QUICK_HIGH, QUICK_HIGH_LABELS, false).replace(ANY, "").replace("<select ", '<select data-tooltip-text="Along the edge with the most room; mountains come with hills before them" ')}</div>
     <div class="form-group" data-for="town"><label id="as-qs-has">It Has</label><div class="as-qs-features" role="group" aria-labelledby="as-qs-has">${HAS.map((k) => box(`s-h-${k}`, HAS_LABELS[k])).join("")}<button type="button" class="as-qs-reset" data-tooltip-text="Back to what its size has" hidden>Reset</button></div></div>
     <div class="form-group" data-for="city"><label id="as-qs-quarters">Quarters</label><div class="as-qs-features" role="group" aria-labelledby="as-qs-quarters">${QUARTERS.map((k) => box(`s-q-${k}`, QUARTER_LABELS[k])).join("")}</div></div>
-    <div class="as-qs-two" data-for="city">${yesNo("citadel", "Citadel")}${select("walls", "Walls", QUICK_WALLS, WALL_LABELS, true).replace("<select ", '<select data-tooltip-text="Any: by its people; a ring left unwalled keeps a ring street" ')}</div>
+    <div class="as-qs-two" data-for="city">${yesNo("citadel", "Citadel")}${select("walls", "Walls", QUICK_WALLS, WALL_LABELS, true).replace(ANY, `<option value="">Any (by Its People)</option>`).replace("<select ", '<select data-tooltip-text="A second ring from about 12,000 people and a third from about 36,000; a ring left unwalled keeps a ring street where its wall stood" ')}</div>
     <div class="form-group" data-for="city"><label id="as-qs-outside">Also</label><div class="as-qs-features" role="group" aria-labelledby="as-qs-outside">${box("s-o-suburbs", "Suburbs")}${box("s-o-cemetery", "Cemeteries")}${box("s-o-mills", "Mills")}</div></div>
   </section>`;
 }
@@ -118,6 +121,12 @@ export function wireSettlementTab(root, fill = null) {
     // (a choice neither said nor set shows its first value, as the dialog always has; a city's river and outline Any)
     for (const k of ["size", "season", "water", "roads", "surroundings", "center", "river", "shape"]) el(`s-${k}`).value = known(k) ? value(k) ?? "" : QUICK_ANY.includes(k) ? "" : QUICK[k][0];
     el("s-high").value = known("high") ? value("high") ?? "none" : "none";
+    el("s-ground").value = known("ground") && GROUNDS.includes(value("ground")) ? value("ground") : "gentle";
+    // (several asked for in the Describe box: shown as they were said)
+    const marks = el("s-landmarks"), mv = known("landmarks") ? String(value("landmarks") ?? "") : "";
+    marks.querySelector("option[data-said]")?.remove();
+    if (mv.includes(",")) marks.insertAdjacentHTML("beforeend", `<option value="${esc(mv)}" data-said>${esc(titleCase(chipFor("landmarks")?.label ?? "As Described"))}</option>`);
+    marks.value = mv;
     // (people, said or typed, set the size, unless a size of another kind was said or set since: the later wins; the
     // box shows the size's own people as its hint, and Density is for people only)
     el("s-density").value = known("density") ? value("density") ?? "usual" : "usual";
@@ -270,7 +279,7 @@ export function wireSettlementTab(root, fill = null) {
   });
   el("name")?.addEventListener("input", () => setHand("name", el("name").value));
   // (a region's place: its choices as if set by hand, so the Describe box can still change them)
-  if (fill) for (const k of ["size", "season", "water", "roads", "surroundings", "river", "high", "name", "people"]) if (fill[k] !== undefined && fill[k] !== null) setHand(k, fill[k]);
+  if (fill) for (const k of ["size", "season", "water", "roads", "surroundings", "river", "high", "ground", "name", "people"]) if (fill[k] !== undefined && fill[k] !== null) setHand(k, fill[k]);
   // (what the region map decided of it: walls and a temple, a city's citadel)
   if (fill) { for (const [k, v] of Object.entries(fill.has ?? {})) if (HAS.includes(k)) setHand(`has.${k}`, !!v); if (fill.outside && "citadel" in fill.outside) setHand("outside.citadel", !!fill.outside.citadel); }
   draw();
@@ -283,6 +292,10 @@ export function wireSettlementTab(root, fill = null) {
     if (Number.isFinite(people) && people > 0) { o.people = Math.max(PEOPLE_RANGE[0], Math.min(PEOPLE_RANGE[1], Math.round(people))); o.density = el("s-density").value || "usual"; if (floor) o.sizeFloor = floor; }
     const size = el("s-size").value;
     if (!CITIES.includes(size) && el("s-high").value !== "none") o.high = el("s-high").value;
+    if (GROUNDS.includes(el("s-ground").value) && el("s-ground").value !== "gentle") o.ground = el("s-ground").value;
+    const mv = el("s-landmarks").value;
+    if (mv === "none") o.landmarks = "none";
+    else if (mv) o.landmarks = mv.split(",").filter((k) => LANDMARKS.includes(k));
     if (CITIES.includes(size)) {
       if (QUARTERS.some((k) => known(`quarters.${k}`) || el(`s-q-${k}`).disabled)) o.quarters = QUARTERS.filter((k) => el(`s-q-${k}`).checked);
       const out = {};

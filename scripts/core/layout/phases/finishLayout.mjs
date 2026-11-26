@@ -75,6 +75,8 @@ export function finishLayout(ctx) {
     ...(plan.kind === "battle" && ["rain", "overcast"].includes(plan.output?.scene?.weather) ? { weather: plan.output.scene.weather } : {}),
     ...(state !== "intact" ? { state } : {}),
     pxPerSquare: plan.output.pxPerSquare,
+    // (a settlement's ground, for the styles to shade: render/ground.mjs)
+    ...(ctx.terrain ? { ground: ctx.terrain.grid } : {}),
     items,
     labels,
     notes,

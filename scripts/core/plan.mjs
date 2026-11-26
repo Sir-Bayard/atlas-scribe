@@ -169,6 +169,7 @@ export const TYPES = {
       subject: bool(false), // a street map's subject building, in full while its neighbors stand as roofs only
       tower: bool(false), // drawn as a tower: a flat roof inside a parapet, a round one too (a pinned watch post)
       crenels: bool(false), // a tower's parapet notched as battlements
+      ruin: bool(false), // drawn as a roofless ruin: its walls broken, rubble inside (a ruined tower out in the country)
       chimneyAt: { kind: "data", default: null },
       join: { kind: "data", default: null },
       cut: { kind: "data", default: null },
@@ -241,6 +242,7 @@ export const TYPES = {
       fieldSize: num(null, { unit: "ft", min: 50, max: 5000, only: ["fields"] }), // a fields area's: about how big a field (patchwork) or furlong (strips) is
       border: { ...oneOf(["hedge", "drystone", "none"], null), only: ["fields", "cemetery"], fallback: "its seed picks one" }, // a fields area's or a cemetery's: what bounds it; else picked from its seed
       coverage: num(null, { min: 0, max: 1, only: ["fields"] }), // a fields area's: the share of its fields that are cultivated (0.65 if left out); the rest is grass
+      form: { ...oneOf(["ell", "row", "court", "pair"], null), only: ["farmstead"], fallback: "house and barn at a right angle" }, // a farmstead's: house and barn at a right angle, end to end, around a yard, or facing across it
     },
   },
   wall: {
@@ -372,7 +374,7 @@ export const TYPES = {
     // (campfire, fire pit, brazier, torch and lamp post: lights on a battle map, each lit where it stands)
     // (cairn, standing stone, sledge, tracks and ribbon: what tells a place's story on a battle map; tracks are
     // footprints in snow, drawn in winter only)
-    classes: ["tree", "bush", "cart", "wagon", "well", "barrel", "crate", "statue", "fountain", "cross", "maypole", "sundial", "boat", "ship", "crane", "fern", "log", "stump", "rock", "boulder", "branch", "roots", "leaves", "campfire", "firepit", "brazier", "torch", "lamp-post", "tent", "bedroll", "cairn", "standing-stone", "sledge", "tracks", "ribbon", "horse", "mule", "ox", "firewood", "hay", "sacks", "cauldron", "trough", "planks"],
+    classes: ["tree", "bush", "cart", "wagon", "well", "barrel", "crate", "statue", "fountain", "cross", "maypole", "sundial", "boat", "ship", "crane", "fern", "log", "stump", "rock", "boulder", "branch", "roots", "leaves", "campfire", "firepit", "brazier", "torch", "lamp-post", "tent", "bedroll", "cairn", "standing-stone", "sledge", "tracks", "ribbon", "horse", "mule", "ox", "firewood", "hay", "sacks", "cauldron", "trough", "planks", "gibbet"],
     // (variant: which of its art's pieces, else from the seed: a soldiers' camp's tents all one cloth)
     // (rot: degrees clockwise from how its art is drawn: at 0 a cart, wagon, boat, bedroll or animal runs down the map,
     // a wagon's shafts and an animal's head to the south, and a sledge lies across it; size: its length in feet along its longest side, a wagon's with its shafts, a tree's crown
@@ -407,7 +409,7 @@ export const isConifer = (species) => typeof species === "string" && CONIFERS.in
 export const PROP_SIZE = { tracks: 0.9, ribbon: 1.1, "standing-stone": 1.2, cairn: 2.2, horse: 1.1, mule: 0.9, ox: 1.3 };
 
 /** How wide a prop is drawn, in squares, when the plan gives it no size (a prop's size, in feet, sets it). */
-export const PROP_SQUARES = { maypole: 0.6, sundial: 0.4, tent: 0.6, bedroll: 0.3, well: 0.45, cart: 0.45, wagon: 0.6, barrel: 0.45, crate: 0.45, statue: 0.45, stall: 0.4, "stall-long": 0.4, sails: 2.4, waterwheel: 0.25, boat: 0.2, ship: 0.8, cross: 0.5, fountain: 0.45 };
+export const PROP_SQUARES = { maypole: 0.6, sundial: 0.4, tent: 0.6, bedroll: 0.3, well: 0.45, cart: 0.45, wagon: 0.6, barrel: 0.45, crate: 0.45, statue: 0.45, stall: 0.4, "stall-long": 0.4, sails: 2.4, waterwheel: 0.25, boat: 0.2, ship: 0.8, cross: 0.5, fountain: 0.45, gibbet: 0.9 };
 
 /** A label's text height in squares, by its size word. */
 export const LABEL_SIZES = { small: 0.6, normal: 0.7, large: 0.86, huge: 1 };

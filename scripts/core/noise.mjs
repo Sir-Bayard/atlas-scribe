@@ -9,11 +9,15 @@ import { rng } from "./rng.mjs";
  * A noise function noise(x, y) in -1..1, smooth at the given scale (squares per wobble). Same seed and keys,
  * same noise.
  */
-export function makeNoise(seed, key, { scale = 12, octaves = 3 } = {}) {
+export function makeNoise(seed, key, { scale = 12, octaves = 3, mixed = false } = {}) {
   const r = rng(seed, "noise", key);
   const perm = new Uint16Array(512);
-  const p = Array.from({ length: 256 }, (_, i) => i);
-  r.shuffle(p);
+  // (shuffle gives a copy, so without mixed the order stays as listed, leaving a lattice point's value hanging on
+  // x + y and the noise running in diagonal bands: kept, as every map made with it depends on it; mixed takes the
+  // shuffled order, for noise with no grain)
+  let p = Array.from({ length: 256 }, (_, i) => i);
+  const shuffled = r.shuffle(p);
+  if (mixed) p = shuffled;
   for (let i = 0; i < 512; i++) perm[i] = p[i & 255];
   const vals = Float64Array.from({ length: 256 }, () => r.next() * 2 - 1);
   const at = (ix, iy) => vals[perm[(perm[ix & 255] + iy) & 511] & 255];

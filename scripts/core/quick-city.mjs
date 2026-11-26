@@ -10,6 +10,9 @@ import { intersect, difference, union, offset, area, centroid, bands } from "./l
 import { pathTouchesPolygon, polygonCrossesItself, polygonsOverlap } from "./geom.mjs";
 import { meander, bends } from "./meander.mjs";
 import { watermill, windmill } from "./mills.mjs";
+import { marshOf, terrainOf, waterOf } from "./terrain.mjs";
+import { avenue, bandAround, countryClear, landmarks, ringFields } from "./countryside.mjs";
+import { farmForm } from "./layout/settlement.mjs";
 import { cityOutline, cityWater, cliffAndGates, wards, cityDistricts, cityGreens, wallsAndHarbor, outsideTheWalls } from "./city-steps/index.mjs";
 
 /**
@@ -137,6 +140,41 @@ export function wander(r, start, dir, W, H, { step = 8, amp = 2 } = {}) {
   pts.push(add(start, mul(dir, len)));
   return pts;
 }
+/**
+ * A road out across the ground eased around its rises: each point between its ends moved up to reach squares to
+ * either side, the set of moves that climbs and drops least along the road (and bends it least) taken. terrain:
+ * terrain.mjs's; W, H: the map, which the road stays on. Returns the path, or the same path on flat ground.
+ */
+export function easeOverGround(path, terrain, W, H, reach = 3) {
+  if (!terrain || path.length < 3) return path;
+  const offs = [-1, -2 / 3, -1 / 3, 0, 1 / 3, 2 / 3, 1].map((k) => k * reach);
+  const normal = (i) => { const a = path[Math.max(0, i - 1)], b = path[Math.min(path.length - 1, i + 1)], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return [-(b[1] - a[1]) / l, (b[0] - a[0]) / l]; };
+  // (a point left where it was stays exactly there, the last on the map's edge; one moved stays on the map)
+  const at = (i, o) => { if (o === 0) return path[i]; const n = normal(i), p = path[i]; return [Math.max(0.5, Math.min(W - 0.5, p[0] + n[0] * o)), Math.max(0.5, Math.min(H - 0.5, p[1] + n[1] * o))]; };
+  // (the first point stays: the gate)
+  let cost = offs.map((o) => (o === 0 ? 0 : Infinity)), back = [];
+  for (let i = 1; i < path.length; i++) {
+    const next = [], from = [];
+    for (let s = 0; s < offs.length; s++) {
+      const q = at(i, offs[s]), hq = terrain.at(q[0], q[1]);
+      let best = Infinity, arg = 0;
+      for (let t = 0; t < offs.length; t++) {
+        if (cost[t] === Infinity) continue;
+        const p = at(i - 1, offs[t]), c = cost[t] + Math.abs(hq - terrain.at(p[0], p[1])) + 0.15 * (offs[s] - offs[t]) ** 2 + 0.02 * offs[s] ** 2;
+        if (c < best) { best = c; arg = t; }
+      }
+      next.push(best); from.push(arg);
+    }
+    cost = next; back.push(from);
+  }
+  // (and the last stays too: where it leaves the map)
+  let s = offs.indexOf(0);
+  const out = [];
+  for (let i = path.length - 1; i >= 1; i--) { out.push(at(i, offs[s])); s = back[i - 1][s]; }
+  out.push(path[0]);
+  return out.reverse().map(pt);
+}
+
 /** A closed polygon rounded to a tenth, no point repeated straight after itself. */
 export function outline(poly) {
   const out = [];
@@ -184,6 +222,8 @@ export function cityPlan(choices, seed, dirs = null, census = null) {
   const ctx = { choices, seed, dirs, census };
   cityOutline(ctx);
   cityWater(ctx);
+  // (its ground, from its water: where its heights are, for the citadel and the nobles, terrain.mjs)
+  ctx.terrain = terrainOf({ seed, terrain: { ground: choices.ground } }, { W: ctx.W, H: ctx.H, water: waterOf(ctx.features) });
   cliffAndGates(ctx);
   wards(ctx);
   cityDistricts(ctx);
@@ -279,7 +319,7 @@ const cap = (w) => w[0].toUpperCase() + w.slice(1);
  * upstream, crafts by the water downstream and near the gates, the poor by the wall, merchants along the main roads,
  * the rest homes. Sets each district's character and name. Returns the citadel ({ features }) or null.
  */
-export function assignCharacters({ lead = null, allow = null, wantCitadel, districts, C, R, S, size, sea, lake, rivers, island, ringPoly, oldPoly, gateRoads, allRoads, squarePoly = null, harbor = true, r }) {
+export function assignCharacters({ lead = null, allow = null, wantCitadel, districts, C, R, S, size, sea, lake, rivers, island, ringPoly, oldPoly, gateRoads, allRoads, squarePoly = null, harbor = true, high = null, r }) {
   if (!districts.length) return null;
   const metro = size === "metropolis";
   const shore = sea ?? lake;
@@ -300,6 +340,8 @@ export function assignCharacters({ lead = null, allow = null, wantCitadel, distr
       gates: gateRoads.filter((rd) => d.shape.some((p) => distToPath(p, rd.path) < 0.3)).length,
       down: flow ? ((c[0] - C[0]) * flow[0] + (c[1] - C[1]) * flow[1]) / fl / R : 0,
       old: oldPoly ? (inside(c, oldPoly) ? 1 : 0) : 0,
+      // (how high it stands, 0 to 1: the ground's, terrain.mjs, counting for less where the ground rises little)
+      up: high ? high(c) : 0,
       j: r.next(),
     };
   });
@@ -326,9 +368,10 @@ export function assignCharacters({ lead = null, allow = null, wantCitadel, distr
   const onShore = shore && harbor ? take(metro ? count(2, 3) : count(1, 2), (w) => (w.shore ? w.shore * 2 + w.j : -Infinity), "docks") : [];
   if (!onShore.length && river) take(metro ? 2 : 1, (w) => (w.river ? w.river + w.j * 2 : -Infinity), "docks");
   // The garrison against the wall, by a gate, on the water if it can
-  const garrison = take(metro ? count(1, 2) : 1, (w) => w.wall * 4 + w.gates * 2 + (w.shore || w.river ? 2 : 0) + w.center * 2 + w.j * 2, "garrison");
+  // (and on the high ground, where it has some: the citadel takes the heights)
+  const garrison = take(metro ? count(1, 2) : 1, (w) => w.wall * 4 + w.gates * 2 + (w.shore || w.river ? 2 : 0) + w.center * 2 + w.up * 20 + w.j * 2, "garrison");
   // The nobles on the quiet side: off the main roads, upstream, away from the garrison and the docks
-  take(less("nobles", metro ? count(2, 3) : count(1, 2)), (w) => -w.gates * 2 - w.down * 2 - w.wall + (w.old ? 1.5 : 0) - (w.center > 0.75 ? 2 : 0) + w.j * 2, "nobles");
+  take(less("nobles", metro ? count(2, 3) : count(1, 2)), (w) => -w.gates * 2 - w.down * 2 - w.wall + (w.old ? 1.5 : 0) - (w.center > 0.75 ? 2 : 0) + w.up * 4 + w.j * 2, "nobles");
   // Crafts by the water downstream and near the gates
   take(metro ? count(3, 4) : count(1, 2), (w) => (w.river ? 2 : 0) + w.down * 2 + w.gates + w.wall + w.j * 2, "crafts");
   // The poor by the wall, away from the nobles
@@ -389,10 +432,11 @@ export function assignCharacters({ lead = null, allow = null, wantCitadel, distr
 const clearOfAll = (pts, polys) => pts.every((p) => !polys.some((q) => inside(p, q)));
 
 /**
- * Outside the walls: suburbs along the roads beyond about half the gates, farmsteads farther out, field systems
- * between the roads, and woods. Plan features.
+ * Outside the walls: suburbs along the roads beyond about half the gates, cemeteries, mills and a marsh, one to three
+ * things worth a GM's notice and an avenue, farmsteads farther out, field systems in rings between the roads, and
+ * woods. Plan features; report.landmarks gets countryside.mjs's landmarks() result.
  */
-export function countryside({ choices, counted = null, C, R, W, H, wallPoly, wall, roads, wet, inWater, rivers = [], r }) {
+export function countryside({ choices, counted = null, C, R, W, H, wallPoly, wall, roads, wet, inWater, rivers = [], sea = null, lake = null, terrain = null, cliff = null, r, report = {} }) {
   const out = [];
   const metro = choices.size === "metropolis";
   // Kept off: the city (its wall and what lies outside it, a ditch or moat and towers) and the water
@@ -461,7 +505,7 @@ export function countryside({ choices, counted = null, C, R, W, H, wallPoly, wal
     const wantWater = rivers.length && choices.mills !== false ? (metro ? 2 : 1) : 0;
     for (let k = 0, made = 0; k < wantWater * 2 && made < wantWater; k++) {
       const rv = rivers[k % rivers.length];
-      const got = watermill({ water: { path: rv.path, width: widestOf(rv) }, ok: (p, m) => ok(p, m) && !inWater(p), want: (c) => distToRing(c, city) < R * 0.5, r: mr.fork("water", k), id: made ? `watermill-${made + 1}` : "watermill" });
+      const got = watermill({ water: { path: rv.path, width: widestOf(rv) }, ok: (p, m) => ok(p, m) && !inWater(p), want: (c) => distToRing(c, city) < R * 0.5, prefer: terrain ? (c) => terrain.slope(c[0], c[1]) : null, r: mr.fork("water", k), id: made ? `watermill-${made + 1}` : "watermill" });
       if (!got) continue;
       made++;
       out.push(...got);
@@ -481,14 +525,53 @@ export function countryside({ choices, counted = null, C, R, W, H, wallPoly, wal
       }
     }
   }
+  // A marsh in the low ground by its river or lake, now and then (terrain.mjs)
+  const marshes = [];
+  {
+    const mr = r.fork("marsh");
+    if (terrain && (rivers.length || lake) && mr.chance(0.6)) {
+      const taken = [city, ...suburbs.map((p) => offset([p], 2)[0] ?? p), ...graves];
+      const ok = (p) => onMap(p) && p[0] > 1 && p[1] > 1 && p[0] < W - 1 && p[1] < H - 1 && clearOfAll([p], taken) && taken.every((q) => distToRing(p, q) > 3) && roads.every((rd) => distToPath(p, rd.path) > 2) && mills.every((c) => Math.hypot(c[0] - p[0], c[1] - p[1]) > 6);
+      const blob = marshOf({ terrain, water: waterOf([...rivers, ...(lake ? [{ type: "water", shape: lake }] : [])]), ok, r: mr, W, H });
+      if (blob) { marshes.push(outline(blob)); out.push({ id: "marsh", type: "area", class: "marsh", name: "The Marsh", shape: marshes[0] }); }
+    }
+  }
+  // Things worth a GM's notice out in the country, one to three by the seed or those asked for, and an avenue of trees
+  // along a road in (countryside.mjs; streams of their own)
+  const marked = [];
+  {
+    const asRoads = roads.map((rd) => ({ path: rd.path, half: 0.6 }));
+    // (and the city's cliff, where it stands on one)
+    const others = [...out, ...rivers, ...(cliff ? [cliff] : []), ...asRoads.map((rd) => ({ type: "road", path: rd.path, width: 30 }))];
+    // (the sea or a lake kept well clear of; a river by its own width, as the hamlet across it stands near it)
+    const built = [city, ...suburbs, ...graves, ...[sea, lake].filter(Boolean)];
+    const want = Array.isArray(choices.landmarks) ? choices.landmarks : choices.landmarks === "none" ? [] : null;
+    const made = want && !want.length ? null : landmarks({ W, H, r: r.fork("landmarks"), features: others, roads: asRoads, built, place: [city, ...suburbs, ...graves], terrain, want, skip: choices.mills === false ? ["windmill-hill"] : [], surroundings: choices.surroundings });
+    if (made) { out.push(...made.features); marked.push(...made.keep.map((p) => offset([p], 1.5)[0] ?? p)); report.landmarks = made; }
+    const ar = r.fork("avenue");
+    if (choices.surroundings !== "woodland" && ar.chance(0.75)) {
+      const clear = countryClear({ features: [...others, ...(made?.features ?? [])], built: [...built, ...marked], W, H });
+      // (along the road out with the most room for one, past the city and its suburbs, clear of its cemeteries and mills)
+      const past = (p) => !inside(p, city) && !suburbs.some((q) => inside(p, q) || distToRing(p, q) < 1.5);
+      const tries = roads.map((x, k) => {
+        const pts = densify(x.path, 0.5), i0 = pts.findIndex((p, j) => j > 0 && past(p) && pts.slice(j).every(past));
+        return i0 > 0 && pts.length - i0 > 16 ? avenue({ path: pts, half: 0.6, from: i0 * 0.5 + 1, len: ar.fork("len", k).range(10, 18), clear, r: ar.fork(k) }) : [];
+      });
+      const trees = tries.reduce((a, b) => (b.length > a.length ? b : a), []);
+      if (trees.length >= 6) {
+        out.push(...trees);
+        marked.push(...trees.map((t) => [[t.at[0] - 0.8, t.at[1] - 0.8], [t.at[0] + 0.8, t.at[1] - 0.8], [t.at[0] + 0.8, t.at[1] + 0.8], [t.at[0] - 0.8, t.at[1] + 0.8]]));
+      }
+    }
+  }
   if (choices.surroundings === "open") return out;
   const farmish = choices.surroundings === "farmland" || choices.surroundings === "mixed";
   const woodish = choices.surroundings === "woodland" || choices.surroundings === "mixed";
-  const builtUp = [city, ...suburbs.map((p) => offset([p], 1.5)[0] ?? p), ...graves.map((p) => offset([p], 1.5)[0] ?? p), ...mills.map((c) => [[c[0] - 4, c[1] - 4], [c[0] + 4, c[1] - 4], [c[0] + 4, c[1] + 4], [c[0] - 4, c[1] + 4]])];
+  const builtUp = [city, ...suburbs.map((p) => offset([p], 1.5)[0] ?? p), ...graves.map((p) => offset([p], 1.5)[0] ?? p), ...mills.map((c) => [[c[0] - 4, c[1] - 4], [c[0] + 4, c[1] - 4], [c[0] + 4, c[1] + 4], [c[0] - 4, c[1] + 4]]), ...marshes.map((p) => offset([p], 1)[0] ?? p), ...marked];
   const roadClear = (p, m) => roads.every((rd) => distToPath(p, rd.path) > 0.6 + m);
 
-  // Farmsteads beside the roads, beyond the suburbs
-  const farms = [];
+  // Farmsteads beside the roads, beyond the suburbs (each its form, from a stream of its own: settlement.mjs)
+  const farms = [], formR = r.fork("farm-forms");
   const want = farmish ? (metro ? 6 : 4) + r.int(3) : r.int(2);
   for (let t = 0; t < 300 && farms.length < want; t++) {
     const rd = r.pick(roads), i = 1 + r.int(rd.path.length - 1);
@@ -503,18 +586,26 @@ export function countryside({ choices, counted = null, C, R, W, H, wallPoly, wal
     if (builtUp.some((q) => distToRing(c, q) < 4)) continue;
     if (farms.some((f) => Math.hypot(f[0] - c[0], f[1] - c[1]) < size * 2.5)) continue;
     farms.push(c);
-    out.push({ id: `farm-${farms.length}`, type: "area", class: "farmstead", shape: { rect: [r1(c[0] - size / 2), r1(c[1] - size / 2), r1(c[0] + size / 2), r1(c[1] + size / 2)] }, rot: Math.round(r.range(-15, 15)) });
+    out.push({ id: `farm-${farms.length}`, type: "area", class: "farmstead", form: farmForm(formR.next()), shape: { rect: [r1(c[0] - size / 2), r1(c[1] - size / 2), r1(c[0] + size / 2), r1(c[1] + size / 2)] }, rot: Math.round(r.range(-15, 15)) });
   }
 
   // Fields in the wedges of land between the main roads, the city and its suburbs left out (the layout keeps them off
-  // the roads, the water and the farmyards too)
+  // the roads, the water and the farmyards too), in bands out from the walls (countryside.mjs): small hedged closes by
+  // them, open strip fields beyond, then farms to the map's edge in farmland or rough pasture and commons in mixed
+  // country. A wedge left rough has only its closes (and in farmland its commons); woods take the rest
   const sorted = [...roads].sort((a, b) => a.angle - b.angle);
-  const reachOut = choices.surroundings === "farmland" ? Math.hypot(W, H) : R * r.range(1.9, 2.3);
+  const reachOut = choices.surroundings === "farmland" ? Math.hypot(W, H) : R * r.range(1.9, 2.3) * (choices.surroundings === "mixed" ? 1.15 : 1);
+  const landSeed = r.fork("land-use").int(2 ** 31), bandRings = [bandAround([city, ...suburbs], metro ? 16 : 13, landSeed, "closes"), bandAround([city, ...suburbs], metro ? 38 : 28, landSeed, "strips")];
+  const USES = {
+    farmland: [["closes", "strips", "farms"], ["closes", "pasture", "pasture"]],
+    mixed: [["closes", "strips", "pasture"], ["closes", null, null]],
+    woodland: [["closes", "strips", null], ["closes", null, null]],
+  }[choices.surroundings] ?? [["closes", "strips", "farms"], ["closes", null, null]];
   sorted.forEach((rd, k) => {
     const next = sorted[(k + 1) % sorted.length];
     const a0 = rd.angle, a1 = next.angle + (next.angle <= rd.angle ? 2 * Math.PI : 0);
     const keep = r.next();
-    if (choices.surroundings === "woodland" ? keep > 0.3 : keep > 0.8) return; // not every wedge: some stay rough grass
+    const rough = choices.surroundings === "woodland" ? keep > 0.3 : keep > 0.8; // not every wedge: some stay rough
     const arc = [];
     for (let t = a0; t <= a1; t += 0.15) arc.push(add(C, mul(dirOf(t), reachOut * r.range(0.9, 1.1))));
     const wedge = [C, ...arc, add(C, mul(dirOf(a1), reachOut))];
@@ -522,7 +613,7 @@ export function countryside({ choices, counted = null, C, R, W, H, wallPoly, wal
     const big = pieces.reduce((a, b) => (!a || area(b) > area(a) ? b : a), null);
     if (!big || area(big) < 120) return;
     const shape = tidyRing(outline(big));
-    if (shape.length >= 3 && !polygonCrossesItself(shape)) out.push({ id: `fields-${compass((a0 + a1) / 2)}`, type: "area", class: "fields", shape });
+    if (shape.length >= 3 && !polygonCrossesItself(shape)) out.push(...ringFields({ shape, id: `fields-${compass((a0 + a1) / 2)}`, rings: bandRings, uses: USES[rough ? 1 : 0] }).map((f) => ({ ...f, shape: tidyRing(f.shape) })).filter((f) => f.shape.length >= 3 && !polygonCrossesItself(f.shape)));
   });
   // Ids made unique (two wedges on one side)
   const seenId = new Map();
@@ -530,10 +621,11 @@ export function countryside({ choices, counted = null, C, R, W, H, wallPoly, wal
 
   // Woods toward the edges, clear of everything
   const woods = [];
-  const wantWoods = woodish ? (metro ? 5 : 3) + r.int(3) : r.int(2);
+  // (woodland: more of them and bigger, the country mostly wood)
+  const wantWoods = choices.surroundings === "woodland" ? (metro ? 10 : 6) + r.int(4) : woodish ? (metro ? 5 : 3) + r.int(3) : r.int(2);
   const fieldPolys = out.filter((f) => f.class === "fields").map((f) => f.shape);
   for (let t = 0; t < 400 && woods.length < wantWoods; t++) {
-    const rad = r.range(5, metro ? 12 : 9);
+    const rad = choices.surroundings === "woodland" ? r.range(7, metro ? 16 : 12) : r.range(5, metro ? 12 : 9);
     const c = [r.range(2, W - 2), r.range(2, H - 2)];
     const blob = [];
     for (let k = 0; k < 12; k++) { const a = (k / 12) * 2 * Math.PI, rr = rad * r.range(0.7, 1.15); blob.push([Math.max(0, Math.min(W, c[0] + Math.cos(a) * rr * 1.2)), Math.max(0, Math.min(H, c[1] + Math.sin(a) * rr))]); }

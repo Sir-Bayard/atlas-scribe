@@ -38,12 +38,15 @@ export function finishPlan(ctx) {
     sun: winter ? "low-south" : "high-south",
     seed,
     ground: winter ? "snow" : "grass",
+    terrain: { ground: choices.ground },
     features: [
       // (a paved place's main and cross roads are cobbled)
       ...roads.map((rd) => ({ id: rd.id, type: "road", class: rd.class, ...(paved && rd.class !== "lane" ? { surface: "cobble" } : {}), path: rd.path.map(pt) })),
+      ...features.filter((f) => f.type === "road"), // (a lane out to a hamlet across the river: countryside.mjs)
       ...features.filter((f) => f.type === "water" || f.type === "crossing" || f.type === "dock"),
       ...features.filter((f) => f.type === "square"),
       ...districts.map((d) => ({ id: d.id, type: "district", profile: d.profile, ...(Object.keys(notables).length ? { notables } : {}), shape: d.poly })),
+      ...features.filter((f) => f.type === "district"), // (that hamlet)
       ...(ctx.walled ? [ctx.walled] : []),
       ...features.filter((f) => f.type === "area" || f.type === "wall"),
       ...features.filter((f) => f.type === "building" || f.type === "prop"),

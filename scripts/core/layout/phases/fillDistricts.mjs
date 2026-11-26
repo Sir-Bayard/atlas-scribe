@@ -87,7 +87,8 @@ export function fillDistricts(ctx) {
   const lessPlanned = (list, have = {}) => { const left = { ...have }; return list.filter((u) => !(left[u] > 0 && left[u]--)); };
   /** Counts of small things less those the plan already has. */
   const reduceBy = (want, have = {}) => Object.fromEntries(Object.entries(want).map(([k, n]) => [k, Math.max(0, n - (have[k] ?? 0))]));
-  const shared = cache ? hash128(keyJSON([LAYOUT_VERSION, plan.kind, plan.seed, sq, W, H, waterItems, space.water, radials, bodies.length ? lotWater : 0, wind])).join(".") : null;
+  // (and the ground, which bends its streets: the whole terrain block, since its heights reach from everywhere)
+  const shared = cache ? hash128(keyJSON([LAYOUT_VERSION, plan.kind, plan.seed, sq, W, H, waterItems, space.water, radials, bodies.length ? lotWater : 0, wind, ...(ctx.terrain ? [plan.terrain] : [])])).join(".") : null;
   // What was placed before the districts, with each thing's box (the districts add to space as they fill). A district
   // sees only what lies within KEY_MARGIN squares of it, with or without the cache, so its key covers all it reads
   const placed = Object.fromEntries(["reserved", "zones", "plots", "buildings", "ways", "gardens"].map((k) => [k, space[k].map((v) => [v, boxOf(v)])]));
@@ -196,7 +197,7 @@ export function fillDistricts(ctx) {
     // (none of its own when it says so: a zoomed battle map's district, whose streets are its overview's, carried)
     const made = d.streets === false ? { streets: [], bridges: [], field: null } : streetsFor({
       district: d, poly, roads: fixedHere, water: space.water, radials: anchor?.radial ? [...radials, { ...anchor.radial, anchor: true, ...(anchorAt.place !== "middle" ? { pull: 0.5 } : {}) }] : radials, blocked: streetStop ? [...streetBlocked, streetStop] : streetBlocked, gates: gates.get(d.id) ?? [], borders,
-      ftPerSquare: sq, r: r.fork("streets"),
+      ftPerSquare: sq, r: r.fork("streets"), slope: ctx.terrain?.grad ?? null,
     });
     made.streets = trimAtBuildings(made.streets, around.plots, sq);
     for (const path of ringRuns) made.streets.push({ path, kind: "street", width: ringWidth, ends: [], ring: true });

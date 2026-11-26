@@ -1,5 +1,8 @@
 // One step of making a plan from Quick Start's choices (quick.mjs, quickPlan): ctx holds what the steps share.
-import { distToPath, distToPoly, inside, pt } from "../quick.mjs";
+import { distToPath, distToPoly, inside, outline, pt } from "../quick.mjs";
+import { area, difference } from "../lots/poly.mjs";
+import { polygonCrossesItself } from "../geom.mjs";
+import { LAND_USE } from "../countryside.mjs";
 import { shapeToPolygon } from "../geom.mjs";
 import { makeNoise } from "../noise.mjs";
 import { rng } from "../rng.mjs";
@@ -8,7 +11,8 @@ import { rng } from "../rng.mjs";
  * High ground along an edge, when asked (choices.high): hills in a band along the side with the least on it (no water,
  * the fewest roads leaving, the most room before the place), their inner edge ragged; with mountains, the mountains
  * along the very edge and the hills in front of them. The band stops short of the districts, the water, the farms and
- * fields; a side with no room for it leaves it out, with a note. From streams of its own, so nothing else moves.
+ * the fields near the place; the outer farms and commons give way to it, cut back (or left out where little is left).
+ * A side with no room for it leaves it out, with a note. From streams of its own, so nothing else moves.
  */
 export function highGround(ctx) {
   const { H, W, choices, cluster, features, roads, seed } = ctx;
@@ -20,8 +24,10 @@ export function highGround(ctx) {
   const pts = (side, t, d) => (side === "north" ? [t, d] : side === "south" ? [t, H - d] : side === "west" ? [d, t] : [W - d, t]);
   const lenOf = (side) => (side === "north" || side === "south" ? W : H);
   // (how far in from the edge it may reach at a point along it: short of the town, the water, farms and fields)
-  // (every area laid so far but woods, whatever its shape is written as: farms, fields, yards; woods may climb hills)
-  const kept = [...cluster, ...features.filter((f) => f.type === "area" && f.class !== "woods" && f.shape).map((f) => shapeToPolygon(f.shape, f.rot ?? 0)).filter((p) => p.length >= 3)];
+  // (every area laid so far but woods, whatever its shape is written as: farms, fields, yards; woods may climb hills,
+  // and it may take the outer farms and commons, big fields countryside.mjs lays far out)
+  const yields = (f) => f.class === "fields" && f.fieldSize >= LAND_USE.pasture.fieldSize;
+  const kept = [...cluster, ...features.filter((f) => f.type === "area" && f.class !== "woods" && !yields(f) && f.shape).map((f) => shapeToPolygon(f.shape, f.rot ?? 0)).filter((p) => p.length >= 3)];
   const water = features.filter((f) => f.type === "water");
   // (the mills' races and yards, and the cemetery, kept off as well)
   const mills = ctx.millKeep ?? [];
@@ -65,5 +71,13 @@ export function highGround(ctx) {
   if (want === "mountains") {
     const peaks = band(0.5, 2);
     if (peaks) features.push({ id: "mountains", type: "area", class: "mountains", name: "The Mountains", shape: peaks });
+  }
+  // (the farms and commons it takes cut back to what's left of them, the biggest piece; left out where that's little)
+  for (const f of features.filter(yields)) {
+    if (!f.shape.some((p) => inside(p, hills)) && !hills.some((p) => inside(p, f.shape))) continue;
+    const left = difference([f.shape], [hills]).reduce((a, b) => (!a || area(b) > area(a) ? b : a), null);
+    const kept = left && area(left) >= 80 ? outline(left) : null;
+    if (kept && kept.length >= 3 && !polygonCrossesItself(kept)) f.shape = kept;
+    else features.splice(features.indexOf(f), 1);
   }
 }

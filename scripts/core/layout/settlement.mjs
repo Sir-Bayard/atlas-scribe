@@ -4,7 +4,7 @@
  */
 import { bbox, pointInPolygon, rotateAbout, shapeToPolygon } from "../geom.mjs";
 import { poissonInPolygon } from "../scatter.mjs";
-import { WOOD_DENSITY } from "../plan.mjs";
+import { WOOD_DENSITY, PROP_SQUARES } from "../plan.mjs";
 import { makeNoise } from "../noise.mjs";
 
 /** Cap on random tries for one area, so a huge or odd shape can't run on forever. */
@@ -14,12 +14,21 @@ const MAX_CHARACTER = 60000; // a sparse, open or dense wood's ceiling, however 
 /** True when every corner of a polygon is inside another. */
 const inside = (pts, poly) => pts.every((p) => pointInPolygon(p, poly));
 
+/** The ways a farmstead's buildings stand (the first when the plan doesn't say), and how often Quick Start picks each. */
+export const FARM_FORMS = ["ell", "row", "court", "pair"];
+const FORM_ODDS = [0.4, 0.2, 0.2, 0.2];
+/** A form by those odds, from a draw (0 to 1). */
+export const farmForm = (roll) => FARM_FORMS[FORM_ODDS.findIndex((_, k) => roll < FORM_ODDS.slice(0, k + 1).reduce((a, b) => a + b, 0))] ?? "ell";
+
 /**
- * A farmstead: its yard (the area's shape, turned by rot), a house near the yard's top left and a barn across from
- * it, turned with the yard. Each building is placed only if it fits the yard and keeps clear of what's already
- * there. Returns notes for anything left out.
+ * A farmstead: its yard (the area's shape, turned by rot) and its buildings by its form (area.form, else ell):
+ * ell, a house near the yard's top left and a barn across from it at a right angle; row, a house and a byre end to
+ * end along the top; court, a house along the top with a barn and a byre down the sides; pair, a house and a barn
+ * facing each other across the yard. Now and then a haystack, a cart, a well or a trough in the yard. Each piece is
+ * placed only if it fits the yard and keeps clear of what's already there. ftPerSquare. Returns notes for anything
+ * left out.
  */
-export function fillFarmstead({ area, r, free, addBuilding, items }) {
+export function fillFarmstead({ area, r, free, addBuilding, items, ftPerSquare = 25 }) {
   const notes = [];
   const rot = area.rot ?? 0;
   const flat = shapeToPolygon(area.shape);
@@ -28,13 +37,20 @@ export function fillFarmstead({ area, r, free, addBuilding, items }) {
   const c = [(x0 + x1) / 2, (y0 + y1) / 2];
   const yard = rot ? flat.map((p) => rotateAbout(p, c, rot)) : flat;
   items.push({ kind: "surface", id: `${area.id}/yard`, from: area.id, class: "farmyard", poly: yard, surface: "trodden" });
-  // Draw every choice first, so the stream is the same whatever fits
+  // Draw every choice first, so the stream is the same whatever fits (a byre's roof and the yard's things from streams
+  // of their own, so they move none of the house's and barn's draws)
   const houseRoof = r.pick(["slate", "slate", "wood-shingle", "wood-shingle"]);
-  const hx = x0 + 1.6, hy = y0 + 1.2;
-  const parts = [
-    { id: `${area.id}/house`, at: [hx, hy], len: 2.4, dep: 1.3, rot, roof: houseRoof, chimney: undefined, r: r.fork("house") },
-    { id: `${area.id}/barn`, at: [hx + 1.6, hy + 2.0], len: 2.0, dep: 1.4, rot: rot + 90, roof: "wood-shingle", chimney: false, r: r.fork("barn") },
-  ];
+  const fr = r.fork("form");
+  const form = FARM_FORMS.includes(area.form) ? area.form : "ell";
+  const hx = x0 + 1.6, hy = y0 + 1.2, xm = (x0 + x1) / 2;
+  const house = (at, len = 2.4, dep = 1.3) => ({ id: `${area.id}/house`, at, len, dep, rot, roof: houseRoof, chimney: undefined, r: r.fork("house") });
+  const barn = (at, len, dep, turn) => ({ id: `${area.id}/barn`, at, len, dep, rot: rot + turn, roof: "wood-shingle", chimney: false, r: r.fork("barn") });
+  const byre = (at, len, dep, turn) => ({ id: `${area.id}/byre`, at, len, dep, rot: rot + turn, roof: fr.pick(["thatch", "wood-shingle", houseRoof]), chimney: false, r: r.fork("byre") });
+  // (each well in its yard, the clear circle the layout tests about it too)
+  const parts = form === "row" ? [house([x0 + 1.15, y0 + 1.0], 1.95, 1.2), byre([x0 + 3.5, y0 + 1.0], 1.8, 1.15, 0)]
+    : form === "court" ? [house([xm, y0 + 1.2], 2.4, 1.2), barn([x0 + 0.9, y0 + 3.2], 1.7, 1.0, 90), byre([x1 - 0.9, y0 + 3.2], 1.6, 0.95, 90)]
+    : form === "pair" ? [house([xm - 0.3, y0 + 1.2]), barn([xm + 0.3, y1 - 1.25], 2.3, 1.3, 0)]
+    : [house([hx, hy]), barn([hx + 1.6, hy + 2.0], 2.0, 1.4, 90)];
   for (const b of parts) {
     const [cx, cy] = rot ? rotateAbout(b.at, c, rot) : b.at;
     const shape = { rect: [cx - b.len / 2, cy - b.dep / 2, cx + b.len / 2, cy + b.dep / 2] };
@@ -48,6 +64,14 @@ export function fillFarmstead({ area, r, free, addBuilding, items }) {
       continue;
     }
     addBuilding({ shape, rot: b.rot, roof: b.roof, height: 20, ...(b.chimney === false ? { chimney: false } : {}) }, b.id, b.r);
+  }
+  // Something in the yard, now and then, where it's clear
+  const yr = r.fork("yard"), what = yr.pick(["hay", "hay", "cart", "well", "trough", null]), spot = form === "court" ? [xm, y0 + 3.2] : form === "pair" ? [xm + 1.3, (y0 + y1) / 2 + 0.1] : form === "row" ? [xm, y0 + 3.1] : [x0 + 1.0, y1 - 1.0];
+  const turn = Math.round(yr.range(0, 360)), variant = yr.int(8);
+  if (what) {
+    const [px, py] = rot ? rotateAbout(spot, c, rot) : spot;
+    const ft = { hay: 9, cart: 10, well: 6, trough: 7 }[what], size = ft / ftPerSquare;
+    if (pointInPolygon([px, py], yard) && free(px, py, size * 0.6, size * 0.4)) items.push({ kind: "prop", id: `${area.id}/${what}`, from: area.id, class: what, x: px, y: py, rot: turn, variant, scale: size / (PROP_SQUARES[what] ?? 0.45) });
   }
   return notes;
 }

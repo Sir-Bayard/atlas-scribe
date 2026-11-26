@@ -39,13 +39,16 @@ const cornersOf = (c, u, len, dep) => { const n = [-u[1], u[0]]; return [[-1, -1
 /**
  * A watermill on a race beside a river: the race leaves the river, runs along it a bank's width away past the mill
  * and comes back in. water: { path, width (feet) }; ok(p, m): p is clear of everything by m (the town, roads, the map's
- * edge); want(c): the mill's middle is somewhere it should stand (by the town, say); r: a stream; id: the mill's id.
+ * edge); want(c): the mill's middle is somewhere it should stand (by the town, say); prefer(c): a score, the best of
+ * a few places taken (where the ground falls most); r: a stream; id: the mill's id.
  * Returns [race (water, canal), mill (building, use watermill)] or null.
  */
-export function watermill({ water, ok, want = () => true, r, id = "watermill", tries = 40 }) {
+export function watermill({ water, ok, want = () => true, prefer = null, r, id = "watermill", tries = 40 }) {
   const half = water.width / 25 / 2;
   const pts = along(water.path, 0.5);
   if (pts.length < 40) return null;
+  // (with prefer, the best of the first dozen places that fit: where the ground falls, say)
+  let best = null, found = 0;
   for (let t = 0; t < tries; t++) {
     const i = 16 + r.int(pts.length - 32), side = r.chance(0.5) ? 1 : -1, len = r.range(1.3, 1.7), dep = r.range(0.9, 1.1), roof = r.pick(["thatch", "tile-red", "wood-shingle", "slate"]);
     const mid = pts[i], u = mid.u, n = mul([-u[1], u[0]], side);
@@ -62,12 +65,16 @@ export function watermill({ water, ok, want = () => true, r, id = "watermill", t
     if (!want(c) || !test.every((p) => ok(p, 1))) continue;
     if (foot.some((p) => distToPath(p, race) < 0.2 + 0.25)) continue; // (a bend in the race can come in at a corner)
     const rot = Math.round((Math.atan2(u[1], u[0]) * 180) / Math.PI);
-    return [
+    const made = [
       { id: `${id}-race`, type: "water", class: "canal", width: 10, path: race },
       { id, type: "building", use: "watermill", shape: { rect: [r1(c[0] - len / 2), r1(c[1] - dep / 2), r1(c[0] + len / 2), r1(c[1] + dep / 2)] }, rot, roof, roofStyle: "gable", height: 30 },
     ];
+    if (!prefer) return made;
+    const score = prefer(c);
+    if (!best || score > best.score) best = { score, made };
+    if (++found >= 12) break;
   }
-  return null;
+  return best?.made ?? null;
 }
 
 /**

@@ -7,8 +7,8 @@
  * weight. Tensors from several sources add up smoothly, and the major direction is half the summed angle.
  *
  * Sources, each fading with distance: the plan's roads (streets run along and across them), rivers (along and
- * across the bank), radial squares (streets ring them and spoke out), and the district's own axis, which wins
- * only where nothing else is near. A smooth seeded wobble then turns the result by up to `bend` degrees.
+ * across the bank), radial squares (streets ring them and spoke out), the ground's slope (along its contours),
+ * and the district's own axis, which wins only where nothing else is near. A smooth seeded wobble then turns the result by up to `bend` degrees.
  * Everything in squares. Pure: runs anywhere.
  */
 import { makeNoise } from "../noise.mjs";
@@ -32,10 +32,11 @@ function nearestOnPath([x, y], path) {
 /**
  * Builds the field. lines: [{ path, reach }] (roads and rivers; reach is how far, in squares, a line's pull
  * carries); radials: [{ at: [x, y], radius, reach }]; axis: the base angle in degrees; bend: the wobble in
- * degrees; seed and key for the wobble's noise; wobble: its scale in squares.
+ * degrees; seed and key for the wobble's noise; wobble: its scale in squares; slope: (x, y) -> the ground's rise
+ * [dh/dx, dh/dy] in feet a square, or null for flat ground.
  * Returns { tensor(x, y) -> [a, b], major(x, y) -> angle in radians, minor(x, y) }.
  */
-export function makeField({ lines = [], radials = [], axis = 0, bend = 0, seed = 1, key = "field", wobble = 14 }) {
+export function makeField({ lines = [], radials = [], axis = 0, bend = 0, seed = 1, key = "field", wobble = 14, slope = null }) {
   const noise = bend ? makeNoise(seed, key, { scale: wobble }) : null;
   const ax = 2 * axis * (Math.PI / 180);
   const BASE = 0.04; // the axis's weight: it matters only where every other source has faded
@@ -111,6 +112,16 @@ export function makeField({ lines = [], radials = [], axis = 0, bend = 0, seed =
       const ang = Math.atan2(dy, dx) + Math.PI / 2;
       a += Math.cos(2 * ang) * w;
       b += Math.sin(2 * ang) * w;
+    }
+    // The ground (core/terrain.mjs): on a slope, streets run along its contours and cross streets down it, the more
+    // the steeper
+    if (slope) {
+      const [gx, gy] = slope(x, y), s = Math.hypot(gx, gy);
+      if (s > 0.2) {
+        const ang = Math.atan2(gy, gx) + Math.PI / 2, w = Math.min(4, s);
+        a += Math.cos(2 * ang) * w;
+        b += Math.sin(2 * ang) * w;
+      }
     }
     if (noise) {
       const turn = 2 * noise(x, y) * bend * (Math.PI / 180);

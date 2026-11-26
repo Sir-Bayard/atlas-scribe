@@ -1,6 +1,7 @@
 // One step of making a plan from Quick Start's choices (quick.mjs, quickPlan): ctx holds what the steps share.
 import { add, densify, distToPath, distToPoly, inside, mul, pt } from "../quick.mjs";
 import { watermill, windmill } from "../mills.mjs";
+import { terrainOf, waterOf } from "../terrain.mjs";
 
 /**
  * Mills (their own stream, so adding them changes nothing else): a watermill on a race by the edge of a village or
@@ -8,6 +9,8 @@ import { watermill, windmill } from "../mills.mjs";
  */
 export function millsAndCemetery(ctx) {
   const { H, W, choices, clearOf, cluster, features, has, millKeep, nearCluster, r, roadHalf, roads } = ctx;
+  // (its ground, now its water is laid: terrain.mjs)
+  ctx.terrain = terrainOf({ seed: ctx.seed, terrain: { ground: choices.ground } }, { W, H, water: waterOf(features) });
   {
     const mr = r.fork("mills");
     const autoWater = ctx.water && (choices.size !== "hamlet" || mr.chance(0.5));
@@ -17,7 +20,8 @@ export function millsAndCemetery(ctx) {
     if (wantWater) {
       const ok = (p, m) => p[0] > 2 && p[1] > 2 && p[0] < W - 2 && p[1] < H - 2 && !nearCluster(p, m + 0.5) && !(ctx.green && distToPoly(p, ctx.green) < m)
         && roads.every((rd) => distToPath(p, rd.path) > roadHalf(rd) + m + 3) && distToPath(p, ctx.water.path) > ctx.water.width / 25 / 2 + 0.9;
-      const made = watermill({ water: ctx.water, ok, want: (c) => cluster.some((poly) => distToPoly(c, poly) < 12), r: mr.fork("water") });
+      // (where the ground falls most beside the stream, when it isn't flat)
+      const made = watermill({ water: ctx.water, ok, want: (c) => cluster.some((poly) => distToPoly(c, poly) < 12), prefer: ctx.terrain ? (c) => ctx.terrain.slope(c[0], c[1]) : null, r: mr.fork("water") });
       if (made) {
         if (ctx.water.frozen) made[0].frozen = true; // (its race freezes with the stream)
         features.push(...made);

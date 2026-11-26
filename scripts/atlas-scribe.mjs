@@ -26,6 +26,8 @@ import { AtlasScribeApp } from "./foundry/preview.mjs";
 import { filesWindow } from "./foundry/files-view.mjs";
 import { listPlans, loadPlan, savePlan, planExists, fileFor } from "./foundry/plans.mjs";
 import { quickPlan, QUICK, QUICK_LABELS, QUICK_ANY, QUICK_WALLS, HAS, QUARTERS, OUTSIDE } from "./core/quick.mjs";
+import { GROUNDS } from "./core/terrain.mjs";
+import { LANDMARKS } from "./core/countryside.mjs";
 import { briefPlan, BRIEF, BRIEF_LABELS } from "./core/brief.mjs";
 import { landPlan, LAND_QUICK, LAND_QUICK_LABELS } from "./core/quick-land.mjs";
 import { readDescription } from "./core/describe.mjs";
@@ -383,10 +385,12 @@ const api = {
 
   /**
    * Quick Start without the window: a plan from { size, season, water, roads, center, surroundings, river, shape, walls,
-   * people, density, name, seed, has, quarters, outside } (any left out is picked from the seed): walls, a city's walls
-   * (1 to 3; left out, its people decide); has, a village's or town's buildings and places ({ temple: true, inn: false,
-   * ... }); quarters, the city's quarters to keep; outside, a city's { citadel, oldWall, suburbs, cemetery, mills }.
-   * Returns { plan, choices }. The choices are listed in api.quickChoices.
+   * ground, landmarks, people, density, name, seed, has, quarters, outside } (any left out is picked from the seed):
+   * walls, a city's walls (1 to 3; left out, its people decide); ground, how the land rises (gentle if left out);
+   * landmarks, what stands out in the country ("none", or a list of api.quickChoices.landmarks; left out, one to three
+   * by the seed); has, a village's or town's buildings and places ({ temple: true, inn: false, ... }); quarters, the
+   * city's quarters to keep; outside, a city's { citadel, oldWall, suburbs, cemetery, mills }. Returns { plan, choices,
+   * notes }. The choices are listed in api.quickChoices.
    */
   quickPlan(options = {}) {
     return quickPlan(options);
@@ -394,10 +398,10 @@ const api = {
 
   /**
    * Quick Start's choices: { size: [...], season: [...], water, roads, center, surroundings, river, shape and walls (a
-   * city's), has, quarters, outside }.
+   * city's), ground, landmarks, has, quarters, outside }.
    */
   get quickChoices() {
-    return { ...structuredClone(QUICK), walls: [...QUICK_WALLS], has: [...HAS], quarters: [...QUARTERS], outside: [...OUTSIDE] };
+    return { ...structuredClone(QUICK), walls: [...QUICK_WALLS], ground: [...GROUNDS], landmarks: [...LANDMARKS], has: [...HAS], quarters: [...QUARTERS], outside: [...OUTSIDE] };
   },
 
   /**

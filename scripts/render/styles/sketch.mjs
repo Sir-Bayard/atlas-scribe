@@ -10,6 +10,7 @@ import { fallbackColor } from "../../core/roles.mjs";
 import { roofFacets, outlineOf } from "../roofs.mjs";
 import { paintRelief } from "../relief.mjs";
 import { paintRiverbed } from "../riverbed.mjs";
+import { paintRuin, paintGibbet } from "../ruin.mjs";
 import { wayDirectionAt, paintRows, tangentBand } from "./textured.mjs";
 import { edgeSpan, shiftRight, resample } from "../../core/layout/terrain.mjs";
 
@@ -290,6 +291,7 @@ export function paint(ctx) {
   const buildings = items("building");
   g.fillStyle = "rgba(28,38,58,0.3)";
   for (const b of buildings) {
+    if (b.ruin) continue; // (a ruin, roofless, casts none)
     const sh = 0.35 + 0.3 * (b.tall || 0); // as the textured style casts them
     g.save(); g.translate(X(b.cx) + sh * 0.3 * pp, Y(b.cy) - sh * pp); g.rotate((b.rot * Math.PI) / 180);
     if (b.round) { g.beginPath(); g.arc(0, 0, (Math.min(b.len, b.dep) * pp) / 2, 0, 2 * Math.PI); g.fill(); }
@@ -297,6 +299,8 @@ export function paint(ctx) {
     g.restore();
   }
   for (const b of buildings) {
+    // (a ruin: no roof, its broken walls and rubble)
+    if (b.ruin) { const st = col(`stone.rough.${s}`); paintRuin(g, b, { X, Y, pp, wall: mix(st, [60, 56, 50], 0.3), top: mix(st, [255, 255, 255], 0.25), rubble: mix(st, [60, 56, 50], 0.15), floor: mix(st, [150, 140, 110], 0.5) }); continue; }
     const th = (b.rot * Math.PI) / 180, c = Math.cos(th), sn = Math.sin(th);
     const facets = roofFacets(b);
     const roof = col(`roof.${b.roof}`), flat = b.flatRoof === "wood" ? mix(col("roof.wood-shingle-dark"), [150, 120, 90], 0.3) : col(`roof.flat.${s}`);
@@ -386,7 +390,8 @@ export function paint(ctx) {
     else { g.beginPath(); g.ellipse(0, 0, (w / 2) * pp, (L / 2) * pp, 0, 0, 2 * Math.PI); g.fill(); g.stroke(); if (p.class === "ship") { g.fillStyle = "#e6dfcc"; g.fillRect((-w * 0.62) * pp, (L * 0.04) * pp, w * 1.24 * pp, w * 0.18 * pp); } }
     g.restore();
   }
-  for (const p of items("prop").filter((p) => !["bush", "fountain", "stall", "stall-long", "sails", "waterwheel", "boat", "ship", "cross"].includes(p.class))) dot(p.x, p.y, 0.18 * (p.scale ?? 1), col(`prop.${p.class}`));
+  for (const p of items("prop", "gibbet")) paintGibbet(g, p, { X, Y, pp, wood: "rgb(104,78,54)", iron: "rgb(46,42,40)", shadow: "rgba(28,38,58,0.25)" });
+  for (const p of items("prop").filter((p) => !["bush", "fountain", "stall", "stall-long", "sails", "waterwheel", "boat", "ship", "cross", "gibbet"].includes(p.class))) dot(p.x, p.y, 0.18 * (p.scale ?? 1), col(`prop.${p.class}`));
   // Leafy trees are crowns; a broadleaf tree is bare only in winter
   const crown = winter ? "rgb(88,104,84)" : col("tree"), leafy = winter ? crown : mix(col("tree"), [120, 150, 60], 0.25), bare = col("tree.bare");
   for (const t of [...items("tree")].sort((a, b) => a.y - b.y)) {

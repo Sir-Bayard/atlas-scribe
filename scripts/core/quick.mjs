@@ -4,12 +4,14 @@
  * reshaping, render and publish) works on it as on any other. Every choice left out is picked from the seed, and the
  * same choices and seed always give the same plan. Pure: runs anywhere. Numbers are in squares (25 ft).
  */
+import { GROUNDS } from "./terrain.mjs";
+import { LANDMARKS, LANDMARK_LABELS } from "./countryside.mjs";
 import { readDirections } from "./directions.mjs";
 import { rng } from "./rng.mjs";
 import { PLAN_VERSION } from "./plan.mjs";
 import { cityPlan, RIVER_FORMS, CITY_SHAPES, SHAPE_WATER } from "./quick-city.mjs";
 import { DENSITIES, PEOPLE_RANGE, peopleText } from "./census.mjs";
-import { readChoices, roadsAndDistricts, shoreSide, wallsAndCenter, waterBeyond, millsAndCemetery, farmsAndFields, woodsAndCliffs, finishPlan, highGround } from "./quick-steps/index.mjs";
+import { readChoices, roadsAndDistricts, shoreSide, wallsAndCenter, waterBeyond, millsAndCemetery, countryMarks, farmsAndFields, woodsAndCliffs, finishPlan, highGround } from "./quick-steps/index.mjs";
 
 /** The choices Quick Start offers, the first of each being the one shown first. */
 export const QUICK = {
@@ -231,8 +233,12 @@ export function quickPlan(options = {}) {
   if (out.stepNotes) { notes.push(...out.stepNotes); delete out.stepNotes; }
   // (a size asked for beside people: the people decide)
   if (out.choices?.people && options.size && QUICK.size.includes(options.size) && options.size !== out.choices.size) notes.push(`A place of ${peopleText(out.choices.people)} people is a ${out.choices.size}, so it was made one (not a ${options.size}).`);
+  if (options.ground !== undefined && options.ground !== null && options.ground !== "" && !GROUNDS.includes(options.ground)) notes.push(`"${options.ground}" isn't ground Quick Start knows (${GROUNDS.join(", ")}), so it's gentle.`);
   if (options.high && options.high !== "none" && !QUICK_HIGH.includes(options.high)) notes.push(`"${options.high}" isn't high ground Quick Start knows (${QUICK_HIGH.join(", ")}), so the map has none.`);
   if (options.high && options.high !== "none" && CITIES.includes(out.choices?.size)) notes.push("A city's own ground makes its high ground; the High Ground choice is for a village or town.");
+  const markList = typeof options.landmarks === "string" && options.landmarks !== "none" ? options.landmarks.split(",").map((k) => k.trim()) : options.landmarks;
+  const unknownMarks = Array.isArray(markList) ? markList.filter((k) => !LANDMARKS.includes(k)) : [];
+  if (unknownMarks.length) notes.push(`${unknownMarks.map((k) => `"${k}"`).join(", ")} ${unknownMarks.length > 1 ? "aren't things" : "isn't a thing"} Quick Start puts out in the country (${LANDMARKS.join(", ")}), so ${unknownMarks.length > 1 ? "they're" : "it's"} left out${markList.some((k) => LANDMARKS.includes(k)) ? "" : " and the seed picks what stands there"}.`);
   // (choices asked for that the rest didn't allow, and what was used instead)
   const used = out.choices ?? {};
   if (CITIES.includes(used.size)) {
@@ -260,6 +266,7 @@ function quickPlanOf(options) {
   wallsAndCenter(ctx);
   waterBeyond(ctx);
   millsAndCemetery(ctx);
+  countryMarks(ctx);
   farmsAndFields(ctx);
   woodsAndCliffs(ctx);
   highGround(ctx);
@@ -289,6 +296,7 @@ export function cityQuick(choices, seed, options, census = null) {
     sun: winter ? "low-south" : "high-south",
     seed,
     ground: winter ? "snow" : "grass",
+    terrain: { ground: choices.ground },
     features: [...made.features, { id: "name", type: "label", text: name, at: made.label.at, show: "gm", size: "huge" }],
     output: { pxPerSquare: made.px, dressing: true, scene: { name, weather: winter ? "snow" : null } }, // (a city's map dressed: frame, compass, scale)
   };
@@ -300,7 +308,17 @@ export function cityQuick(choices, seed, options, census = null) {
   kept.walls = made.walls; kept.rings = made.rings;
   if (made.river) kept.river = made.river;
   else delete kept.river;
-  return { plan, choices: kept };
+  const missed = made.missedLandmarks ?? [];
+  return { plan, choices: kept, ...(missed.length ? { stepNotes: missedNotes(missed) } : {}) };
+}
+
+/** The notes for things asked for out in the country and not made (countryside.mjs landmarks()'s missed). */
+export function missedNotes(missed) {
+  const words = (k) => LANDMARK_LABELS[k].toLowerCase();
+  const room = missed.filter((m) => !m.why).map((m) => words(m.kind));
+  const out = room.length ? [`No room was found for ${room.length > 1 ? `${room.slice(0, -1).join(", ")} or ${room.at(-1)}` : room[0]} out in the country (another seed may have room).`] : [];
+  for (const m of missed.filter((m) => m.why)) out.push(`${words(m.kind)[0].toUpperCase()}${words(m.kind).slice(1)} ${m.why}, so there's none.`);
+  return out;
 }
 
 /** A path with points dropped where it runs straight: none more than tol off the line kept (Douglas-Peucker). */

@@ -9,7 +9,8 @@ export function outsideTheWalls(ctx) {
   const { C, H, R, S, W, choices, citadel, crossingsOut, districts, docks, features, inWater, ringPoly, roads, seed, shape, wall, wet } = ctx;
   // (a city scaled by its people has at least its cemeteries by them: census.mjs)
   const counted = ctx.census && Math.abs(ctx.census.scale - 1) > 1e-9 ? ctx.census.counts : null;
-  const outside = countryside({ choices, counted, C, R, W, H, wallPoly: ctx.wallPoly, wall, roads: roads.filter((rd) => rd.angle !== undefined), wet, inWater, rivers: ctx.rivers, sea: ctx.sea, lake: ctx.lake, r: rng(seed, "quick", "city-country") });
+  const report = {};
+  const outside = countryside({ choices, counted, C, R, W, H, wallPoly: ctx.wallPoly, wall, roads: roads.filter((rd) => rd.angle !== undefined), wet, inWater, rivers: ctx.rivers, sea: ctx.sea, lake: ctx.lake, terrain: ctx.terrain, cliff: ctx.cliff ?? null, r: rng(seed, "quick", "city-country"), report });
 
   // The name above the city
   const top = Math.min(...ctx.wallPoly.map((p) => p[1]));
@@ -32,5 +33,6 @@ export function outsideTheWalls(ctx) {
       ...outside,
     ],
     label,
+    landmarks: report.landmarks?.made ?? [], missedLandmarks: report.landmarks?.missed ?? [],
   };
 }
