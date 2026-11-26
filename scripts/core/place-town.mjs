@@ -62,6 +62,9 @@ export function townFromPlace(plan, f, { name = null, facts: known = null } = {}
   const has = K && !city ? { walled: !!K.walls, temple: !!K.temple } : null;
   const options = {
     size, season: plan.season ?? "summer", water, roads, surroundings,
+    // (its people, as the region map counted them: they set its size and ground, chunk 12)
+    // (and the size the region map gave it at least: a region's city of few people is still a city)
+    ...(K && Number.isFinite(K.people) && K.people > 0 ? { people: Math.round(K.people), sizeFloor: size } : {}),
     ...(has ? { has } : {}),
     ...(K && city ? { outside: { citadel: !!K.citadel } } : {}),
     ...(city && river && site.confluence && water === "river" ? { river: "meeting" } : {}),

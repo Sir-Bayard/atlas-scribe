@@ -1,12 +1,12 @@
 // One step of making a city's plan from Quick Start's choices (quick-city.mjs, cityPlan): ctx holds what the steps share.
-import { CITY_SHAPES, CITY_SIZES, CITY_WATER, RIVER_FORMS, SHAPE_FORMS, SHAPE_WATER, TAU, add, dirOf, mul, pt, toEdge } from "../quick-city.mjs";
+import { CITY_SHAPES, citySize, CITY_WATER, RIVER_FORMS, SHAPE_FORMS, SHAPE_WATER, TAU, add, dirOf, mul, pt, toEdge } from "../quick-city.mjs";
 import { rng } from "../rng.mjs";
 import { union } from "../lots/poly.mjs";
 
 /** The city's size, outline, water side and wall: its corners, a promontory's land, the river's form. */
 export function cityOutline(ctx) {
   const { choices, seed } = ctx;
-  const S = CITY_SIZES[choices.size]; ctx.S = S;
+  const S = citySize(choices.size, ctx.census); ctx.S = S;
   const [W, H] = S.squares; ctx.H = H; ctx.W = W;
   const r = rng(seed, "quick", "city"); ctx.r = r;
   const winter = choices.season === "winter";

@@ -13,7 +13,8 @@ export function roadsAndDistricts(ctx) {
   // and the place moved a little away from it, so the water has room on the map)
   const shore = choices.water === "coast" || choices.water === "lake";
   if (shore) ctx.shoreAt = (choices.water === "lake" ? dirs?.lake ?? dirs?.coast : dirs?.coast ?? dirs?.lake) ?? rng(ctx.seed, "quick", "shore-side").pick([-90, 0, 90, 180]) + rng(ctx.seed, "quick", "shore-turn").range(-25, 25);
-  const away = shore ? { hamlet: 4, village: 5, town: 7 }[choices.size] ?? 5 : 0;
+  const k = ctx.k ?? 1; // (a place scaled by its people: chunk 12)
+  const away = shore ? ({ hamlet: 4, village: 5, town: 7 }[choices.size] ?? 5) * k : 0;
   const C = shore ? add(C0, mul(dirOf(ctx.shoreAt), -away)) : C0; ctx.C = C;
   // (the roads' own directions when a region gives them: the two most nearly opposite are the main road, through the
   // place; the draws are made either way, so the rest of the map draws as it would)
@@ -50,12 +51,15 @@ export function roadsAndDistricts(ctx) {
 
   // Districts, laid out along the main road: shared corners exactly equal, outer corners a little uneven
   const jig = () => r.range(-1.2, 1.2);
-  const box = (u0, u1, v0, v1, ragged) => [
+  const box = (u0k, u1k, v0k, v1k, ragged) => {
+   const [u0, u1, v0, v1] = [u0k * k, u1k * k, v0k * k, v1k * k];
+   return [
     at(u0 + (ragged.includes("w") ? jig() : 0), v0 + (ragged.includes("n") ? jig() : 0)),
     at(u1 + (ragged.includes("e") ? jig() : 0), v0 + (ragged.includes("n") ? jig() : 0)),
     at(u1 + (ragged.includes("e") ? jig() : 0), v1 + (ragged.includes("s") ? jig() : 0)),
     at(u0 + (ragged.includes("w") ? jig() : 0), v1 + (ragged.includes("s") ? jig() : 0)),
-  ];
+   ];
+  };
   /**
    * The main road as one path, and roadV(u): where it runs (its v) at a given u, so a district strung along it sits
    * on it.
@@ -83,7 +87,7 @@ export function roadsAndDistricts(ctx) {
     districts.push({ id: "village", profile: "village", poly: box(-half, half, -11, 11, `ns${end === 1 ? "" : "e"}${end === -1 ? "" : "w"}`) });
     if (end) {
       const near = end * half, far = end * (half + r.range(8, 11));
-      const vc = Math.max(-4, Math.min(4, roadV((near + far) / 2)));
+      const vc = Math.max(-4, Math.min(4, roadV(((near + far) / 2) * k) / k));
       districts.push({ id: `${end > 0 ? fwd : back}-end`, profile: "hamlet", end: true, poly: box(Math.min(near, far), Math.max(near, far), vc - 6, vc + 6, end > 0 ? "nse" : "nsw") });
     }
   } else {
@@ -94,7 +98,7 @@ export function roadsAndDistricts(ctx) {
     districts.push({ id: `town-${back}`, profile: "town", poly: box(-mid, -core, -15, 15, end === -1 ? "ns" : "nsw") });
     if (end) {
       const near = end * mid, far = end * (mid + r.range(9, 12));
-      const vc = Math.max(-4, Math.min(4, roadV((near + far) / 2)));
+      const vc = Math.max(-4, Math.min(4, roadV(((near + far) / 2) * k) / k));
       districts.push({ id: `village-${end > 0 ? fwd : back}`, profile: "village", end: true, poly: box(Math.min(near, far), Math.max(near, far), vc - 10, vc + 10, end > 0 ? "nse" : "nsw") });
     }
     // The core's corners and the towns' inner corners are the same points: put them back exactly

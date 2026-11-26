@@ -7,6 +7,7 @@
  */
 import { QUICK, QUICK_LABELS, QUICK_ANY, QUICK_HIGH, QUICK_HIGH_LABELS, HAS, QUARTERS, quickLacks } from "../core/quick.mjs";
 import { readPlace } from "../core/describe-place.mjs";
+import { PEOPLE, PEOPLE_RANGE, DENSITIES, WALL_RING, largerSize, sizeOf, peopleText } from "../core/census.mjs";
 import { titleCase } from "../core/titles.mjs";
 import { esc } from "./util.mjs";
 
@@ -45,6 +46,10 @@ export function settlementTabHTML(fill = null) {
       ${select("surroundings", "Around It", QUICK.surroundings, L.surroundings, false)}${select("center", "Center", QUICK.center, CENTER_LABELS, false)}
       ${select("river", "River", QUICK.river, L.river, QUICK_ANY.includes("river"))}${select("shape", "Outline", QUICK.shape, L.shape, QUICK_ANY.includes("shape"))}
     </div>
+    <div class="as-qs-two">
+      <div class="form-group" data-field="people"><label for="as-qs-people">People</label><input type="number" id="as-qs-people" name="s-people" step="1" placeholder="By its size" data-tooltip-text="How many people live there, from ${peopleText(PEOPLE_RANGE[0])} to ${peopleText(PEOPLE_RANGE[1])}: it sets the size and the ground the place covers; a city's wards, gates and cemeteries and a village's or town's farms follow it"></div>
+      ${select("density", "Density", DENSITIES, DENSITY_LABELS, false).replace(ANY, "")}
+    </div>
     <div class="as-qs-two" data-for="town">${select("high", "High Ground", QUICK_HIGH, QUICK_HIGH_LABELS, false).replace(ANY, "").replace("<select ", '<select data-tooltip-text="Along the edge with the most room; mountains come with hills before them" ')}</div>
     <div class="form-group" data-for="town"><label id="as-qs-has">It Has</label><div class="as-qs-features" role="group" aria-labelledby="as-qs-has">${HAS.map((k) => box(`s-h-${k}`, HAS_LABELS[k])).join("")}<button type="button" class="as-qs-reset" data-tooltip-text="Back to what its size has" hidden>Reset</button></div></div>
     <div class="form-group" data-for="city"><label id="as-qs-quarters">Quarters</label><div class="as-qs-features" role="group" aria-labelledby="as-qs-quarters">${QUARTERS.map((k) => box(`s-q-${k}`, QUARTER_LABELS[k])).join("")}</div></div>
@@ -53,8 +58,11 @@ export function settlementTabHTML(fill = null) {
   </section>`;
 }
 
+/** How each density reads in the dialog. */
+const DENSITY_LABELS = { usual: "Usual", crowded: "Crowded (Less Ground)", open: "Open (More Ground)" };
+
 /** What a village's or town's buildings and places are when left to it: true, false, or null (now and then). */
-function hasDefaults(size, water, surroundings) {
+function hasDefaults(size, water, surroundings, people = 0) {
   if (!size) return { ...Object.fromEntries(HAS.map((k) => [k, null])), walled: false };
   // (a watermill needs running water: a river or a stream, not a sea or a lake)
   const hamlet = size === "hamlet", wet = water === "river" || water === "stream";
@@ -64,7 +72,8 @@ function hasDefaults(size, water, surroundings) {
     cemetery: size === "town",
     watermill: !water ? null : !wet ? false : hamlet ? null : true,
     windmill: hamlet || fieldy === false ? false : size === "town" && fieldy ? true : null,
-    walled: false,
+    // (a town of a walled town's people is walled, as Quick Start makes it: census.mjs)
+    walled: size === "town" && people >= WALL_RING.first,
   };
 }
 
@@ -79,6 +88,9 @@ export function wireSettlementTab(root, fill = null) {
   const text = root.querySelector('[name="s-describe"]'), chips = root.querySelector(".as-qs-chips");
   const el = (n) => form.elements[n];
   const removed = new Set(); // (chips taken out, "key=value", while the description still says them)
+  // (a region's place: the size its people make it at least, until a size is picked by hand)
+  let floor = PEOPLE[fill?.sizeFloor] ? fill.sizeFloor : null;
+  const sizeFor = (n) => { const own = sizeOf(n, el("s-density").value || "usual"); return floor ? largerSize(own, floor) : own; };
   const hand = {}; // (key: { v, t }, set by hand; keys size, center, has.temple, quarters.poor, outside.citadel ...)
   const seen = new Map(); // ("key=value": when the chip first showed, while it shows)
   let kept = [], clock = 0, timer = null, shownName = "", lastHTML = "", lastText = "", textAt = 0;
@@ -89,6 +101,8 @@ export function wireSettlementTab(root, fill = null) {
   const handWins = (key) => { const h = hand[key], c = chipFor(key); return !!h && (!c || h.t > (seen.get(`${c.key}=${c.value}`) ?? 0)); };
   const known = (key) => key in hand || !!chipFor(key);
   const value = (key) => (handWins(key) ? hand[key].v : chipFor(key)?.value);
+  /** When the value shown for a key was said or set (-1 when neither). */
+  const at = (key) => (handWins(key) ? hand[key].t : chipFor(key) ? seen.get(`${chipFor(key).key}=${chipFor(key).value}`) ?? 0 : -1);
   const setHand = (key, v) => { hand[key] = { v, t: ++clock }; };
   const why = (b, short) => {
     b.disabled = !!short;
@@ -102,6 +116,18 @@ export function wireSettlementTab(root, fill = null) {
     // (a choice neither said nor set shows its first value, as the dialog always has; a city's river and outline Any)
     for (const k of ["size", "season", "water", "roads", "surroundings", "center", "river", "shape"]) el(`s-${k}`).value = known(k) ? value(k) ?? "" : QUICK_ANY.includes(k) ? "" : QUICK[k][0];
     el("s-high").value = known("high") ? value("high") ?? "none" : "none";
+    // (people, said or typed, set the size, unless a size of another kind was said or set since: the later wins; the
+    // box shows the size's own people as its hint, and Density is for people only)
+    el("s-density").value = known("density") ? value("density") ?? "usual" : "usual";
+    const said = known("people") ? Number(value("people")) : NaN;
+    const later = known("size") && value("size") !== sizeFor(said) && at("size") > at("people");
+    // (a number under the fewest is made the fewest, as Quick Start does)
+    const people = Number.isFinite(said) && said > 0 && !later ? said : NaN;
+    el("s-people").value = Number.isFinite(people) ? String(people) : "";
+    if (Number.isFinite(people)) el("s-size").value = sizeFor(people);
+    el("s-people").placeholder = `By its size (${peopleText(PEOPLE[el("s-size").value] ?? PEOPLE.village)})`;
+    el("s-density").disabled = !Number.isFinite(people);
+    root.querySelector('[data-field="density"]').classList.toggle("as-off", !Number.isFinite(people));
     // (a name the description gave and no longer gives is cleared, unless it was typed over)
     if (el("name")) {
       if (known("name")) el("name").value = shownName = value("name") ?? "";
@@ -132,7 +158,7 @@ export function wireSettlementTab(root, fill = null) {
     }
     const water = el("s-water").value, sur = el("s-surroundings").value, center = el("s-center").value;
     // A village's or town's buildings and places: said or set, else the size's own (now-and-then ones half-checked)
-    const def = hasDefaults(size || null, water || null, sur || null);
+    const def = hasDefaults(size || null, water || null, sur || null, Number.isFinite(people) ? people : 0);
     for (const k of HAS) {
       // (a watermill needs running water: not with no water, nor on a sea coast or a lake shore alone)
       const b = el(`s-h-${k}`), off = k === "watermill" && ["none", "coast", "lake"].includes(water) ? "needs a river or stream" : "";
@@ -193,7 +219,8 @@ export function wireSettlementTab(root, fill = null) {
     const html = [
       kept.length || read.skipped.length || read.unknown.length ? `<div class="hint">What it understood (each also set in the form below; × takes it out):</div>` : "",
       ...kept.map((c) => {
-        const over = handWins(c.key) && hand[c.key].v !== c.value;
+        // (people typed are text: the same number as the chip's is the chip's)
+        const over = handWins(c.key) && String(hand[c.key].v) !== String(c.value);
         return `<span class="as-qs-chip${over ? " as-later" : ""}" data-chip="${esc(`${c.key}=${c.value}`)}">${esc(c.key === "name" ? c.label : titleCase(c.label))}${over ? " (changed below)" : ""} <button type="button" class="as-qs-x" aria-label="Take out ${esc(c.label)}" data-tooltip-text="Take this out">×</button></span>`;
       }),
       ...read.skipped.map((k) => `<span class="as-qs-chip as-unknown" role="note" aria-label="${esc(`${k.label}: left out. ${k.why}`)}" data-tooltip-text="${esc(k.why)}">${esc(titleCase(k.label))}: Left Out</span>`),
@@ -231,11 +258,16 @@ export function wireSettlementTab(root, fill = null) {
     const t = event.target, key = keyOf(t?.name);
     if (!key) return;
     setHand(key, t.type === "checkbox" ? t.checked : key === "outside.citadel" ? (t.value === "" ? null : t.value === "yes") : t.value);
+    // (a size picked by hand is that size's people: any number said or typed is let go; a number typed is its size)
+    if (key === "size") { floor = null; delete hand.people; const c = chipFor("people"); if (c) removed.add(`${c.key}=${c.value}`); }
+    if (key === "people" && Number(t.value) > 0) setHand("size", sizeFor(Number(t.value)));
+    // (a density changed: the size the people make at it, as if they were typed again)
+    if (key === "density" && known("people") && Number(value("people")) > 0 && key in hand) setHand("size", sizeFor(Number(value("people"))));
     apply();
   });
   el("name")?.addEventListener("input", () => setHand("name", el("name").value));
   // (a region's place: its choices as if set by hand, so the Describe box can still change them)
-  if (fill) for (const k of ["size", "season", "water", "roads", "surroundings", "river", "high", "name"]) if (fill[k] !== undefined && fill[k] !== null) setHand(k, fill[k]);
+  if (fill) for (const k of ["size", "season", "water", "roads", "surroundings", "river", "high", "name", "people"]) if (fill[k] !== undefined && fill[k] !== null) setHand(k, fill[k]);
   // (what the region map decided of it: walls and a temple, a city's citadel)
   if (fill) { for (const [k, v] of Object.entries(fill.has ?? {})) if (HAS.includes(k)) setHand(`has.${k}`, !!v); if (fill.outside && "citadel" in fill.outside) setHand("outside.citadel", !!fill.outside.citadel); }
   draw();
@@ -244,6 +276,8 @@ export function wireSettlementTab(root, fill = null) {
   const options = () => {
     const o = {};
     for (const k of ["size", "season", "water", "roads", "surroundings", "center", "river", "shape"]) { const s = el(`s-${k}`); if (s?.value && !s.disabled) o[k] = s.value; }
+    const people = Number(el("s-people").value);
+    if (Number.isFinite(people) && people > 0) { o.people = Math.max(PEOPLE_RANGE[0], Math.min(PEOPLE_RANGE[1], Math.round(people))); o.density = el("s-density").value || "usual"; if (floor) o.sizeFloor = floor; }
     const size = el("s-size").value;
     if (!CITIES.includes(size) && el("s-high").value !== "none") o.high = el("s-high").value;
     if (CITIES.includes(size)) {

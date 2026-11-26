@@ -3,6 +3,7 @@ import { CENTERS, CITIES, PICK, QUICK, QUICK_ANY, SHORES, SIZES, cityQuick, plac
 import { CITY_SHAPES, CITY_WATER, RIVER_FORMS, SHAPE_FORMS, SHAPE_WATER } from "../quick-city.mjs";
 import { rng } from "../rng.mjs";
 import { readDirections } from "../directions.mjs";
+import { censusOf } from "../census.mjs";
 
 /** The choices: each one asked for, else picked from the seed; a city or metropolis is handed to cityQuick here. */
 export function readChoices(ctx) {
@@ -12,7 +13,16 @@ export function readChoices(ctx) {
   // (the way its roads, river and shore lie, when a region map gives them: Make This Town)
   ctx.dirs = readDirections(ctx.options.directions);
   const choices = {}; ctx.choices = choices;
+  // (people, when given, set the size, as if it were asked for, and scale its ground by area: chunk 12's T1; so a size's
+  // own people make that size's own map)
+  const people = Number(ctx.options.people);
+  if (Number.isFinite(people) && people > 0) { ctx.census = censusOf(people, ctx.options.density, { least: ctx.options.sizeFloor }); ctx.options = { ...ctx.options, size: ctx.census.size }; }
   for (const [k, list] of Object.entries(QUICK)) if (!QUICK_ANY.includes(k)) choices[k] = list.includes(ctx.options[k]) ? ctx.options[k] : pick.pick(PICK[k] ?? list);
+  if (ctx.census) {
+    choices.people = ctx.census.people; choices.density = ctx.census.density;
+    // (a town of a walled town's people is walled, unless asked not to be)
+    if (ctx.census.counts.walls && ctx.census.size === "town" && ctx.options.has?.walled === undefined) ctx.options = { ...ctx.options, has: { ...(ctx.options.has ?? {}), walled: true } };
+  }
   if (RIVER_FORMS.includes(ctx.options.river)) choices.river = ctx.options.river;
   // (a center the size can't have: a well or a landmark's square becomes a square)
   if (!CENTERS[choices.size].includes(choices.center)) choices.center = "square";
@@ -26,14 +36,18 @@ export function readChoices(ctx) {
     // (and with the river's form, when one is asked for)
     const fits = CITY_SHAPES.filter((k) => SHAPE_WATER[k].includes(choices.water) && !(choices.water === "river" && RIVER_FORMS.includes(ctx.options.river) && SHAPE_FORMS[k] && !SHAPE_FORMS[k].includes(ctx.options.river)));
     choices.shape = asked && fits.includes(asked) ? asked : rng(seed, "quick", "city-shape-pick").pick(fits);
-    return cityQuick(choices, seed, ctx.options);
+    return cityQuick(choices, seed, ctx.options, ctx.census);
   }
   // (a village or town by the sea or a lake has its shore; a river mouth is a city's, so one asked for there is a
   // river, as before)
   if (!PICK.water.includes(choices.water) && !SHORES.includes(choices.water)) choices.water = "river";
   delete choices.river; // (a city's)
   delete choices.shape;
-  const S = SIZES[choices.size]; ctx.S = S;
+  // (a size scaled by its people: its map and districts by the side's scale, its square a little, its farms by count)
+  // (a hamlet of a few people no smaller than about half its ground: its handful of houses and its fields need room)
+  const k = ctx.census ? Math.max(0.7, Math.min(2.4, ctx.census.scale)) : 1; ctx.k = k;
+  const base = SIZES[choices.size];
+  const S = Math.abs(k - 1) < 1e-9 ? base : { ...base, squares: base.squares.map((v) => Math.round(v * k)), square: base.square * Math.sqrt(k), green: base.green.map((v) => v * k), farms: ctx.census?.counts.farms ? base.farms.map((v) => Math.max(v, ctx.census.counts.farms + (v - base.farms[0]))) : base.farms, woods: base.woods.map((v) => Math.max(1, Math.round(v * k))) }; ctx.S = S;
   const [W, H] = S.squares; ctx.H = H; ctx.W = W;
   const r = rng(seed, "quick", "layout"); ctx.r = r;
   const name = String(ctx.options.name ?? "").trim() || placeName(rng(seed, "quick", "name"), choices.water); ctx.name = name;

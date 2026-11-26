@@ -28,6 +28,7 @@ A plan is what you decided: the roads, the water, the districts and what they're
 Quick Start's Settlement tab writes a plan from a few choices:
 
 - **Place:** a hamlet, village, town, city or metropolis (see [Cities](#cities)).
+- **People** (optional): how many live there, from 20 to 250,000. The number picks the place (under 250 a hamlet, under 2,000 a village, under 5,700 a town, under 21,000 a city, 21,000 or more a metropolis) and scales its ground, so a town of 4,000 covers about twice the ground of one of 2,000 (a village's and a city's ground grow a little slower than their people, their buildings closer); a town of 4,000 or more is walled unless you clear Walled. A place comes to about six people a building (fewer in the smallest hamlets), so at each size's edge the buildings carry on much as they were, a step up from a hamlet to a village. Left empty, each place has its usual people (a hamlet about 110, a village 400, a town 2,000, a city 5,700, a metropolis 21,000) and is made exactly as before. **Density** turns people into ground: Crowded packs them into less, Open spreads them over more, and the place is sized by its ground (a crowded town of 7,000 is still a town). A city's wards, gates and cemeteries and a village's or town's farmsteads follow its people too (never fewer than its size's own), and the plan keeps the counts a place of that many has (markets, temples, guildhalls, bridges, wall rings, how far its fields reach) in its file. The Describe box reads a number of people ("a market town of 4,000 people").
 - **Season**, **Water** (a river, a stream, a sea coast, a lake shore or none; a city can also have a river meeting the sea) and **Roads** (a crossroads, a road through or a fork). A village, hamlet or town on a sea coast or lake shore has its main road along the shore and a pier with boats at its landing.
 - **Center:** a market square, a green, a well or none. A city's can also be a cathedral or a palace beside its square.
 - **Around It:** farms and woods, farmland, woodland or open ground. Farmland is laid out in fields, hedged patchwork or open strips. Woods near the place are cleared toward it: scattered trees, stumps, logs and woodpiles, thickening farther off.
@@ -53,7 +54,7 @@ Each ward gets a character by the city's geography: the market and a temple ward
 
 A city's center can also be a cathedral or a palace beside its square (the temple's or the nobles' ward takes the square, its great building facing it, and that quarter can't be left out). Clear a quarter and the city has none (no poor quarter, say, and no shanties outside its gates either); ask for a citadel or leave it to the seed; clear the old wall, suburbs, cemeteries or mills to leave them out.
 
-Suburbs grow along the roads outside some gates, with one or two walled or hedged burial grounds by the roads, a watermill on the river, windmills, farms, fields and woods beyond. A city takes a few seconds to draw, a metropolis about 20.
+Suburbs grow along the roads outside some gates, with one or two walled or hedged burial grounds by the roads (more in a city of many people), a watermill on the river, windmills, farms, fields and woods beyond. A city takes a few seconds to draw, a metropolis about 20.
 
 ## Overland maps
 
@@ -193,7 +194,7 @@ Names you show to players are drawn above fog of war and token vision, so on a s
 
 ### Make This Town
 
-Click a city, town, village or hamlet and **Make This Town** opens Quick Start's Settlement tab filled in with what the map shows of it: its size and name, its river, coast or lake and which side it's on, the roads and the way each leaves, its hills and the land around it, with **Follow the Map's Directions** checked. On an overland map it also hands over what the map decided: whether it's walled and has a temple (a city, its citadel), and in words whether it's a port, about how many live there, and the realm, province and people it belongs to. A castle's **Make This Castle** makes its battle map. Either one replaces the overland map in the window (you're asked first if it has unsaved changes), so save the map to come back to it.
+Click a city, town, village or hamlet and **Make This Town** opens Quick Start's Settlement tab filled in with what the map shows of it: its size and name, its river, coast or lake and which side it's on, the roads and the way each leaves, its hills and the land around it, with **Follow the Map's Directions** checked. On an overland map it also hands over what the map decided: whether it's walled and has a temple (a city, its citadel), its people (which set its ground and can make it a size larger, never smaller: a region's city of few people is still a city), and in words whether it's a port, about how many live there, and the realm, province and people it belongs to. A castle's **Make This Castle** makes its battle map. Either one replaces the overland map in the window (you're asked first if it has unsaved changes), so save the map to come back to it.
 
 ### Local regions
 

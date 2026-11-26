@@ -1,6 +1,6 @@
 // One step of making a plan from Quick Start's choices (quick.mjs, quickPlan): ctx holds what the steps share.
 import { PLAN_VERSION } from "../plan.mjs";
-import { distToPath, pt, slug } from "../quick.mjs";
+import { distToPath, pt, slug, censusNote } from "../quick.mjs";
 import { placeGreen } from "../city-steps/cityGreens.mjs";
 import { pointInPolygon } from "../geom.mjs";
 import { area } from "../lots/poly.mjs";
@@ -29,9 +29,10 @@ export function finishPlan(ctx) {
   // Roads first, then the rest, so the plan reads from the outside in
   const plan = {
     atlasScribe: PLAN_VERSION,
-    id: `${slug(name)}-${seed}`, // the seed too, so two Quick Starts that drew the same name don't share a file or a scene
+    id: `${slug(name)}-${seed}${ctx.census ? `-${ctx.census.people}` : ""}`, // the seed too, so two Quick Starts that drew the same name don't share a file or a scene (and the people, when given)
     name,
     kind: "settlement",
+    ...(ctx.census ? { census: censusNote(ctx.census) } : {}),
     size: { squares: [W, H], ftPerSquare: 25 },
     season: choices.season,
     sun: winter ? "low-south" : "high-south",
@@ -48,7 +49,8 @@ export function finishPlan(ctx) {
       ...features.filter((f) => f.type === "building" || f.type === "prop"),
       { id: "name", type: "label", text: name, at: pt(labelAt), show: "gm", size: "huge" },
     ],
-    output: { scene: { name, weather: winter ? "snow" : null } },
+    // (a place scaled by its people: its pixels a square kept so its image stays near 8,000 px a side, never under 20)
+    output: { ...(ctx.k && Math.abs(ctx.k - 1) > 1e-9 ? { pxPerSquare: Math.max(20, Math.min(50, Math.floor(8000 / Math.max(W, H)))) } : {}), scene: { name, weather: winter ? "snow" : null } },
   };
   // (what it has, for the dialog: what was asked, else what a place of its size gets)
   const got = (id) => features.some((f) => f.id === id || f.id?.startsWith?.(`${id}-`));

@@ -3,6 +3,7 @@
  * fixed set of words with no AI, shown as chips the GM can take out. "A walled port city with a cathedral, a citadel
  * and no slums" reads as a city on a sea coast, a cathedral at its center, a citadel, and no poor quarter. Pure.
  */
+import { sizeOf, peopleText, PEOPLE_RANGE } from "./census.mjs";
 import { QUICK_LABELS, QUARTERS, CENTERS, QUICK_HIGH_LABELS } from "./quick.mjs";
 
 /** Words for each choice (lowercase; a word's plural is matched too). */
@@ -113,9 +114,21 @@ export function readPlace(text = "", opts = {}) {
     // (the longest phrase wins: "great city" over "city")
     return h[0]?.value ?? null;
   })();
-  if (size) { choices.size = size; chip("size", size, QUICK_LABELS.size[size].replace(/ \(.*$/, "")); }
+  // (people said as a number, "a town of 4,000 people", "home to 12000 souls": they set the size, chunk 12)
+  const said = lower.match(/\b(\d{1,3}(?:,\d{3})+|\d+)\s*(?:people|souls|inhabitants|residents|folk|townsfolk|citizens)\b/) ?? lower.match(/\bpopulation\s+(?:of\s+)?(?:about\s+|around\s+|some\s+)?(\d{1,3}(?:,\d{3})+|\d+)\b/);
+  const people = said ? Number(said[1].replace(/,/g, "")) : null;
+  let sized = size;
+  if (people >= PEOPLE_RANGE[0]) {
+    const n = Math.min(PEOPLE_RANGE[1], people);
+    choices.people = n; sized = sizeOf(n);
+    used.push([said.index, said.index + said[0].length]);
+    chip("people", n, `${peopleText(n)} people`);
+    // (a size said beside them that they don't make: the people decide, and say so)
+    if (size && size !== sized) skipped.push({ label: size, why: `${peopleText(n)} people make a ${sized}` });
+  }
+  if (sized) { choices.size = sized; chip("size", sized, QUICK_LABELS.size[sized].replace(/ \(.*$/, "")); }
   // (what follows is read for the size chosen in the form, if one is, else the one said)
-  const asSize = QUICK_LABELS.size[opts.size] ? opts.size : size;
+  const asSize = QUICK_LABELS.size[opts.size] ? opts.size : sized;
   const city = CITIES.includes(asSize);
 
   const season = first(WORDS.season);

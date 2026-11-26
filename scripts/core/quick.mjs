@@ -8,6 +8,7 @@ import { readDirections } from "./directions.mjs";
 import { rng } from "./rng.mjs";
 import { PLAN_VERSION } from "./plan.mjs";
 import { cityPlan, RIVER_FORMS, CITY_SHAPES, SHAPE_WATER } from "./quick-city.mjs";
+import { DENSITIES, PEOPLE_RANGE, peopleText } from "./census.mjs";
 import { readChoices, roadsAndDistricts, shoreSide, wallsAndCenter, waterBeyond, millsAndCemetery, farmsAndFields, woodsAndCliffs, finishPlan, highGround } from "./quick-steps/index.mjs";
 
 /** The choices Quick Start offers, the first of each being the one shown first. */
@@ -197,6 +198,17 @@ function quickNotes(options) {
     const v = options[k];
     if (v !== undefined && v !== null && v !== "" && !list.includes(v)) notes.push(`"${v}" isn't a ${k} Quick Start knows (${list.join(", ")}), so the seed picked one.`);
   }
+  // (people: a number from 20 to 250,000; a density from its list)
+  const p = options.people;
+  if (p !== undefined && p !== null && p !== "") {
+    const n = Number(p);
+    if (!Number.isFinite(n)) notes.push(`The people ${JSON.stringify(p)} isn't a number, so the size was used.`);
+    else if (n <= 0) notes.push(`A place needs some people (${peopleText(n)} were asked for), so the size was used.`);
+    else if (n < PEOPLE_RANGE[0] || n > PEOPLE_RANGE[1]) notes.push(`${peopleText(n)} people is outside what Quick Start makes (${peopleText(PEOPLE_RANGE[0])} to ${peopleText(PEOPLE_RANGE[1])}), so ${peopleText(Math.max(PEOPLE_RANGE[0], Math.min(PEOPLE_RANGE[1], n)))} were used.`);
+  }
+  if (options.density !== undefined && options.density !== null && options.density !== "" && !DENSITIES.includes(options.density)) notes.push(`"${options.density}" isn't a density Quick Start knows (${DENSITIES.join(", ")}), so usual was used.`);
+  // (a density only turns people into ground)
+  else if (DENSITIES.includes(options.density) && options.density !== "usual" && !(Number(p) > 0)) notes.push(`A density goes with a number of people, so ${options.density} was let go.`);
   return notes;
 }
 
@@ -213,6 +225,8 @@ export function quickPlan(options = {}) {
   const q = out.choices?.quarters;
   if (options.outside?.citadel === true && Array.isArray(q) && !q.includes("garrison")) notes.push("A citadel is the garrison quarter walled in, and this city has no garrison quarter, so it has no citadel. Add Garrison to its quarters for one.");
   if (out.stepNotes) { notes.push(...out.stepNotes); delete out.stepNotes; }
+  // (a size asked for beside people: the people decide)
+  if (out.choices?.people && options.size && QUICK.size.includes(options.size) && options.size !== out.choices.size) notes.push(`A place of ${peopleText(out.choices.people)} people is a ${out.choices.size}, so it was made one (not a ${options.size}).`);
   if (options.high && options.high !== "none" && !QUICK_HIGH.includes(options.high)) notes.push(`"${options.high}" isn't high ground Quick Start knows (${QUICK_HIGH.join(", ")}), so the map has none.`);
   if (options.high && options.high !== "none" && CITIES.includes(out.choices?.size)) notes.push("A city's own ground makes its high ground; the High Ground choice is for a village or town.");
   // (choices asked for that the rest didn't allow, and what was used instead)
@@ -248,20 +262,24 @@ function quickPlanOf(options) {
   return finishPlan(ctx);
 }
 
+/** What a plan keeps of its people (chunk 12): the people, density and counts, for the window and later steps to read. */
+export const censusNote = (c) => ({ people: c.people, density: c.density, counts: { ...c.counts }, fields: c.fields });
+
 /** A Quick Start city or metropolis (quick-city.mjs), as a plan like the others. */
-export function cityQuick(choices, seed, options) {
+export function cityQuick(choices, seed, options, census = null) {
   // (quarters: the ones it may have, all unless a list is given; outside: { citadel, oldWall, suburbs, cemetery, mills },
   // each true or false, else as the seed has it)
   const quarters = Array.isArray(options.quarters) ? QUARTERS.filter((q) => options.quarters.includes(q)) : null;
   const outside = Object.fromEntries(OUTSIDE.filter((k) => options.outside?.[k] === true || options.outside?.[k] === false).map((k) => [k, options.outside[k]]));
-  const made = cityPlan({ ...choices, ...(quarters ? { quarters } : {}), ...outside }, seed, readDirections(options.directions));
+  const made = cityPlan({ ...choices, ...(quarters ? { quarters } : {}), ...outside }, seed, readDirections(options.directions), census);
   const name = String(options.name ?? "").trim() || placeName(rng(seed, "quick", "name"), choices.water);
   const winter = choices.season === "winter";
   const plan = {
     atlasScribe: PLAN_VERSION,
-    id: `${slug(name)}-${seed}`,
+    id: `${slug(name)}-${seed}${census ? `-${census.people}` : ""}`,
     name,
     kind: "settlement",
+    ...(census ? { census: censusNote(census) } : {}),
     size: { squares: [made.W, made.H], ftPerSquare: 25 },
     season: choices.season,
     sun: winter ? "low-south" : "high-south",

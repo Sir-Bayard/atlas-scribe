@@ -16,6 +16,24 @@ import { cityOutline, cityWater, cliffAndGates, wards, cityDistricts, cityGreens
  * Per size: the map in squares, the wall's mean radius, the wards wanted, pixels a square (so the image stays under
  * about 8000 px a side), how many gates, the central square's radius.
  */
+/**
+ * A size scaled by its people (census.mjs, chunk 12): its map and wall by the side's scale, its square a little, its
+ * wards and gates by count; its pixels a square fewer as it grows, but never under Foundry's 20, so a big city's image
+ * grows past 8,000 px (to about 12,300 px at 250,000 people) rather than its squares shrinking under the grid.
+ */
+export function citySize(size, census) {
+  const base = CITY_SIZES[size];
+  // (a size's own people make its own map, the same as with no people given)
+  if (!census || Math.abs(census.scale - 1) < 1e-9) return base;
+  const k = census.scale, w = census.counts.wards, g = census.counts.gates;
+  const squares = base.squares.map((v) => Math.round(v * k));
+  return {
+    squares, R: Math.round(base.R * k), wards: [Math.max(4, w - 2), w + 2], square: base.square * Math.sqrt(k),
+    px: Math.max(20, Math.min(base.px, Math.floor(8000 / Math.max(...squares)))),
+    // (at least the gates the roads asked for give: a fork's three, a crossroads' four)
+    gates: Object.fromEntries(Object.entries(base.gates).map(([road, n]) => [road, Math.max(n, g)])),
+  };
+}
 export const CITY_SIZES = {
   city: { squares: [150, 116], R: 38, wards: [10, 14], px: 40, square: 4, gates: { through: 2, fork: 3, crossroads: 4 } },
   metropolis: { squares: [230, 176], R: 64, wards: [24, 32], px: 30, square: 6, gates: { through: 4, fork: 5, crossroads: 6 } },
@@ -162,8 +180,8 @@ export function simplify(path, tol) {
  * water from CITY_WATER, river, shape, roads, center, surroundings, season); seed: the plan's; dirs: the way its roads,
  * river and shore lie (directions.mjs readDirections), or null.
  */
-export function cityPlan(choices, seed, dirs = null) {
-  const ctx = { choices, seed, dirs };
+export function cityPlan(choices, seed, dirs = null, census = null) {
+  const ctx = { choices, seed, dirs, census };
   cityOutline(ctx);
   cityWater(ctx);
   cliffAndGates(ctx);
@@ -374,7 +392,7 @@ const clearOfAll = (pts, polys) => pts.every((p) => !polys.some((q) => inside(p,
  * Outside the walls: suburbs along the roads beyond about half the gates, farmsteads farther out, field systems
  * between the roads, and woods. Plan features.
  */
-export function countryside({ choices, C, R, W, H, wallPoly, wall, roads, wet, inWater, rivers = [], r }) {
+export function countryside({ choices, counted = null, C, R, W, H, wallPoly, wall, roads, wet, inWater, rivers = [], r }) {
   const out = [];
   const metro = choices.size === "metropolis";
   // Kept off: the city (its wall and what lies outside it, a ditch or moat and towers) and the water
@@ -413,7 +431,7 @@ export function countryside({ choices, C, R, W, H, wallPoly, wall, roads, wet, i
   // unchanged)
   const graves = [];
   {
-    const cr = r.fork("cemeteries"), want = choices.cemetery === false ? 0 : metro ? 2 : cr.chance(0.5) ? 2 : 1;
+    const cr = r.fork("cemeteries"), base = metro ? 2 : cr.chance(0.5) ? 2 : 1, want = choices.cemetery === false ? 0 : counted ? Math.max(base, Math.min(6, counted.cemeteries)) : base;
     const taken = [city, ...suburbs.map((p) => offset([p], 2)[0] ?? p), ...wet];
     for (let t = 0; t < 200 && graves.length < want; t++) {
       // (past the city and the suburbs along the road, somewhere along what's left of it)
