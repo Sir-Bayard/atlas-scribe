@@ -5,7 +5,7 @@
  * grayed out with why. A choice left on Any, and a building or place neither said nor checked or cleared by hand, is
  * picked from the seed.
  */
-import { QUICK, QUICK_LABELS, QUICK_ANY, QUICK_HIGH, QUICK_HIGH_LABELS, HAS, QUARTERS, quickLacks } from "../core/quick.mjs";
+import { QUICK, QUICK_LABELS, QUICK_ANY, QUICK_HIGH, QUICK_HIGH_LABELS, QUICK_WALLS, HAS, QUARTERS, quickLacks } from "../core/quick.mjs";
 import { readPlace } from "../core/describe-place.mjs";
 import { PEOPLE, PEOPLE_RANGE, DENSITIES, WALL_RING, largerSize, sizeOf, peopleText } from "../core/census.mjs";
 import { titleCase } from "../core/titles.mjs";
@@ -16,6 +16,8 @@ const CENTER_LABELS = { square: "A market square", green: "A green", well: "A we
 const HAS_LABELS = { temple: "Temple", inn: "Inn", smithy: "Smithy", cemetery: "Cemetery", watermill: "Watermill", windmill: "Windmill", walled: "Walled" };
 const QUARTER_LABELS = { docks: "Docks", market: "Market", temple: "Temple", nobles: "Nobles", crafts: "Crafts", poor: "Poor", garrison: "Garrison", merchants: "Merchants" };
 const ANY = `<option value="">Any (by the Seed)</option>`;
+/** How the Walls choice reads. */
+const WALL_LABELS = { 1: "One", 2: "Two", 3: "Three" };
 // (every field's name begins s-: the tabs share the form)
 const select = (name, title, values, labels, anyFirst) => {
   const opts = values.map((v) => `<option value="${v}">${esc(titleCase(labels[v] ?? v))}</option>`).join("");
@@ -53,8 +55,8 @@ export function settlementTabHTML(fill = null) {
     <div class="as-qs-two" data-for="town">${select("high", "High Ground", QUICK_HIGH, QUICK_HIGH_LABELS, false).replace(ANY, "").replace("<select ", '<select data-tooltip-text="Along the edge with the most room; mountains come with hills before them" ')}</div>
     <div class="form-group" data-for="town"><label id="as-qs-has">It Has</label><div class="as-qs-features" role="group" aria-labelledby="as-qs-has">${HAS.map((k) => box(`s-h-${k}`, HAS_LABELS[k])).join("")}<button type="button" class="as-qs-reset" data-tooltip-text="Back to what its size has" hidden>Reset</button></div></div>
     <div class="form-group" data-for="city"><label id="as-qs-quarters">Quarters</label><div class="as-qs-features" role="group" aria-labelledby="as-qs-quarters">${QUARTERS.map((k) => box(`s-q-${k}`, QUARTER_LABELS[k])).join("")}</div></div>
-    <div class="as-qs-two" data-for="city">${yesNo("citadel", "Citadel")}</div>
-    <div class="form-group" data-for="city"><label id="as-qs-outside">Also</label><div class="as-qs-features" role="group" aria-labelledby="as-qs-outside">${box("s-o-oldWall", "Old inner wall")}${box("s-o-suburbs", "Suburbs")}${box("s-o-cemetery", "Cemeteries")}${box("s-o-mills", "Mills")}</div></div>
+    <div class="as-qs-two" data-for="city">${yesNo("citadel", "Citadel")}${select("walls", "Walls", QUICK_WALLS, WALL_LABELS, true).replace("<select ", '<select data-tooltip-text="Any: by its people; a ring left unwalled keeps a ring street" ')}</div>
+    <div class="form-group" data-for="city"><label id="as-qs-outside">Also</label><div class="as-qs-features" role="group" aria-labelledby="as-qs-outside">${box("s-o-suburbs", "Suburbs")}${box("s-o-cemetery", "Cemeteries")}${box("s-o-mills", "Mills")}</div></div>
   </section>`;
 }
 
@@ -187,8 +189,9 @@ export function wireSettlementTab(root, fill = null) {
       anyText(s, off ? "None without the garrison" : "");
       root.querySelector('[data-field="citadel"]').classList.toggle("as-off", off);
     }
-    for (const k of ["oldWall", "suburbs", "cemetery", "mills"]) {
-      const b = el(`s-o-${k}`), off = k === "oldWall" && lacks.outside?.oldWall ? "a metropolis's" : "";
+    el("s-walls").value = known("walls") ? String(value("walls") ?? "") : "";
+    for (const k of ["suburbs", "cemetery", "mills"]) {
+      const b = el(`s-o-${k}`), off = "";
       b.checked = !off && (known(`outside.${k}`) ? !!value(`outside.${k}`) : true);
       why(b, off);
     }
@@ -285,7 +288,9 @@ export function wireSettlementTab(root, fill = null) {
       const out = {};
       if (!el("s-q-garrison").checked) out.citadel = false;
       else if (el("s-o-citadel").value) out.citadel = el("s-o-citadel").value === "yes";
-      for (const k of ["oldWall", "suburbs", "cemetery", "mills"]) if (!el(`s-o-${k}`).checked && !el(`s-o-${k}`).disabled) out[k] = false;
+      for (const k of ["suburbs", "cemetery", "mills"]) if (!el(`s-o-${k}`).checked && !el(`s-o-${k}`).disabled) out[k] = false;
+      if (QUICK_WALLS.includes(Number(el("s-walls").value))) o.walls = Number(el("s-walls").value);
+      else if (known("outside.oldWall")) out.oldWall = !!value("outside.oldWall");
       if (Object.keys(out).length) o.outside = out;
     } else {
       const has = {};

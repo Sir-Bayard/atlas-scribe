@@ -6,7 +6,7 @@
  */
 import { bbox, pointInPolygon } from "../geom.mjs";
 import { OLD_PROFILES } from "../plan.mjs";
-import { withCharacterLots, characterOf } from "../character.mjs";
+import { withCharacterLots, withRingLots, characterOf } from "../character.mjs";
 import { bands, difference, intersect, union, offset, area, shapes, centroid } from "./poly.mjs";
 import { SegGrid, finitePaths } from "../spatial.mjs";
 
@@ -55,7 +55,7 @@ const BATTLE_FIXED = { croft: 0, merge: 0, rows: 0, bounds: true, shapes: { L: 0
 export function lotTypeOf(district) {
   const profile = OLD_PROFILES[district.profile] ?? district.profile;
   const T = LOT_TYPES[profile] ?? LOT_TYPES.village;
-  if (!district.battleScale) return withCharacterLots(T, characterOf(district));
+  if (!district.battleScale) return withRingLots(withCharacterLots(T, characterOf(district)), district);
   // (a character still scales a battle plot's sizes, but brings back no rows, double plots or extras)
   const rows = district.rows && BATTLE_ROWS[profile];
   if (rows) return { ...withCharacterLots({ ...T, ...rows, ...BATTLE_FIXED, rows: 1 }, characterOf(district)), ...BATTLE_FIXED, rows: 1 };

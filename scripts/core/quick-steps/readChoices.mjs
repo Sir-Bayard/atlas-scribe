@@ -1,5 +1,5 @@
 // One step of making a plan from Quick Start's choices (quick.mjs, quickPlan): ctx holds what the steps share.
-import { CENTERS, CITIES, PICK, QUICK, QUICK_ANY, SHORES, SIZES, cityQuick, placeName } from "../quick.mjs";
+import { CENTERS, CITIES, PICK, QUICK, QUICK_ANY, QUICK_WALLS, SHORES, SIZES, cityQuick, placeName } from "../quick.mjs";
 import { CITY_SHAPES, CITY_WATER, RIVER_FORMS, SHAPE_FORMS, SHAPE_WATER } from "../quick-city.mjs";
 import { rng } from "../rng.mjs";
 import { readDirections } from "../directions.mjs";
@@ -36,6 +36,8 @@ export function readChoices(ctx) {
     // (and with the river's form, when one is asked for)
     const fits = CITY_SHAPES.filter((k) => SHAPE_WATER[k].includes(choices.water) && !(choices.water === "river" && RIVER_FORMS.includes(ctx.options.river) && SHAPE_FORMS[k] && !SHAPE_FORMS[k].includes(ctx.options.river)));
     choices.shape = asked && fits.includes(asked) ? asked : rng(seed, "quick", "city-shape-pick").pick(fits);
+    // (its walls, when asked for: else by its rings, rings.mjs)
+    if (QUICK_WALLS.includes(Number(ctx.options.walls))) choices.walls = Number(ctx.options.walls);
     return cityQuick(choices, seed, ctx.options, ctx.census);
   }
   // (a village or town by the sea or a lake has its shore; a river mouth is a city's, so one asked for there is a

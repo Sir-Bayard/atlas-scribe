@@ -11,11 +11,20 @@ export function cityWater(ctx) {
   const wet = []; ctx.wet = wet; // polygons nothing is built in
   ctx.river = null; ctx.sea = null; ctx.lake = null;
   let made = null; // (an estuary's river around an island, made with its coast)
-  if (water === "coast" || water === "estuary") {
+  // A headland's water: everything off its land, open to the map's other three edges (a sea, or a great lake)
+  if (headland && (water === "coast" || water === "lake")) {
+    const open = biggest(difference([[[0, 0], [W, 0], [W, H], [0, H]]], [headland]));
+    if (open) {
+      const shape = outline(open), sea = water === "coast";
+      if (sea) ctx.sea = shape; else ctx.lake = shape;
+      wet.push(grown(shape, sea ? 0.5 : 0.9));
+      features.push({ id: sea ? "sea" : "lake", type: "water", class: sea ? "sea" : "lake", shape });
+    }
+  } else if (water === "coast" || water === "estuary") {
     // A coast across the map, square to the seaward direction, cutting the city a good way out from the center
     // (behind the middle, for a promontory: the sea all around it but its neck)
     const coast = (cr, extra) => {
-      const d0 = R * cr.range(0.5, 0.72), d = headland ? -R * sp.range(0.95, 1.1) : d0 + extra, U = dirOf(ctx.seaward), V = [-U[1], U[0]];
+      const d = R * cr.range(0.5, 0.72) + extra, U = dirOf(ctx.seaward), V = [-U[1], U[0]];
       const mid = add(C, mul(U, d));
       const span = Math.hypot(W, H);
       const line = [];
@@ -24,10 +33,9 @@ export function cityWater(ctx) {
       const far = line.map((p) => add(p, mul(U, span))).reverse();
       const clip = intersect([[...line, ...far]], [[[0, 0], [W, 0], [W, H], [0, H]]]);
       const big = clip.reduce((a, b) => (!a || area(b) > area(a) ? b : a), null);
-      const open = big && headland ? biggest(difference([big], headland)) : big;
-      return open ? outline(open) : null;
+      return big ? outline(big) : null;
     };
-    if (water === "estuary" && ctx.form === "island" && !headland) {
+    if (water === "estuary" && ctx.form === "island") {
       // (an island and the square on it between the middle and the sea: the coast moved out only as far as the island
       // needs, so most such cities keep their harbor inside the wall)
       for (const extra of [0, 0.15, 0.3, 0.45]) {
@@ -41,21 +49,19 @@ export function cityWater(ctx) {
       features.push({ id: "sea", type: "water", class: "sea", shape: ctx.sea });
     }
   }
-  if (water === "lake") {
+  if (water === "lake" && !headland) {
     const U = dirOf(ctx.seaward);
     let ra = R * r.range(0.6, 0.8), rb = ra * r.range(0.6, 0.85), spin = ctx.seaward + r.range(-0.6, 0.6);
     let lc = add(C, mul(U, R * r.range(0.95, 1.15) + rb * 0.3));
-    // (a promontory's lake wraps around it: wide across, its middle just out from the city's)
-    if (headland) { ra = R * sp.range(1.25, 1.35); rb = R * sp.range(0.98, 1.08); spin = ctx.seaward + Math.PI / 2; lc = add(C, mul(U, R * 0.1)); }
     // (a long city's lake lies along it, its near shore well into the city's side)
-    else if (shape === "shore") { ra = longR * sp.range(1.0, 1.15); rb = R * sp.range(0.4, 0.5); spin = longWay; lc = add(C, mul(U, shortR * sp.range(0.55, 0.75) + rb)); }
-    const n = headland ? 30 : 18, ring = [];
+    if (shape === "shore") { ra = longR * sp.range(1.0, 1.15); rb = R * sp.range(0.4, 0.5); spin = longWay; lc = add(C, mul(U, shortR * sp.range(0.55, 0.75) + rb)); }
+    const n = 18, ring = [];
     for (let k = 0; k < n; k++) {
       const t = (k / n) * TAU, rr = r.range(0.9, 1.08);
       const p = [Math.cos(t) * ra * rr, Math.sin(t) * rb * rr];
       ring.push(add(lc, [p[0] * Math.cos(spin) - p[1] * Math.sin(spin), p[0] * Math.sin(spin) + p[1] * Math.cos(spin)]));
     }
-    const clip = intersect(headland ? difference([ring], headland) : [ring], [[[2, 2], [W - 2, 2], [W - 2, H - 2], [2, H - 2]]]);
+    const clip = intersect([ring], [[[2, 2], [W - 2, 2], [W - 2, H - 2], [2, H - 2]]]);
     const big = clip.reduce((a, b) => (!a || area(b) > area(a) ? b : a), null);
     if (big) {
       ctx.lake = outline(big);

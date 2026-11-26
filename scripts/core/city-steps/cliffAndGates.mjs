@@ -49,7 +49,8 @@ export function cliffAndGates(ctx) {
 
   // Gates spread around the land side of the wall. Each main road runs from the center out to the wall, then wanders
   // to the map's edge, kept only when it stays out of the sea and lake and crosses the river at 40 degrees or more
-  const gateCount = S.gates[choices.roads] ?? S.gates.through;
+  // (a headland's wall crosses only its neck, with one gate)
+  const gateCount = headland ? 1 : S.gates[choices.roads] ?? S.gates.through;
   const blocked = (a) => (headland ? apart(a, ctx.seaward + Math.PI) > 0.6 : ctx.sea || ctx.lake ? apart(a, ctx.seaward) < 1.15 : false);
   const roadAt = (a) => {
     const U = dirOf(a), V = [-U[1], U[0]];

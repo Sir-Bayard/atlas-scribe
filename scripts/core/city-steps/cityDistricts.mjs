@@ -4,6 +4,7 @@ import { area, centroid, difference, intersect, offset, union } from "../lots/po
 import { assignCharacters, biggest, densify, distToSeg, harborRun, norm, outline, pt, r1, tidyRing } from "../quick-city.mjs";
 import { pathTouchesPolygon, polygonCrossesItself, shapeToPolygon } from "../geom.mjs";
 import { rng } from "../rng.mjs";
+import { ringOf } from "./rings.mjs";
 
 /**
  * The central square, where the main roads meet
@@ -46,6 +47,8 @@ export function cityDistricts(ctx) {
     id: `ward-${k + 1}`, type: "district",
     profile: "city", // dense inside the walls, its character setting how dense
     shape: tidyRing(outline(w.poly)),
+    // (its ring, 1 the oldest, when the city has more than one: how old and built its streets and houses look)
+    ...(ctx.rings > 1 ? { ring: ringOf(w.poly, ctx.ringPolys), rings: ctx.rings } : {}),
   })).filter((d) => d.shape.length >= 3); ctx.districts = districts;
   // Last repairs: an outline crossing itself is untangled (its biggest piece kept), and where two wards still overlap
   // the smaller gives way

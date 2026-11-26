@@ -27,6 +27,9 @@ export const QUICK = {
 export const QUICK_HIGH = ["none", "hills", "mountains"];
 export const QUICK_HIGH_LABELS = { none: "None", hills: "Hills", mountains: "Mountains" };
 
+/** A city's walls, when asked for (left out, its rings decide: rings.mjs). */
+export const QUICK_WALLS = [1, 2, 3];
+
 /** Choices the dialog leaves on Any unless they're picked, and that only some places use. */
 export const QUICK_ANY = ["river", "shape"];
 
@@ -61,8 +64,7 @@ export function quickLacks(size) {
   for (const c of QUICK.center) if (!CENTERS[size]?.includes(c)) (lacks.center ??= {})[c] = city ? "A city's center is a square, a green or a landmark beside a square" : c === "well" ? "" : "A cathedral or a palace is a city's";
   if (!city) (lacks.water ??= {}).estuary = "A city's (a village or town by the sea is on its coast)";
   if (city) (lacks.water ??= {}).stream = "A city's water is a river at least";
-  if (size === "city") (lacks.outside ??= {}).oldWall = "A metropolis's (its old town's wall inside the new)";
-  if (!city) { lacks.river = "A city's"; lacks.shape = "A city's"; }
+  if (!city) { lacks.river = "A city's"; lacks.shape = "A city's"; lacks.walls = "A city's"; }
   return lacks;
 }
 
@@ -75,7 +77,7 @@ export const QUICK_LABELS = {
   center: { square: "A market square", green: "A village green", none: "Neither", well: "A well", cathedral: "A cathedral by the square", palace: "A palace by the square" },
   surroundings: { mixed: "Farms and woods", farmland: "Farmland", woodland: "Woodland", open: "Open ground" },
   river: { meander: "Bending through", island: "Split around an island", loop: "Looping around the city", meeting: "Two rivers meeting" },
-  shape: { compact: "Compact, roughly round", lobed: "Lobed and uneven", promontory: "On a promontory (by the sea or a lake)", shore: "Long, along its shore or river", cliff: "Against a cliff" },
+  shape: { compact: "Compact", lobed: "Lobed and uneven", promontory: "On a headland (by the sea or a lake)", shore: "Long, along its shore or river", cliff: "Against a cliff" },
 };
 
 /** Per size: the map in squares, the main and cross roads' classes, the square's radius, the green's size. */
@@ -224,6 +226,8 @@ export function quickPlan(options = {}) {
   // (a citadel is the garrison quarter walled in: asked for in a city with no garrison, it's said why there's none)
   const q = out.choices?.quarters;
   if (options.outside?.citadel === true && Array.isArray(q) && !q.includes("garrison")) notes.push("A citadel is the garrison quarter walled in, and this city has no garrison quarter, so it has no citadel. Add Garrison to its quarters for one.");
+  else if (options.outside?.citadel === true && CITIES.includes(out.choices?.size) && !out.choices.outside?.citadel) notes.push("Its garrison quarter is too small or too cut off for a citadel's own wall, so it has none: another seed may have room.");
+  if (QUICK_WALLS.includes(Number(options.walls)) && Number(options.walls) >= 2 && options.outside?.oldWall === false && CITIES.includes(out.choices?.size)) notes.push(`Walls asks for ${options.walls} walls, so its inner walls stand though the old wall was left out.`);
   if (out.stepNotes) { notes.push(...out.stepNotes); delete out.stepNotes; }
   // (a size asked for beside people: the people decide)
   if (out.choices?.people && options.size && QUICK.size.includes(options.size) && options.size !== out.choices.size) notes.push(`A place of ${peopleText(out.choices.people)} people is a ${out.choices.size}, so it was made one (not a ${options.size}).`);
@@ -233,7 +237,7 @@ export function quickPlan(options = {}) {
   const used = out.choices ?? {};
   if (CITIES.includes(used.size)) {
     // (outlines and water in a few words each, for the notes)
-    const SHAPE_WORD = { compact: "compact", lobed: "lobed", promontory: "promontory", shore: "shoreline", cliff: "cliff" };
+    const SHAPE_WORD = { compact: "compact", lobed: "lobed", promontory: "headland", shore: "shoreline", cliff: "cliff" };
     const WATER_WORD = { none: "no water", river: "a river", coast: "the sea", lake: "a lake", estuary: "a river mouth" };
     const shapeWord = (k) => SHAPE_WORD[k] ?? k;
     if (options.shape && QUICK.shape?.includes?.(options.shape) && used.shape && used.shape !== options.shape) {
@@ -291,8 +295,9 @@ export function cityQuick(choices, seed, options, census = null) {
   const has = (id) => made.features.some((f) => f.id === id || f.id?.startsWith?.(`${id}-`));
   // (the quarters made, inside the walls)
   const madeQuarters = QUARTERS.filter((q) => made.features.some((f) => f.type === "district" && f.character === q && !f.id?.startsWith?.("suburb")));
-  const kept = { ...choices, quarters: madeQuarters, outside: { citadel: has("citadel"), oldWall: has("old-wall"), suburbs: has("suburb"), cemetery: has("cemetery"), mills: has("watermill") || has("windmill") }, seed, name };
+  const kept = { ...choices, quarters: madeQuarters, outside: { citadel: has("citadel"), oldWall: made.walls >= 2, suburbs: has("suburb"), cemetery: has("cemetery"), mills: has("watermill") || has("windmill") }, seed, name };
   kept.shape = made.shape;
+  kept.walls = made.walls; kept.rings = made.rings;
   if (made.river) kept.river = made.river;
   else delete kept.river;
   return { plan, choices: kept };

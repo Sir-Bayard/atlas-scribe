@@ -5,7 +5,7 @@
 import { makeField } from "./field.mjs";
 import { OLD_PROFILES } from "../plan.mjs";
 import { pointInPolygon, distanceToPath } from "../geom.mjs";
-import { withCharacterStreets, characterOf } from "../character.mjs";
+import { withCharacterStreets, withRingStreets, characterOf } from "../character.mjs";
 import { traceStreets } from "./trace.mjs";
 export { districtGates } from "./borders.mjs";
 
@@ -24,7 +24,8 @@ export const DISTRICT_TYPES = {
 
 /** A district's type, by its profile (older names read as their new ones: "roadside" a hamlet, "core" a city), with its character's changes. */
 export function typeOf(district) {
-  return withCharacterStreets(DISTRICT_TYPES[OLD_PROFILES[district.profile] ?? district.profile] ?? DISTRICT_TYPES.hamlet, characterOf(district));
+  const type = withCharacterStreets(DISTRICT_TYPES[OLD_PROFILES[district.profile] ?? district.profile] ?? DISTRICT_TYPES.hamlet, characterOf(district));
+  return district.battleScale ? type : withRingStreets(type, district);
 }
 
 /**

@@ -1,7 +1,7 @@
 // One step of making a city's plan from Quick Start's choices (quick-city.mjs, cityPlan): ctx holds what the steps share.
-import { TAU, add, biggest, chain, densify, dirOf, distToPath, distToRing, inside, mergeSmall, mul, openRun, outline, pathLen, pathOutside, pt, voronoiIn } from "../quick-city.mjs";
+import { TAU, add, chain, dirOf, distToRing, mergeSmall, mul, pathLen, pathOutside, pt, voronoiIn } from "../quick-city.mjs";
 import { area, difference, intersect, offset } from "../lots/poly.mjs";
-import { offsetLine } from "../cliffs.mjs";
+import { cityRings } from "./rings.mjs";
 
 /**
  * The street inside the wall: the wall drawn in by its reach (half its thickness and the clear strip) and half a
@@ -17,49 +17,9 @@ export function wards(ctx) {
 
   // The ground the wards cover: inside the wall street, off the water
   let land = ringPoly ? difference([ringPoly], wet) : [];
-  // A metropolis keeps its old wall: a smaller ring around the old town, the wards cut by its line (half its reach in
-  // from it inside, half out from it outside), the main roads passing through it at its own gates
-  ctx.oldWall = null; ctx.oldPoly = null; let oldCut = null;
-  if (choices.size === "metropolis" && choices.oldWall !== false) {
-    const n = 10 + r.int(4), f = r.range(0.48, 0.56);
-    ctx.oldPoly = Array.from({ length: n }, (_, k) => {
-      const a = (k + r.range(-0.3, 0.3)) * (TAU / n);
-      return pt(add(C, mul(dirOf(a), radiusAt(a) * f * r.range(0.95, 1.05))));
-    });
-    // (drawn in toward the middle where it would come within a few squares of the wall street, which would run along it)
-    if (ringPoly) {
-      const ringPath = [...ringPoly, ringPoly[0]];
-      for (let k = 0; k < 4 && densify([...ctx.oldPoly, ctx.oldPoly[0]], 1).some((p) => inside(p, ringPoly) && distToPath(p, ringPath) < 3); k++) ctx.oldPoly = ctx.oldPoly.map((p) => pt(add(C, mul([p[0] - C[0], p[1] - C[1]], 0.92))));
-    }
-    if (ctx.cutLine) {
-      // (stopping at the cliff too, as the town wall does; else, where that would run it along the wall street inside
-      // the town wall, a little further in)
-      const ringPath = ringPoly ? [...ringPoly, ringPoly[0]] : null;
-      for (const pull of [0, -4.5]) {
-        const pulled = pull ? offsetLine(ctx.cutLine, pull) : ctx.cutLine, beyond = [...pulled, ...[...pulled].reverse().map((p) => add(p, mul(ctx.cliffAway, Math.hypot(W, H))))];
-        const kept = biggest(difference([ctx.oldPoly], [beyond]));
-        if (!kept) continue;
-        const run = openRun(outline(kept), pulled);
-        if (pull === 0 && run && ringPath) {
-          // (the longest stretch within reach of the wall street, away from its ends, where it crosses that street)
-          const pts = densify(run.path, 0.5), lens = [0];
-          for (let i = 1; i < pts.length; i++) lens.push(lens[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
-          const L = lens[lens.length - 1];
-          let cur = 0, most = 0;
-          pts.forEach((p, i) => { cur = lens[i] > 3 && lens[i] < L - 3 && distToPath(p, ringPath) < 1.6 ? cur + 0.5 : 0; most = Math.max(most, cur); });
-          if (most > 2) continue;
-        }
-        ctx.oldPoly = outline(kept); oldCut = pulled;
-        break;
-      }
-    }
-    const reach = (12 / 2 + 15) / 25 + 0.15;
-    const innerLand = intersect(land, offset([ctx.oldPoly], -reach));
-    const outerLand = difference(land, offset([ctx.oldPoly], reach));
-    land = [...innerLand, ...outerLand];
-    const oldRun = oldCut ? openRun(ctx.oldPoly, oldCut) : null;
-    ctx.oldWall = { id: "old-wall", type: "wall", class: "town", path: oldRun ? oldRun.path : [...ctx.oldPoly, ctx.oldPoly[0]], ...(oldRun ? { side: oldRun.side } : {}), straight: true, outside: "none", towers: "roofed" };
-  }
+  // Its rings inside the wall (rings.mjs): inner walls or ring streets, the land cut along them
+  land = cityRings(ctx, land);
+  ctx.ringStreets.forEach((p, k) => roads.push({ id: ctx.ringStreets.length > 1 ? `ring-street-${k + 1}` : "ring-street", type: "road", class: "street", surface: "cobble", straight: true, path: p.map(pt) }));
   const landArea = land.reduce((s, p) => s + area(p), 0);
 
   // Sectors between neighboring main roads, split by the water into pieces; an island in the river is a piece of its

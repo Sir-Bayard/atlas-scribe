@@ -1,5 +1,6 @@
 // One step of making a city's plan from Quick Start's choices (quick-city.mjs, cityPlan): ctx holds what the steps share.
-import { add, crossings, densify, distToPath, distToRing, feetOf, harborRun, inside, mul, openRun, pt, simplify, widestOf } from "../quick-city.mjs";
+import { add, crossings, densify, distToPath, distToRing, feetOf, harborRun, inside, mul, openRun, pathLen, pathOutside, pt, simplify, widestOf } from "../quick-city.mjs";
+import { sideOf } from "./rings.mjs";
 
 /**
  * The town wall, closed, straight between its corners; a moat where it's by a river, else a ditch or none
@@ -7,7 +8,9 @@ import { add, crossings, densify, distToPath, distToRing, feetOf, harborRun, ins
  */
 export function wallsAndHarbor(ctx) {
   const { H, W, r, ringPoly, roads, water } = ctx;
-  const wallRun = ctx.cutLine ? openRun(ctx.wallPoly, ctx.cutLine) : null;
+  // (a headland's wall: only where it crosses the neck, the water guarding the rest)
+  const neck = ctx.headland ? pathOutside([...ctx.wallPoly, ctx.wallPoly[0]], [ctx.sea ?? ctx.lake].filter(Boolean), 2).sort((a, b) => pathLen(b) - pathLen(a))[0] : null;
+  const wallRun = neck ? { path: neck.map(pt), side: sideOf(neck, ctx.wallPoly) } : ctx.cutLine ? openRun(ctx.wallPoly, ctx.cutLine) : null;
   const wall = { id: "town-wall", type: "wall", class: "town", path: wallRun ? wallRun.path : [...ctx.wallPoly, ctx.wallPoly[0]], ...(wallRun ? { side: wallRun.side } : {}), straight: true, outside: ctx.form === "loop" ? "none" : ctx.river ? (r.chance(0.6) ? "moat" : "ditch") : r.pick(["none", "ditch", "ditch", "moat"]) }; ctx.wall = wall;
 
   // Bridges wherever a road crosses the river

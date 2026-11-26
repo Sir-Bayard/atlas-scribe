@@ -258,6 +258,42 @@ export function withCharacterStreets(type, character) {
   };
 }
 
+/** How far out a city district's ring lies: 0 the oldest, innermost; 1 the newest; null without rings. */
+export function ringShare(d) {
+  const ring = Math.round(d?.ring), rings = Math.round(d?.rings);
+  return Number.isFinite(ring) && Number.isFinite(rings) && rings > 1 ? Math.max(0, Math.min(1, (ring - 1) / (rings - 1))) : null;
+}
+const lerp = (a, b, t) => a + (b - a) * t;
+
+/**
+ * A ring's changes to its plot numbers, after its character's: the oldest ring's plots narrow and shallow, its houses
+ * taller and more of them in rows, slate and red tile; the newest ring's wider and deeper, lower, plainer shingle and
+ * tan tile. tall multiplies its houses' heights.
+ */
+export function withRingLots(T, d) {
+  const t = ringShare(d);
+  if (t === null) return T;
+  return {
+    ...T,
+    frontage: scaled(T.frontage, lerp(0.85, 1.12, t)), depth: scaled(T.depth, lerp(0.9, 1.1, t)), houseDepth: scaled(T.houseDepth, lerp(0.95, 1.05, t)),
+    rows: share(T.rows ?? 0, { add: lerp(0.1, -0.15, t) }),
+    roofs: weights(T.roofs, { mul: { "slate-blue": lerp(1.6, 0.7, t), "slate-purple": lerp(1.4, 0.7, t), "tile-red": lerp(1.4, 0.8, t), "tile-tan": lerp(0.6, 1.5, t) }, add: { "wood-shingle-dark": lerp(0, 1.5, t) } }),
+    tall: lerp(1.25, 0.9, t),
+  };
+}
+
+/** A ring's changes to its street numbers: the oldest ring's streets closer and crooked, the newest's wider apart and straighter. */
+export function withRingStreets(type, d) {
+  const t = ringShare(d);
+  if (t === null || !type.streets) return type;
+  return {
+    ...type,
+    streets: { ...type.streets, spacing: scaled(type.streets.spacing, lerp(0.85, 1.12, t)) },
+    lanes: type.lanes ? { ...type.lanes, spacing: type.lanes.spacing * lerp(0.85, 1.1, t) } : type.lanes,
+    bend: type.bend * lerp(1.6, 0.6, t),
+  };
+}
+
 /** The share of a district's houses with a tended garden: its own, else its character's, else a tenth. */
 export function gardenShare(district) {
   if (Number.isFinite(district?.gardens)) return district.gardens;

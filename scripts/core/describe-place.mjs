@@ -24,7 +24,10 @@ const HAS_WORDS = { temple: ["temple", "church", "chapel", "shrine"], inn: ["inn
 /** A city's quarters. */
 const QUARTER_WORDS = { docks: ["docks", "dockside", "wharf", "waterfront", "harbor quarter"], market: ["market quarter", "market ward", "markets"], temple: ["temple quarter", "temple ward", "temples"], nobles: ["nobles", "noble quarter", "rich quarter", "wealthy", "estates", "high ward"], crafts: ["crafts", "craftsmen", "artisans", "workshops", "craft quarter"], poor: ["poor quarter", "poor", "slum", "slums", "shanties", "squalid", "low ward"], garrison: ["garrison", "barracks"], merchants: ["merchants", "merchant quarter", "trade quarter"] };
 /** What a city has outside its wards. */
-const OUTSIDE_WORDS = { citadel: ["citadel", "castle", "castle keep", "fortress", "stronghold"], oldWall: ["old wall", "inner wall", "two walls", "double walls", "old town"], suburbs: ["suburbs", "suburb", "outskirts", "faubourg"], cemetery: HAS_WORDS.cemetery, mills: ["mill", "mills", "watermill", "windmill", "water mill", "wind mill"] };
+const OUTSIDE_WORDS = { citadel: ["citadel", "castle", "castle keep", "fortress", "stronghold"], oldWall: ["old wall", "inner wall", "old town"], suburbs: ["suburbs", "suburb", "outskirts", "faubourg"], cemetery: HAS_WORDS.cemetery, mills: ["mill", "mills", "watermill", "windmill", "water mill", "wind mill"] };
+/** A city's walls said as a number (rings.mjs). */
+const WALLS_WORDS = { 1: ["one wall", "a single wall", "single wall"], 2: ["two walls", "double walls", "double-walled", "two rings of walls"], 3: ["three walls", "triple walls", "triple-walled", "three rings of walls", "three rings of wall"] };
+const WALLS_LABELS = { 1: "One wall", 2: "Two walls", 3: "Three walls" };
 const OUTSIDE_LABELS = { citadel: "A citadel", oldWall: "An old inner wall", suburbs: "Suburbs", cemetery: "A cemetery", mills: "Mills" };
 const HAS_LABELS = { temple: "A temple", inn: "An inn", smithy: "A smithy", cemetery: "A cemetery", watermill: "A watermill", windmill: "A windmill", walled: "Walled" };
 const NO_HAS = { walled: "No wall" };
@@ -207,10 +210,13 @@ export function readPlace(text = "", opts = {}) {
       const said = oh.filter((x) => x.value === k);
       if (!said.length) continue;
       const v = !said.some((x) => !x.no) ? false : true;
-      if (k === "oldWall" && asSize !== "metropolis" && v) { skipped.push({ label: "an old wall", why: "An old inner wall is a metropolis's" }); continue; }
       (choices.outside ??= {})[k] = v;
       chip(`outside.${k}`, v, v ? OUTSIDE_LABELS[k] : `No ${OUTSIDE_LABELS[k].replace(/^(?:A|An) /, "").toLowerCase()}`);
     }
+    // (its walls as a number: the last said)
+    const wh = hits(WALLS_WORDS).filter((x) => !x.no && !inName(x)).sort((a, b) => a.at - b.at);
+    mark(Object.values(WALLS_WORDS).flat());
+    if (wh.length) { const n = Number(wh.at(-1).value); choices.walls = n; chip("walls", n, WALLS_LABELS[n]); }
     // (a village's buildings said of a city: its wards have them already)
     // (not the temple of "temple quarter" or "temples")
     const vh = hits({ temple: HAS_WORDS.temple, inn: HAS_WORDS.inn, smithy: HAS_WORDS.smithy }).filter((x) => !qh.some((q) => x.at < q.end && q.at < x.end));
@@ -222,6 +228,9 @@ export function readPlace(text = "", opts = {}) {
     mark(Object.values(HAS_WORDS).flat());
     for (const m of [...find("unwalled"), ...find("unfortified")].filter((m) => !inName(m))) hh.push({ value: "walled", no: true, at: m.at, end: m.end });
     mark(["unwalled", "unfortified"]);
+    // (walls said as a number of a village or town: walled, its one wall)
+    for (const x of hits(WALLS_WORDS).filter((x) => !x.no && !inName(x))) hh.push({ value: "walled", no: false, at: x.at, end: x.end });
+    mark(Object.values(WALLS_WORDS).flat());
     // ("mill" alone: a watermill by water, else a windmill)
     const mills = find("mill").concat(find("mills")).filter((m) => !inName(m));
     mark(["mill", "mills"]);
@@ -238,7 +247,7 @@ export function readPlace(text = "", opts = {}) {
     // (a city's quarters and citadel said of a village or town)
     const qh = [...hits(QUARTER_WORDS), ...hits({ citadel: OUTSIDE_WORDS.citadel, suburbs: OUTSIDE_WORDS.suburbs, oldWall: OUTSIDE_WORDS.oldWall })].filter((x) => !inName(x)).sort((a, b) => a.at - b.at);
     mark([...Object.values(QUARTER_WORDS).flat(), ...OUTSIDE_WORDS.citadel, ...OUTSIDE_WORDS.suburbs, ...OUTSIDE_WORDS.oldWall]);
-    if (qh.length) skipped.push({ label: lower.slice(qh[0].at, qh[0].end), why: qh[0].value === "oldWall" ? "An old inner wall is a metropolis's" : "Quarters, a citadel and suburbs are a city's: pick a city or a metropolis" });
+    if (qh.length) skipped.push({ label: lower.slice(qh[0].at, qh[0].end), why: qh[0].value === "oldWall" ? "An old inner wall is a city's: pick a city or a metropolis" : "Quarters, a citadel and suburbs are a city's: pick a city or a metropolis" });
   }
 
   // The words it didn't know: outside every span read, but small words and numbers

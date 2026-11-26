@@ -8,7 +8,7 @@
  */
 import { marketStalls } from "./market.mjs";
 import { PAVINGS } from "../squares.mjs";
-import { pointInPolygon, distanceToPath, polygonsOverlap } from "../geom.mjs";
+import { bbox, pointInPolygon, distanceToPath, polygonsOverlap } from "../geom.mjs";
 import { centroid } from "../lots/poly.mjs";
 import { characterOf } from "../character.mjs";
 import { rng } from "../rng.mjs";
@@ -94,6 +94,18 @@ export function anchorFor({ district, poly, roads = [], water = [], blocked = []
   const ring = [...poly, poly[0]];
   const xs = poly.map((p) => p[0]), ys = poly.map((p) => p[1]);
   const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+  // (only the water's stretches near the ward: a sea's long shore tested whole at every spot is slow, and a stretch
+  // farther than its clearance from the ward can't touch a block inside it)
+  const nearWater = water.map((wt) => {
+    const m = (wt.clear ?? 0) + 1, segs = [];
+    for (let i = 1; i < wt.path.length; i++) {
+      const [ax, ay] = wt.path[i - 1], [bx, by] = wt.path[i];
+      if (Math.max(ax, bx) >= x0 - m && Math.min(ax, bx) <= x1 + m && Math.max(ay, by) >= y0 - m && Math.min(ay, by) <= y1 + m) segs.push([wt.path[i - 1], wt.path[i]]);
+    }
+    return { clear: wt.clear, segs };
+  }).filter((w) => w.segs.length);
+  // (and only what's placed near it, each with its box, so a block far from it is passed over at once)
+  const nearBlocked = blocked.map((b) => ({ b, box: bbox(b) })).filter(({ box }) => box[2] >= x0 - 1 && box[0] <= x1 + 1 && box[3] >= y0 - 1 && box[1] <= y1 + 1);
   // (turned a quarter at each size, then smaller, down to about half, before a ward goes without: a city's wards are
   // crowded with streets)
   for (const shrink of [1, 0.85, 0.7, 0.55]) for (const turn of [0, 90]) {
@@ -111,8 +123,11 @@ export function anchorFor({ district, poly, roads = [], water = [], blocked = []
       // Clear of roads by their width, and of water and whatever was placed before (a square, a park, a building)
       const roadGap = Math.min(Infinity, ...roads.map((r) => distanceToPath([x, y], r.path) - r.width / 2));
       if (roads.some((r) => r.path.some((p) => pointInPolygon(p, box)) || box.some((p, k) => distanceToPath(p, r.path) < r.width / 2 + 0.2) || segHits(box, r.path))) continue;
-      if (water.some((wt) => box.some((p) => distanceToPath(p, wt.path) < (wt.clear ?? 0) + 0.3) || wt.path.some((p) => pointInPolygon(p, box)))) continue;
-      if (blocked.some((b) => polygonsOverlap(box, b))) continue;
+      if (nearWater.some((wt) => box.some((p) => wt.segs.some((sg) => distanceToPath(p, sg) < (wt.clear ?? 0) + 0.3)) || wt.segs.some((sg) => sg.some((p) => pointInPolygon(p, box))))) continue;
+      if (nearBlocked.length) {
+        const bx = bbox(box);
+        if (nearBlocked.some(({ b, box: k }) => k[2] >= bx[0] && k[0] <= bx[2] && k[3] >= bx[1] && k[1] <= bx[3] && polygonsOverlap(box, b))) continue;
+      }
       // Nearest the spot it aims at; a market and the docks' square want a road beside them
       const mid = Math.hypot(x - tx, y - ty);
       // (off to the side, a spot too near the district's edge for its ring street is taken only if there's no other)

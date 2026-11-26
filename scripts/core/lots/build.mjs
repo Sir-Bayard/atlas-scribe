@@ -78,7 +78,10 @@ export function buildOnLots({ lots, district, ways, blocked = [], ftPerSquare, r
   lotRules(ctx);
   ownBuildings(ctx);
   plotByPlot(ctx);
-  return yardsAndFences(ctx);
+  const out = yardsAndFences(ctx);
+  // (a ring's houses taller or lower: character.mjs, withRingLots)
+  if (ctx.T?.tall && ctx.T.tall !== 1) for (const h of out.houses) if (Number.isFinite(h.building?.height)) h.building.height = Math.round(h.building.height * ctx.T.tall);
+  return out;
 }
 
 /** A polygon's edges, joined end to end, leaving out those along a street (onWayEdge of their middle). */

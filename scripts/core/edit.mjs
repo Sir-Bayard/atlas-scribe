@@ -99,6 +99,8 @@ export const FIELD_TEXT = {
   "district.streets": { label: "Own streets", help: "Lays streets and lanes of its own between the roads through it. Off, it has only the roads and streets drawn in the plan (as on a battle map zoomed from an overview, whose streets came with it)", more: true },
   "district.uses": { label: "Uses", help: "Its character's buildings and trades: warehouses, mansions, workshops, shops. Off, its houses are all plain (as on a battle map zoomed from an overview, whose notable buildings came with it)", more: true },
   "district.gardens": { label: "Gardens", help: "The share of houses with a tended garden (0 to 1)", auto: "its character's" },
+  "district.ring": { label: "Ring", help: "Its ring in a city of rings, 1 the oldest: older rings have closer, crooked streets and narrower, taller houses", auto: "none" },
+  "district.rings": { label: "Rings", help: "How many rings its city has", auto: "none" },
   "district.density": { label: "Built up", help: "Below 1, some plots are left empty (0 to 1)", more: true },
   "district.surface": { label: "Street surface", help: "Else the surface of a road through it", auto: "its road's" },
   "district.bend": { label: "Bend", help: "How much its streets wander, in degrees", auto: "its type's", more: true },
