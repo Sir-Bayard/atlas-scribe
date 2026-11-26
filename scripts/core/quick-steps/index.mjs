@@ -2,6 +2,7 @@
 export { readChoices } from "./readChoices.mjs";
 export { roadsAndDistricts } from "./roadsAndDistricts.mjs";
 export { shoreSide } from "./shoreSide.mjs";
+export { riverFirst, townGrowth } from "./townLand.mjs";
 export { wallsAndCenter } from "./wallsAndCenter.mjs";
 export { waterBeyond } from "./waterBeyond.mjs";
 export { millsAndCemetery } from "./millsAndCemetery.mjs";

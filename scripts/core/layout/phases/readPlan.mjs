@@ -3,6 +3,7 @@ import { labelsOf } from "../../labels.mjs";
 import { terrainOf, waterOf } from "../../terrain.mjs";
 import { normalize } from "../../plan.mjs";
 import { bbox, polygonsOverlap, shapeToPolygon } from "../../geom.mjs";
+import { area, intersect } from "../../lots/poly.mjs";
 import { rng } from "../../rng.mjs";
 import { seedOf } from "../../seeds.mjs";
 import { shrink, windAlike, withWater } from "../index.mjs";
@@ -41,7 +42,9 @@ export function readPlan(ctx) {
   const drawnIn = districts.map((d) => { const poly = shrink(d.poly, 0.01); return { d, poly, box: bbox(poly) }; });
   for (const a of drawnIn) for (const b of drawnIn) {
     if (a === b || a.box[0] > b.box[2] || b.box[0] > a.box[2] || a.box[1] > b.box[3] || b.box[1] > a.box[3]) continue;
-    if (polygonsOverlap(a.poly, b.poly)) touching.add(`${a.d.id}|${b.d.id}`);
+    // (by the ground they share, not their outlines drawn in a hair toward their boxes' middles: two that meet along a
+    // side with a sharp corner in it would cross there drawn in, though they share nothing)
+    if (polygonsOverlap(a.poly, b.poly) && intersect([a.d.poly], [b.d.poly]).reduce((t, q) => t + area(q), 0) > 0.05) touching.add(`${a.d.id}|${b.d.id}`);
   }
   ctx.filling = null; // the district being filled
   let otherFor = null, other = new Map(); // owner -> whether it counts as elsewhere, while `filling` is otherFor

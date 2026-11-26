@@ -12,7 +12,8 @@ import { rng } from "../rng.mjs";
  * the fewest roads leaving, the most room before the place), their inner edge ragged; with mountains, the mountains
  * along the very edge and the hills in front of them. The band stops short of the districts, the water, the farms and
  * the fields near the place; the outer farms and commons give way to it, cut back (or left out where little is left).
- * A side with no room for it leaves it out, with a note. From streams of its own, so nothing else moves.
+ * With no room along that side, the next best is tried; with none along any, it is left out, with a note. From streams
+ * of its own, so nothing else moves.
  */
 export function highGround(ctx) {
   const { H, W, choices, cluster, features, roads, seed } = ctx;
@@ -49,7 +50,10 @@ export function highGround(ctx) {
     const leaving = roads.filter((rd) => rd.path.some((p) => (side === "north" ? p[1] < 1 : side === "south" ? p[1] > H - 1 : side === "west" ? p[0] < 1 : p[0] > W - 1))).length;
     return room - leaving * lenOf(side) * 1.5;
   };
-  const side = sides.map((s) => ({ s, v: score(s) + r.next() })).sort((a, b) => b.v - a.v)[0].s;
+  // (the best side first; one its band can't reach far enough in along, a river or the place close by most of it,
+  // gives way to the next)
+  const order = sides.map((s) => ({ s, v: score(s) + r.next() })).sort((a, b) => b.v - a.v).map((x) => x.s);
+  let side = order[0];
   const noise = makeNoise(seed, "quick-high", { scale: 9, octaves: 2 });
   const band = (frac, k) => {
     const line = [];
@@ -65,7 +69,8 @@ export function highGround(ctx) {
     const deep = line.filter((p) => (side === "north" ? p[1] : side === "south" ? H - p[1] : side === "west" ? p[0] : W - p[0]) > 2.5).length;
     return deep > line.length * 0.4 ? [...line, ...out].map(pt) : null;
   };
-  const hills = band(1, 1);
+  let hills = null;
+  for (const s of order) { side = s; hills = band(1, 1); if (hills) break; }
   if (!hills) { (ctx.notes ??= []).push("There was no room along any edge for the high ground asked for, so the map has none."); return; }
   features.push({ id: "hills", type: "area", class: "hills", name: "The Hills", shape: hills });
   if (want === "mountains") {

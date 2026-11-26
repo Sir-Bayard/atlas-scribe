@@ -339,7 +339,7 @@ const MAKERS = {
         const a = rv.path[i - 1], b = rv.path[i], l = dist(a, b);
         for (let s = 0; s < l; s += 1) {
           const p = add(a, mul([b[0] - a[0], b[1] - a[1]], s / l)), road = nearestRoad(p, roads);
-          if (road.d <= half + 16 && road.d >= half + 4 && inside(p, 3) && outInCountry(ctx, p, 6)) spots.push({ rv, half, p, road, u: [(b[0] - a[0]) / l, (b[1] - a[1]) / l] });
+          if (road.d <= half + 18.5 && road.d >= half + 4 && inside(p, 3) && outInCountry(ctx, p, 6)) spots.push({ rv, half, p, road, u: [(b[0] - a[0]) / l, (b[1] - a[1]) / l] });
         }
       }
     }

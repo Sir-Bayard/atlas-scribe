@@ -11,7 +11,7 @@ import { rng } from "./rng.mjs";
 import { PLAN_VERSION } from "./plan.mjs";
 import { cityPlan, RIVER_FORMS, CITY_SHAPES, SHAPE_WATER, shapeOf } from "./quick-city.mjs";
 import { DENSITIES, PEOPLE_RANGE, peopleText } from "./census.mjs";
-import { readChoices, roadsAndDistricts, shoreSide, wallsAndCenter, waterBeyond, millsAndCemetery, countryMarks, farmsAndFields, woodsAndCliffs, finishPlan, highGround } from "./quick-steps/index.mjs";
+import { readChoices, roadsAndDistricts, shoreSide, riverFirst, townGrowth, wallsAndCenter, waterBeyond, millsAndCemetery, countryMarks, farmsAndFields, woodsAndCliffs, finishPlan, highGround } from "./quick-steps/index.mjs";
 
 /** The choices Quick Start offers, the first of each being the one shown first. */
 export const QUICK = {
@@ -264,6 +264,9 @@ function quickPlanOf(options) {
   if (readChoicesDone !== undefined) return readChoicesDone;
   roadsAndDistricts(ctx);
   shoreSide(ctx);
+  // (a village or town grows over its land: its river first, then the ground it covers from where its roads meet)
+  riverFirst(ctx);
+  townGrowth(ctx);
   wallsAndCenter(ctx);
   waterBeyond(ctx);
   millsAndCemetery(ctx);

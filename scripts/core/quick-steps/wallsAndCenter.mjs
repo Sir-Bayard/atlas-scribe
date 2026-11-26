@@ -18,7 +18,8 @@ export function wallsAndCenter(ctx) {
     const wall = { type: "wall", class: choices.size === "town" ? "town" : "palisade", straight: true, towerSpacing: choices.size === "town" ? 200 : 260 };
     const ring = offset(union(cluster), wallReach(wall, 25) + 0.4).reduce((a, b) => (!a || polyArea(b) > polyArea(a) ? b : a), null);
     if (ring && ring.length >= 3) {
-      const path = clipToMap(ring.map(pt), W, H, 1.5);
+      // (two corners of the offset close enough to round to one point, or a bend too slight to see, made one)
+      const path = tidyWall(clipToMap(ring.map(pt), W, H, 1.5));
       ctx.walled = { id: "town-wall", ...wall, path: [...path, [...path[0]]] };
       cluster.push(path);
     }
@@ -47,12 +48,12 @@ export function wallsAndCenter(ctx) {
       if (i >= 0 && i < rd.path.length - 1) out.push(Math.atan2(rd.path[i + 1][1] - C[1], rd.path[i + 1][0] - C[0]));
       return out;
     }).sort((a, b) => a - b);
-    let best = 0, gap = -1;
-    angles.forEach((a, i) => {
-      const b = i + 1 < angles.length ? angles[i + 1] : angles[0] + 2 * Math.PI;
-      if (b - a > gap) { gap = b - a; best = (a + b) / 2; }
-    });
+    // (the widest gap first, then the others, widest to narrowest: a river laid across the middle may fill one)
+    const gaps = angles.map((a, i) => { const b = i + 1 < angles.length ? angles[i + 1] : angles[0] + 2 * Math.PI; return { gap: b - a, best: (a + b) / 2 }; }).sort((x, y) => y.gap - x.gap);
+    if (!gaps.length) gaps.push({ gap: 2 * Math.PI, best: 0 });
     const [gw, gd] = S.green;
+    for (const { gap, best } of gaps) {
+    if (ctx.green) break;
     const D = [Math.cos(best), Math.sin(best)];
     // Pushed out from the center until it's clear of every road (they wander a little once past the center)
     for (let push = 0; push < 6 && !ctx.green; push++) {
@@ -61,8 +62,33 @@ export function wallsAndCenter(ctx) {
       const g = outline(clipToMap([[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => pt(add(add(gc, mul(U, (a * gw) / 2)), mul(V, (b * gd) / 2)))), W, H));
       const edge = g.flatMap((p, i) => { const q = g[(i + 1) % g.length]; return [0, 0.25, 0.5, 0.75].map((t) => [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t]); });
       // (and off a sea or lake beside the place)
-      if (g.length >= 3 && roads.every((rd) => edge.every((p) => distToPath(p, rd.path) > roadHalf(rd) + 0.4) && rd.path.every((p) => !inside(p, g))) && !(ctx.shore && [...g, ...edge].some((p) => ctx.inShore(p, 1)))) ctx.green = g;
+      // (and off a river laid with the land)
+      const offRiver = !ctx.water || [...g, ...edge].every((p) => distToPath(p, ctx.water.path) > ctx.water.width / 25 / 2 + 1.5);
+      if (g.length >= 3 && offRiver && roads.every((rd) => edge.every((p) => distToPath(p, rd.path) > roadHalf(rd) + 0.4) && rd.path.every((p) => !inside(p, g))) && !(ctx.shore && [...g, ...edge].some((p) => ctx.inShore(p, 1)))) ctx.green = g;
+    }
     }
     if (ctx.green) features.push({ id: "green", type: "area", class: "park", style: "green", shape: ctx.green });
+    else (ctx.notes ??= []).push("No room was found for the green at the middle, clear of the roads and the water, so there's none.");
   }
+}
+
+/**
+ * A closed wall's corners with a repeat (the same point twice running), a bend of under a degree or a spike (out and
+ * straight back) taken out.
+ */
+function tidyWall(path) {
+  const out = [...path];
+  for (let k = 0; k < out.length && out.length > 3; k++) {
+    const n = out.length, a = out[(k + n - 1) % n], b = out[k], c = out[(k + 1) % n];
+    const same = (p, q) => p[0] === q[0] && p[1] === q[1];
+    let cut = same(a, b) || same(a, c);
+    if (!cut && !same(b, c)) {
+      const t1 = Math.atan2(b[1] - a[1], b[0] - a[0]), t2 = Math.atan2(c[1] - b[1], c[0] - b[0]);
+      const turn = Math.abs(((t2 - t1 + 3 * Math.PI) % (2 * Math.PI)) - Math.PI);
+      cut = turn < Math.PI / 180 || turn > Math.PI - Math.PI / 90;
+    }
+    // (and back a step, the corner before now meeting a new neighbor)
+    if (cut) { out.splice(k, 1); k = Math.max(-1, k - 2); }
+  }
+  return out;
 }

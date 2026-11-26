@@ -21,7 +21,10 @@ export function finishPlan(ctx) {
     const gr = rng(seed, "quick", "town-green");
     const away = districts.filter((d) => d.poly.length >= 3 && !pointInPolygon(C, d.poly)).sort((a, b) => area(b.poly) - area(a.poly));
     if (gr.next() < 0.4 && away.length) {
-      const at = placeGreen({ poly: away[0].poly, len: gr.range(6, 8), dep: gr.range(4, 5.5), roads, inWater: (q) => (!!ctx.water && distToPath(q, ctx.water.path) < ctx.water.width / 25 / 2 + 1) || (!!ctx.shore && ctx.inShore(q, 1)), r: gr.fork("place"), clear: 2 });
+      // (in the biggest district away from it that has room: a grown town's may be narrow)
+      const len = gr.range(6, 8), dep = gr.range(4, 5.5), inWater = (q) => (!!ctx.water && distToPath(q, ctx.water.path) < ctx.water.width / 25 / 2 + 1) || (!!ctx.shore && ctx.inShore(q, 1));
+      let at = null;
+      for (const [k, d] of away.entries()) for (let t = 0; t < 4 && !at; t++) at = placeGreen({ poly: d.poly, len, dep, roads, inWater, r: gr.fork(k || t ? `place-${k}-${t}` : "place"), clear: 2 });
       if (at) features.push({ id: "town-green", type: "area", class: "park", style: "green", name: "The Green", ...at });
     }
   }

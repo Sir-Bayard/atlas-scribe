@@ -4,11 +4,14 @@ import { bends, meander } from "../meander.mjs";
 import { crossings, distToPath, distToPoly, pt, thin } from "../quick.mjs";
 
 /**
- * Water: across the main road beyond the districts (or along one side if there's no room), clear of them; a river with shallows and now and then an island
+ * Water: a village's or town's river laid with its land (riverFirst) kept, else one across the main road beyond the
+ * districts (or along one side if there's no room), clear of them; a river with shallows and now and then an island
  */
 export function waterBeyond(ctx) {
   const { C, H, U, V, W, at, choices, cluster, features, nearCluster, r, roadHalf, roads, seed, theta, winter } = ctx;
-  ctx.water = null;
+  // (laid already with the land, riverFirst, when it crosses the place's road: only its shallows and crossings here)
+  const laid = ctx.water ?? null;
+  ctx.water = laid;
   if (choices.water === "river" || choices.water === "stream") {
     const width = choices.water === "river" ? r.range(45, 70) : r.range(12, 18);
     const half = width / 25 / 2;
@@ -28,7 +31,7 @@ export function waterBeyond(ctx) {
       for (const s of [1, -1]) tries.push({ q: (m) => [C[0] + N[0] * s * (across + m), C[1] + N[1] * s * (across + m)], dir: flow, given: true });
       tries.after = own;
     }
-    for (let pass = 0, list = tries; list && !ctx.water; pass++, list = pass === 1 ? tries.after : null)
+    for (let pass = 0, list = laid ? null : tries; list && !ctx.water; pass++, list = pass === 1 ? tries.after : null)
     for (let t = 0; t < list.length * 4 && !ctx.water; t++) {
       const tr = list[t % list.length];
       const q = tr.q(half + r.range(4, 8));
