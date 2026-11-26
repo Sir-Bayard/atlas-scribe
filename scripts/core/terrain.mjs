@@ -47,13 +47,25 @@ export function groundOf(plan) {
 }
 
 /**
+ * The hill a city stands on (plan.terrain.hill: { x, y, r, h }, its crown in squares, its reach in squares and its
+ * height in feet), or null when there's none or it doesn't make sense.
+ */
+export function hillOf(plan) {
+  const h = plan?.terrain?.hill;
+  if (!h || ![h.x, h.y, h.r, h.h].every(Number.isFinite) || h.r < 4 || h.r > 400 || h.h < 1 || h.h > GROUND_RISE_MOST) return null;
+  return { x: h.x, y: h.y, r: h.r, h: h.h };
+}
+
+/**
  * The height field: { at(x, y) -> feet, grad(x, y) -> [dh/dx, dh/dy] feet a square, slope(x, y) -> feet a square,
- * high: [x, y] the highest point on dry land, rise, W, H } or null for flat ground. plan: its seed and terrain; W, H:
+ * high: [x, y] the highest point on dry land, rise, W, H, hill (hillOf's, when there is one) } or null for flat ground. plan: its seed and terrain; W, H:
  * the map in squares; water: [{ path, half }] for running water (half its width, in squares) and [{ poly }] for a sea
  * or lake, each sinking the ground to its level.
  */
 export function terrainOf(plan, { W, H, water = [] }) {
-  const g = groundOf(plan);
+  // (a hill raised under a city stands even on flat ground)
+  const hill = hillOf(plan);
+  const g = groundOf(plan) ?? (hill ? { ground: "flat", rise: 0 } : null);
   if (!g || !(W > 0) || !(H > 0)) return null;
   const nx = Math.ceil(W / CELL) + 1, ny = Math.ceil(H / CELL) + 1;
   const noise = makeNoise(plan.seed ?? 1, "terrain", { scale: HILL, octaves: 3, mixed: true });
@@ -121,11 +133,14 @@ export function terrainOf(plan, { W, H, water = [] }) {
     }
   }
   if (wet.every((w) => w)) return null;
-  // (in feet: up to the ground's rise; water stays at the lowest)
+  // (in feet: up to the ground's rise, and a hill's on top of it, smooth from its foot to its crown; water stays at the
+  // lowest)
+  // (pressed down toward the water as the rest is, so a hill by a river still slopes down to it)
+  const dome = (x, y, k) => { if (!hill) return 0; const d = Math.hypot(x - hill.x, y - hill.y) / hill.r; return d < 1 ? hill.h * (1 - d * d) ** 2 * (hasWater ? 1 - Math.exp(-((D[k] / V) ** 1.3)) : 1) : 0; };
   let high = [W / 2, H / 2], top = -Infinity;
   for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
     const k = j * nx + i;
-    Z[k] = wet[k] ? 0 : Z[k] * g.rise;
+    Z[k] = wet[k] ? 0 : Z[k] * g.rise + dome(i * CELL, j * CELL, k);
     // (the high point kept off the map's edge, where a citadel could stand)
     if (!wet[k] && Z[k] > top && i * CELL > W * 0.08 && i * CELL < W * 0.92 && j * CELL > H * 0.08 && j * CELL < H * 0.92) { top = Z[k]; high = [i * CELL, j * CELL]; }
   }
@@ -138,8 +153,9 @@ export function terrainOf(plan, { W, H, water = [] }) {
   const grad = (x, y) => [(at(x + 1, y) - at(x - 1, y)) / 2, (at(x, y + 1) - at(x, y - 1)) / 2];
   const slope = (x, y) => { const [gx, gy] = grad(x, y); return Math.hypot(gx, gy); };
   // (its cells as plain numbers, for the layout to carry to the painter)
-  const grid = { cell: CELL, nx, ny, z: Array.from(Z, (v) => Math.round(v * 10) / 10), rise: g.rise, steep: STEEP };
-  return { at, grad, slope, high, rise: g.rise, ground: g.ground, W, H, cell: CELL, grid };
+  const rise = g.rise + (hill ? hill.h : 0);
+  const grid = { cell: CELL, nx, ny, z: Array.from(Z, (v) => Math.round(v * 10) / 10), rise, steep: STEEP };
+  return { at, grad, slope, high, rise, ground: g.ground, W, H, cell: CELL, grid, ...(hill ? { hill } : {}) };
 }
 
 /**

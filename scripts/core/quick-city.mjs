@@ -13,7 +13,7 @@ import { watermill, windmill } from "./mills.mjs";
 import { marshOf, terrainOf, waterOf } from "./terrain.mjs";
 import { avenue, bandAround, countryClear, landmarks, ringFields } from "./countryside.mjs";
 import { farmForm } from "./layout/settlement.mjs";
-import { cityOutline, cityWater, placeCliff, cityGrowth, wards, cityDistricts, cityGreens, wallsAndHarbor, outsideTheWalls } from "./city-steps/index.mjs";
+import { cityOutline, cityWater, placeCliff, cityGrowth, hillAt, wards, cityDistricts, cityGreens, wallsAndHarbor, outsideTheWalls } from "./city-steps/index.mjs";
 
 /**
  * Per size: the map in squares, the wall's mean radius, the wards wanted, pixels a square (so the image stays under
@@ -52,20 +52,29 @@ export const CITY_WATER = ["river", "coast", "lake", "estuary", "none"];
 export const RIVER_FORMS = ["meander", "island", "loop", "meeting"];
 
 /**
- * The outlines a city can take: compact (roughly round), lobed (swelling and narrowing in lobes), on a promontory
- * (the sea or a lake on three sides, the wall across its neck), along a shore or a river (long and narrow, lying
- * along it), or against a cliff (its wall ending at the cliff, the city at its foot or on top of it).
+ * The land a city stands on, which its growth follows: open ground (founded on the highest ground near the middle),
+ * on a hill (a hill raised under it, founded on its top), in a river bend (founded inside the river's sharpest bend),
+ * on a headland (the sea or a lake on three sides, founded at its tip, its wall across the land behind), along a shore
+ * (long and narrow beside its sea, lake or river), or on a cliff edge (founded at the foot or the top of a cliff, its
+ * wall ending at the cliff).
  */
-export const CITY_SHAPES = ["compact", "lobed", "promontory", "shore", "cliff"];
+export const CITY_SHAPES = ["open", "hill", "bend", "headland", "shore", "cliff"];
 
-/** The river forms a long city's river or one by a cliff can take (the others take any). */
-export const SHAPE_FORMS = { shore: ["meander", "island", "meeting"], cliff: ["meander", "meeting"] };
+/** Older names for a city's land, read as these (Quick Start options from a macro or the API written before). */
+export const SHAPE_LEGACY = { compact: "open", lobed: "open", promontory: "headland" };
 
-/** The water each outline goes with. */
+/** A city's land as asked for (an older name read as its new one), or null. */
+export const shapeOf = (v) => { const k = SHAPE_LEGACY[v] ?? v; return CITY_SHAPES.includes(k) ? k : null; };
+
+/** The river forms a river bend's river, a long city's or one by a cliff can take (the others take any). */
+export const SHAPE_FORMS = { bend: ["meander", "loop"], shore: ["meander", "island", "meeting"], cliff: ["meander", "meeting"] };
+
+/** The water each land goes with. */
 export const SHAPE_WATER = {
-  compact: CITY_WATER,
-  lobed: CITY_WATER,
-  promontory: ["coast", "lake"],
+  open: CITY_WATER,
+  hill: CITY_WATER,
+  bend: ["river", "estuary"],
+  headland: ["coast", "lake"],
   shore: ["river", "coast", "lake", "estuary"],
   cliff: ["none", "river", "coast", "lake"],
 };
@@ -223,8 +232,10 @@ export function cityPlan(choices, seed, dirs = null, census = null) {
   // Its land first: its water and cliff laid out around the middle of the map, as a city there would have them
   cityOutline(ctx);
   cityWater(ctx);
-  // (its ground, from its water: where its heights are, for the citadel and the nobles, terrain.mjs)
-  ctx.terrain = terrainOf({ seed, terrain: { ground: choices.ground } }, { W: ctx.W, H: ctx.H, water: waterOf(ctx.features) });
+  // (its ground, from its water: where its heights are, for the citadel and the nobles, terrain.mjs; with a hill
+  // raised under a city on a hill)
+  ctx.hill = ctx.shape === "hill" ? hillAt(ctx) : null;
+  ctx.terrain = terrainOf({ seed, terrain: { ground: choices.ground, ...(ctx.hill ? { hill: ctx.hill } : {}) } }, { W: ctx.W, H: ctx.H, water: waterOf(ctx.features) });
   placeCliff(ctx);
   // Then the city grown over it from where it was founded, its roads and its wall
   cityGrowth(ctx);
@@ -322,7 +333,7 @@ const cap = (w) => w[0].toUpperCase() + w.slice(1);
  * upstream, crafts by the water downstream and near the gates, the poor by the wall, merchants along the main roads,
  * the rest homes. Sets each district's character and name. Returns the citadel ({ features }) or null.
  */
-export function assignCharacters({ lead = null, allow = null, wantCitadel, districts, C, R, S, size, sea, lake, rivers, island, ringPoly, oldPoly, gateRoads, allRoads, squarePoly = null, harbor = true, high = null, r }) {
+export function assignCharacters({ lead = null, allow = null, wantCitadel, districts, C, R, S, size, sea, lake, rivers, island, ringPoly, oldPoly, gateRoads, allRoads, squarePoly = null, harbor = true, high = null, strong = null, r }) {
   if (!districts.length) return null;
   const metro = size === "metropolis";
   const shore = sea ?? lake;
@@ -345,6 +356,8 @@ export function assignCharacters({ lead = null, allow = null, wantCitadel, distr
       old: oldPoly ? (inside(c, oldPoly) ? 1 : 0) : 0,
       // (how high it stands, 0 to 1: the ground's, terrain.mjs, counting for less where the ground rises little)
       up: high ? high(c) : 0,
+      // (how near its strongest ground: a headland's tip, its cliff, its hill's crown, inside its river's bend)
+      strong: strong ? (inside(strong, d.shape) ? 1.5 : Math.max(0, 1 - Math.hypot(c[0] - strong[0], c[1] - strong[1]) / R)) : 0,
       j: r.next(),
     };
   });
@@ -361,6 +374,9 @@ export function assignCharacters({ lead = null, allow = null, wantCitadel, distr
   for (const w of led) { w.d.anchorToward = [r1(C[0]), r1(C[1])]; w.d.anchorAt = "edge"; }
   // (the lead ward counts as one of its kind's)
   const less = (kind, n) => (lead === kind ? n - led.length : n);
+  // On strong ground the garrison holds it first (a headland's tip, under the cliff, a hill's crown, inside the bend),
+  // the market then taking the next ward on the square
+  const held = strong ? take(1, (w) => w.strong * 12 + w.wall + w.up * 4 + w.j, "garrison") : [];
   // The market and the temple at the heart of the city
   take(metro ? 2 : 1, (w) => w.square * 10 - w.center * 3 + w.j, "market");
   // (on the island, when the river splits around one)
@@ -372,7 +388,8 @@ export function assignCharacters({ lead = null, allow = null, wantCitadel, distr
   if (!onShore.length && river) take(metro ? 2 : 1, (w) => (w.river ? w.river + w.j * 2 : -Infinity), "docks");
   // The garrison against the wall, by a gate, on the water if it can
   // (and on the high ground, where it has some: the citadel takes the heights)
-  const garrison = take(metro ? count(1, 2) : 1, (w) => w.wall * 4 + w.gates * 2 + (w.shore || w.river ? 2 : 0) + w.center * 2 + w.up * 20 + w.j * 2, "garrison");
+  // (a second beside one on strong ground keeps to the wall and its gates, not the heights the first holds)
+  const garrison = [...held, ...take((metro ? count(1, 2) : 1) - held.length, (w) => w.wall * 4 + w.gates * 2 + (w.shore || w.river ? 2 : 0) + w.center * 2 + (held.length ? 0 : w.up * 20) + w.j * 2, "garrison")];
   // The nobles on the quiet side: off the main roads, upstream, away from the garrison and the docks
   take(less("nobles", metro ? count(2, 3) : count(1, 2)), (w) => -w.gates * 2 - w.down * 2 - w.wall + (w.old ? 1.5 : 0) - (w.center > 0.75 ? 2 : 0) + w.up * 4 + w.j * 2, "nobles");
   // Crafts by the water downstream and near the gates

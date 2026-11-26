@@ -2039,9 +2039,9 @@ export class AtlasScribeApp extends Base {
     if (!opts.name?.trim()) delete opts.name;
     if (!(await this.#mayReplace(before))) return;
     const { plan, choices, notes: notesOf } = this.#host.quick(opts);
-    // An outline or a river form that couldn't be made (it doesn't go with the water or the other choices, or there's no
-    // room for it) is replaced: say so
-    for (const [k, what] of [["shape", "outline"], ["river", "river"]]) {
+    // Land or a river form that couldn't be made (it doesn't go with the water or the other choices, or there's no room
+    // for it) is replaced: say so
+    for (const [k, what] of [["shape", "land"], ["river", "river"]]) {
       if (opts[k] && (choices?.size === "city" || choices?.size === "metropolis") && choices[k] !== opts[k]) {
         const name = (v) => (LABELS[k]?.[v] ?? v ?? "none").toLowerCase();
         note.info(`The ${what} "${name(opts[k])}" couldn't be made here (with ${(LABELS.water?.[choices.water] ?? choices.water).toLowerCase()} and your other choices), so ${choices[k] ? `"${name(choices[k])}" was used instead` : "there's none"}.`);

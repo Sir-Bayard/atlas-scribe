@@ -1,6 +1,6 @@
 // One step of making a plan from Quick Start's choices (quick.mjs, quickPlan): ctx holds what the steps share.
 import { CENTERS, CITIES, PICK, QUICK, QUICK_ANY, QUICK_WALLS, SHORES, SIZES, cityQuick, placeName } from "../quick.mjs";
-import { CITY_SHAPES, CITY_WATER, RIVER_FORMS, SHAPE_FORMS, SHAPE_WATER } from "../quick-city.mjs";
+import { CITY_SHAPES, CITY_WATER, RIVER_FORMS, SHAPE_FORMS, SHAPE_WATER, shapeOf } from "../quick-city.mjs";
 import { rng } from "../rng.mjs";
 import { readDirections } from "../directions.mjs";
 import { censusOf } from "../census.mjs";
@@ -37,16 +37,16 @@ export function readChoices(ctx) {
   const wantsHamlet = Array.isArray(choices.landmarks) && choices.landmarks.includes("hamlet") && !QUICK.water.includes(ctx.options.water);
   // (a center the size can't have: a well or a landmark's square becomes a square)
   if (!CENTERS[choices.size].includes(choices.center)) choices.center = "square";
-  // A city's water left out is any a city can have, a stream is a river there; its outline the one asked for when it
+  // A city's water left out is any a city can have, a stream is a river there; its land the one asked for when it
   // goes with the water, else one that does
   if (CITIES.includes(choices.size)) {
-    const asked = CITY_SHAPES.includes(ctx.options.shape) ? ctx.options.shape : null;
+    const asked = shapeOf(ctx.options.shape); // (an older name read as its new one)
     // (a river form asked for means a river)
     // (and a hamlet across the river asked for, a river, when the water's left to the seed)
     if (!QUICK.water.includes(ctx.options.water)) choices.water = RIVER_FORMS.includes(ctx.options.river) || wantsHamlet ? "river" : rng(seed, "quick", "city-water").pick(asked ? SHAPE_WATER[asked] : CITY_WATER);
     else if (choices.water === "stream") choices.water = "river";
     // (and with the river's form, when one is asked for)
-    const fits = CITY_SHAPES.filter((k) => SHAPE_WATER[k].includes(choices.water) && !(choices.water === "river" && RIVER_FORMS.includes(ctx.options.river) && SHAPE_FORMS[k] && !SHAPE_FORMS[k].includes(ctx.options.river)));
+    const fits = CITY_SHAPES.filter((k) => SHAPE_WATER[k].includes(choices.water) && !(["river", "estuary"].includes(choices.water) && RIVER_FORMS.includes(ctx.options.river) && SHAPE_FORMS[k] && !SHAPE_FORMS[k].includes(ctx.options.river)));
     choices.shape = asked && fits.includes(asked) ? asked : rng(seed, "quick", "city-shape-pick").pick(fits);
     // (its walls, when asked for: else by its rings, rings.mjs)
     if (QUICK_WALLS.includes(Number(ctx.options.walls))) choices.walls = Number(ctx.options.walls);

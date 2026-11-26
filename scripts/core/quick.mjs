@@ -9,7 +9,7 @@ import { LANDMARKS, LANDMARK_LABELS } from "./countryside.mjs";
 import { readDirections } from "./directions.mjs";
 import { rng } from "./rng.mjs";
 import { PLAN_VERSION } from "./plan.mjs";
-import { cityPlan, RIVER_FORMS, CITY_SHAPES, SHAPE_WATER } from "./quick-city.mjs";
+import { cityPlan, RIVER_FORMS, CITY_SHAPES, SHAPE_WATER, shapeOf } from "./quick-city.mjs";
 import { DENSITIES, PEOPLE_RANGE, peopleText } from "./census.mjs";
 import { readChoices, roadsAndDistricts, shoreSide, wallsAndCenter, waterBeyond, millsAndCemetery, countryMarks, farmsAndFields, woodsAndCliffs, finishPlan, highGround } from "./quick-steps/index.mjs";
 
@@ -22,7 +22,7 @@ export const QUICK = {
   center: ["square", "green", "none", "well", "cathedral", "palace"],
   surroundings: ["mixed", "farmland", "woodland", "open"],
   river: RIVER_FORMS, // a city's river (left out, the seed picks; the dialog shows Any first)
-  shape: CITY_SHAPES, // a city's outline (the same)
+  shape: CITY_SHAPES, // the land a city stands on (the same)
 };
 
 /** High ground along an edge of a village's or town's map: none unless asked (so older seeds make the same places). */
@@ -79,7 +79,7 @@ export const QUICK_LABELS = {
   center: { square: "A market square", green: "A village green", none: "Neither", well: "A well", cathedral: "A cathedral by the square", palace: "A palace by the square" },
   surroundings: { mixed: "Farms and woods", farmland: "Farmland", woodland: "Woodland", open: "Open ground" },
   river: { meander: "Bending through", island: "Split around an island", loop: "Looping around the city", meeting: "Two rivers meeting" },
-  shape: { compact: "Compact", lobed: "Lobed and uneven", promontory: "On a headland (by the sea or a lake)", shore: "Long, along its shore or river", cliff: "Against a cliff" },
+  shape: { open: "Open Ground", hill: "On a Hill", bend: "In a River Bend", headland: "On a Headland", shore: "Along a Shore", cliff: "On a Cliff Edge" },
 };
 
 /** Per size: the map in squares, the main and cross roads' classes, the square's radius, the green's size. */
@@ -242,15 +242,16 @@ export function quickPlan(options = {}) {
   // (choices asked for that the rest didn't allow, and what was used instead)
   const used = out.choices ?? {};
   if (CITIES.includes(used.size)) {
-    // (outlines and water in a few words each, for the notes)
-    const SHAPE_WORD = { compact: "compact", lobed: "lobed", promontory: "headland", shore: "shoreline", cliff: "cliff" };
+    // (land and water in a few words each, for the notes)
+    const SHAPE_WORD = { open: "on open ground", hill: "on a hill", bend: "in a river bend", headland: "on a headland", shore: "along a shore", cliff: "on a cliff edge" };
     const WATER_WORD = { none: "no water", river: "a river", coast: "the sea", lake: "a lake", estuary: "a river mouth" };
     const shapeWord = (k) => SHAPE_WORD[k] ?? k;
-    if (options.shape && QUICK.shape?.includes?.(options.shape) && used.shape && used.shape !== options.shape) {
-      // (a river's form is blamed only when the outline takes a river but not that form)
-      const formAt = used.water === "river" && options.river && SHAPE_WATER[options.shape]?.includes("river");
+    const askedShape = shapeOf(options.shape);
+    if (askedShape && used.shape && used.shape !== askedShape) {
+      // (a river's form is blamed only when the land takes a river but not that form)
+      const formAt = used.water === "river" && options.river && SHAPE_WATER[askedShape]?.includes("river");
       const by = used.water === "none" ? "needs water" : `doesn't suit ${formAt ? `a river's ${options.river} form` : WATER_WORD[used.water] ?? used.water}`;
-      notes.push(`A ${shapeWord(options.shape)} outline ${by}, so this city's outline is ${shapeWord(used.shape)}.`);
+      notes.push(`A city ${shapeWord(askedShape)} ${by}, so this one stands ${shapeWord(used.shape)}.`);
     }
     if (RIVER_FORMS.includes(options.river) && used.water && !["river", "estuary"].includes(used.water)) notes.push(`A river's form (${options.river}) needs a river, and this city has ${WATER_WORD[used.water] ?? used.water}, so it's left out.`);
   } else if (used.size && options.water === "estuary") notes.push("A river mouth is a city's; a village or town gets a river instead (or ask for the sea coast).");
@@ -296,7 +297,7 @@ export function cityQuick(choices, seed, options, census = null) {
     sun: winter ? "low-south" : "high-south",
     seed,
     ground: winter ? "snow" : "grass",
-    terrain: { ground: choices.ground },
+    terrain: { ground: choices.ground, ...(made.hill ? { hill: made.hill } : {}) },
     features: [...made.features, { id: "name", type: "label", text: name, at: made.label.at, show: "gm", size: "huge" }],
     output: { pxPerSquare: made.px, dressing: true, scene: { name, weather: winter ? "snow" : null } }, // (a city's map dressed: frame, compass, scale)
   };

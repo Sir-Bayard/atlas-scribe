@@ -3,7 +3,7 @@
  * can't use is reported. Each problem is { level: "error" | "warning", id, field, message }. Errors stop a
  * render; warnings don't (the generator falls back or skips). Pure: runs anywhere.
  */
-import { GROUNDS, GROUND_RISE_MOST } from "./terrain.mjs";
+import { GROUNDS, GROUND_RISE_MOST, hillOf } from "./terrain.mjs";
 import { underlayOf } from "./underlay.mjs";
 import { checkLand, terrainGeometry } from "./land/schema.mjs";
 import { extentOf, frameOf } from "./land/units.mjs";
@@ -107,6 +107,9 @@ export function checkPlan(raw) {
   if (plan.terrain != null && (!isObj(plan.terrain) || !GROUNDS.includes(plan.terrain.ground))) warn(null, "terrain", `terrain should be { ground } with ground one of ${GROUNDS.join(", ")}; the ground is flat.`);
   else if (plan.terrain != null && plan.kind !== "settlement" && plan.terrain.ground !== "flat") warn(null, "terrain", "Ground (terrain) is for settlements; this map's ground is as it is.");
   else if (plan.terrain != null && plan.terrain.rise != null && !(Number.isFinite(plan.terrain.rise) && plan.terrain.rise >= 1 && plan.terrain.rise <= GROUND_RISE_MOST)) warn(null, "terrain", `terrain's rise should be a number of feet from 1 to ${GROUND_RISE_MOST}; its kind's rise is used.`);
+  const hillOff = hillOf(plan) && Array.isArray(plan.size?.squares) && (hillOf(plan).x < 0 || hillOf(plan).y < 0 || hillOf(plan).x > plan.size.squares[0] || hillOf(plan).y > plan.size.squares[1]);
+  if (hillOff) warn(null, "terrain", "terrain's hill has its crown off the map; it's raised there all the same, only its foot showing.");
+  if (plan.terrain?.hill != null && !hillOf(plan)) warn(null, "terrain", `terrain's hill should be { x, y, r, h }: its crown in squares, its reach from 4 to 400 squares and its height from 1 to ${GROUND_RISE_MOST} feet; it's left out.`);
 
   // The image: Foundry's grid needs a whole number of pixels, 20 or more; WebP stops at 16383 px a side
   const pps = plan.output.pxPerSquare;

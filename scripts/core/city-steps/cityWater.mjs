@@ -22,7 +22,6 @@ export function cityWater(ctx) {
     }
   } else if (water === "coast" || water === "estuary") {
     // A coast across the map, square to the seaward direction, cutting the city a good way out from the center
-    // (behind the middle, for a promontory: the sea all around it but its neck)
     const coast = (cr, extra) => {
       const d = R * cr.range(0.5, 0.72) + extra, U = dirOf(ctx.seaward), V = [-U[1], U[0]];
       const mid = add(C, mul(U, d));

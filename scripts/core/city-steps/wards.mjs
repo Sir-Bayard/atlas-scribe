@@ -1,5 +1,5 @@
 // One step of making a city's plan from Quick Start's choices (quick-city.mjs, cityPlan): ctx holds what the steps share.
-import { TAU, add, chain, densify, dirOf, distToPath, distToRing, mergeSmall, mul, pathLen, pathOutside, pt, simplify, voronoiIn } from "../quick-city.mjs";
+import { TAU, add, chain, densify, dirOf, distToPath, distToRing, inside, mergeSmall, mul, pathLen, pathOutside, pt, simplify, voronoiIn } from "../quick-city.mjs";
 import { area, difference, intersect, offset } from "../lots/poly.mjs";
 import { cityRings } from "./rings.mjs";
 
@@ -24,12 +24,13 @@ export function wards(ctx) {
 
   // Sectors between neighboring main roads, split by the water into pieces; an island in the river is a piece of its
   // own (cut into wedges it left slivers too small to build on)
-  const far = R * 3;
+  // (the main roads followed out past the wall, however far it stands from the middle, the wedges closed far beyond)
+  const out = Math.max(R * 1.6, ...ctx.wallPoly.map((p) => Math.hypot(p[0] - C[0], p[1] - C[1]))) + 2, far = Math.max(R * 3, out * 1.6);
   const pieces = ctx.island ? intersect(land, [ctx.island]).filter((p) => area(p) > 4) : [];
   const mainland = ctx.island ? difference(land, [ctx.island]) : land;
   roads.filter((rd) => rd.angle !== undefined).forEach((rd, k, list) => {
     const next = list[(k + 1) % list.length];
-    const cut = (path) => { const i = path.findIndex((p) => Math.hypot(p[0] - C[0], p[1] - C[1]) > R * 1.6); return i < 0 ? path : path.slice(0, i + 1); };
+    const cut = (path) => { const i = path.findIndex((p) => Math.hypot(p[0] - C[0], p[1] - C[1]) > out); return i < 0 ? path : path.slice(0, i + 1); };
     const a0 = rd.angle, a1 = next === rd ? rd.angle + TAU : next.angle + (next.angle <= rd.angle ? TAU : 0);
     const arc = [];
     for (let t = a0; t <= a1; t += 0.2) arc.push(add(C, mul(dirOf(t), far)));
@@ -62,6 +63,23 @@ export function wards(ctx) {
       }
     }
     streets.push(...chain([...seen.values()]));
+  }
+  // (on strong ground, the ward the city was founded in kept apart from the market's: one ward holding both, the market
+  // inside it rather than at its corner where the main roads meet, is cut across halfway between them, a street along
+  // the cut, so the garrison can hold the one and the market the other)
+  if (ctx.site && ctx.strong) {
+    const S2 = ctx.site, k = wards.findIndex((w) => inside(C, w) && distToRing(C, w) > 1 && inside(S2, w)), d = Math.hypot(S2[0] - C[0], S2[1] - C[1]);
+    if (k >= 0 && d > 2) {
+      const u = [(S2[0] - C[0]) / d, (S2[1] - C[1]) / d], n = [-u[1], u[0]], m = [(C[0] + S2[0]) / 2, (C[1] + S2[1]) / 2], L = 4 * R;
+      const half = [add(m, mul(n, L)), add(m, mul(n, -L)), add(add(m, mul(n, -L)), mul(u, L)), add(add(m, mul(n, L)), mul(u, L))];
+      // (only a clean cut into two wards each big enough to stand as one)
+      const nearAll = intersect([wards[k]], [half]), farAll = difference([wards[k]], [half]), near = nearAll[0], far = farAll[0];
+      if (nearAll.length === 1 && farAll.length === 1 && area(near) > target * 0.4 && area(far) > target * 0.4) {
+        wards.splice(k, 1, far, near);
+        const on = near.filter((p) => Math.abs((p[0] - m[0]) * u[0] + (p[1] - m[1]) * u[1]) < 0.01).map((p) => (p[0] - m[0]) * n[0] + (p[1] - m[1]) * n[1]);
+        if (on.length >= 2) streets.push([add(m, mul(n, Math.min(...on))), add(m, mul(n, Math.max(...on)))]);
+      }
+    }
   }
   // (a ward street never runs beside an inner wall: a stretch along one, within a square and a bit for longer than
   // crossing it takes, is left out, the street on either side of it kept)

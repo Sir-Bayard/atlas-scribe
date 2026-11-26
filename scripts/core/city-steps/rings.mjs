@@ -1,6 +1,6 @@
 // One step of making a city's plan from Quick Start's choices (quick-city.mjs, cityPlan): ctx holds what the steps share.
 import { TAU, add, biggest, densify, dirOf, distToPath, inside, mul, openRun, outline, pathLen, pathOutside, pt } from "../quick-city.mjs";
-import { area, difference, intersect, offset } from "../lots/poly.mjs";
+import { area, difference, intersect, offset, union } from "../lots/poly.mjs";
 import { offsetLine } from "../cliffs.mjs";
 import { rng } from "../rng.mjs";
 
@@ -47,8 +47,9 @@ function cutGaps(path, gaps) {
 }
 
 /**
- * The rings inside the town wall: each an outline of its own, off the middle toward the oldest quarters (the
- * river crossing, the harbor, a headland's tip) and shaped unlike the wall outside it, the land cut along it. A ring
+ * The rings inside the town wall: for a city grown over its land, the earlier stages of its growth (cityGrowth.mjs),
+ * oldest around where it was founded; else each an outline of its own, off the middle toward the oldest quarters (the
+ * river crossing, the harbor, a headland's tip) and shaped unlike the wall outside it. The land is cut along them. A ring
  * with a wall stands walled, in pieces now and then; one without has a ring street where its wall stood.
  * ctx gains rings, walls, ringPolys (innermost first), oldPoly (the innermost), innerWalls and ringStreets. Returns the
  * land cut along the rings.
@@ -75,15 +76,24 @@ export function cityRings(ctx, land) {
     const f = 0.92 * (j / want.rings) ** 0.8 * r.range(0.95, 1.05);
     const Cj = add(C, mul(dirOf(lean), leanBy * (1 - j / want.rings) * r.range(0.7, 1.2)));
     const n = 9 + r.int(5), b1 = r.range(0.03, 0.1), q1 = r.next() * TAU, b2 = r.range(0.04, 0.12), q2 = r.next() * TAU, b3 = r.range(0.02, 0.07), q3 = r.next() * TAU;
-    const raw = Array.from({ length: n }, (_, k) => {
+    const laid = Array.from({ length: n }, (_, k) => {
       const a = (k + r.range(-0.3, 0.3)) * (TAU / n);
       return add(Cj, mul(dirOf(a), radiusAt(a) * f * (1 + b1 * Math.sin(a + q1) + b2 * Math.sin(2 * a + q2) + b3 * Math.sin(3 * a + q3))));
     });
-    let poly = biggest(intersect([raw], offset([outer], -6)));
-    // (stopping short of a cliff, as the town wall does)
+    // (a grown city's ring: the stage of its growth that held about as much of its ground, so its old walls follow the
+    // land as its outer wall does, oldest around where it was founded; else laid out around the middle)
+    // (a stage a little bigger when the one asked for doesn't yet hold the middle)
+    let raw = null;
+    if (ctx.growth) for (const k of [1, 1.3, 1.7]) { const q = ctx.growth.stage(f * f * k, n); if (q && inside(C, q)) { raw = q; break; } }
+    // (room left for a ward between it and the ring outside, but where the two meet the water or the cliff, which a
+    // grown stage reaches as the town wall does: the site by the water or under the cliff stays in the old town)
+    const edges = raw ? [...offset([ctx.sea, ctx.lake].filter(Boolean), 9), ...(ctx.beyond ? offset([ctx.beyond], 9) : [])] : [];
+    const room = edges.length ? union([...offset([outer], -6), ...intersect([outer], edges)]) : offset([outer], -6);
+    let poly = biggest(intersect([raw ?? laid], room));
+    // (stopping short of a cliff, as the town wall does: a grown stage just inside the ring outside it, else well back)
     let cut = null;
     if (poly && ctx.cutLine) {
-      const pulled = offsetLine(ctx.cutLine, -4.5), span = Math.hypot(ctx.W, ctx.H);
+      const pulled = offsetLine(ctx.cutLine, raw ? -1.6 : -4.5), span = Math.hypot(ctx.W, ctx.H);
       const beyond = [...pulled, ...[...pulled].reverse().map((p) => add(p, mul(ctx.cliffAway, span)))];
       const kept = biggest(difference([poly], [beyond]));
       if (kept && densify([...kept, kept[0]], 1).some((p) => distToPath(p, pulled) < 0.2)) cut = pulled;

@@ -48,7 +48,7 @@ export function settlementTabHTML(fill = null) {
       ${select("size", "Place", QUICK.size, L.size, false)}${select("season", "Season", QUICK.season, L.season, false)}
       ${select("water", "Water", QUICK.water, L.water, false)}${select("roads", "Roads", QUICK.roads, L.roads, false)}
       ${select("surroundings", "Around It", QUICK.surroundings, L.surroundings, false)}${select("center", "Center", QUICK.center, CENTER_LABELS, false)}
-      ${select("river", "River", QUICK.river, L.river, QUICK_ANY.includes("river"))}${select("shape", "Outline", QUICK.shape, L.shape, QUICK_ANY.includes("shape"))}
+      ${select("river", "River", QUICK.river, L.river, QUICK_ANY.includes("river"))}${select("shape", "Land", QUICK.shape, L.shape, QUICK_ANY.includes("shape"))}
     </div>
     <div class="as-qs-two">
       <div class="form-group" data-field="people"><label for="as-qs-people">People</label><input type="number" id="as-qs-people" name="s-people" step="1" placeholder="By its size" data-tooltip-text="How many people live there, from ${peopleText(PEOPLE_RANGE[0])} to ${peopleText(PEOPLE_RANGE[1])}: it sets the size and the ground the place covers; a city's wards, gates and cemeteries and a village's or town's farms follow it"></div>
@@ -118,7 +118,7 @@ export function wireSettlementTab(root, fill = null) {
 
   /** Sets the form from what's said and set by hand, everything else to its first value or the size's own, then grays out. */
   const draw = () => {
-    // (a choice neither said nor set shows its first value, as the dialog always has; a city's river and outline Any)
+    // (a choice neither said nor set shows its first value, as the dialog always has; a city's river and land Any)
     for (const k of ["size", "season", "water", "roads", "surroundings", "center", "river", "shape"]) el(`s-${k}`).value = known(k) ? value(k) ?? "" : QUICK_ANY.includes(k) ? "" : QUICK[k][0];
     el("s-high").value = known("high") ? value("high") ?? "none" : "none";
     el("s-ground").value = known("ground") && GROUNDS.includes(value("ground")) ? value("ground") : "gentle";

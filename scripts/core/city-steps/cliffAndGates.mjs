@@ -91,26 +91,34 @@ export function gateRoads(ctx) {
     if (hits.some((p, i) => hits.some((q, j) => j > i && Math.hypot(p[0] - q[0], p[1] - q[1]) > 0.3 && Math.hypot(p[0] - q[0], p[1] - q[1]) < 6))) return false;
     return true;
   };
-  // (and leaves through the wall once, not along it: crossing it at 35 degrees or more, never running beside it for
-  // longer than such a crossing takes)
+  // (and leaves through the wall once, not along it nor by a corner: crossing it at 35 degrees or more, never running
+  // beside it for longer than such a crossing takes)
   const ring = [...ctx.wallPoly, ctx.wallPoly[0]], steep = (35 * Math.PI) / 180;
+  // (the wall's sharper corners, turning 25 degrees or more)
+  const sharp = ctx.wallPoly.filter((q, i, w) => { const p = w[(i + w.length - 1) % w.length], n = w[(i + 1) % w.length]; return apart(Math.atan2(q[1] - p[1], q[0] - p[0]), Math.atan2(n[1] - q[1], n[0] - q[0])) >= (25 * Math.PI) / 180; });
   const throughTheWall = (path) => {
     let run = 0, hits = 0;
     for (const p of densify(path, 0.5)) { run = distToPath(p, ring) < 1.5 ? run + 0.5 : 0; if (run > 3 / Math.sin(steep) + 0.5) return false; }
     for (let i = 1; i < path.length; i++) for (let j = 1; j < ring.length; j++) {
       if (!segCross(path[i - 1], path[i], ring[j - 1], ring[j])) continue;
       hits++;
+      // (clear of the wall's sharper corners, where a road drawn smoothly would cut across the corner and out again)
+      const at = segCross(path[i - 1], path[i], ring[j - 1], ring[j]);
+      if (sharp.some((q) => Math.hypot(q[0] - at[0], q[1] - at[1]) < 3)) return false;
       const a = Math.atan2(path[i][1] - path[i - 1][1], path[i][0] - path[i - 1][0]), b = Math.atan2(ring[j][1] - ring[j - 1][1], ring[j][0] - ring[j - 1][0]);
       if (Math.min(apart(a, b), apart(a, b + Math.PI)) < steep) return false;
     }
-    return hits === 1;
+    if (hits !== 1) return false;
+    // (nor coming near it again away from where it crosses: drawn smoothly there it could touch the wall)
+    const x = crossings(path, ring)[0];
+    return !densify(path, 0.5).some((p) => Math.hypot(p[0] - x[0], p[1] - x[1]) > 3.5 && distToPath(p, ring) < 1.5);
   };
   const roads = []; ctx.roads = roads;
   for (const share of ctx.cliff ? [0.6, 0.5, 0.4, 0.3, 0.22, 0.15] : [0.6, 0.5, 0.4, 0.3]) { // (closer together where a cliff leaves less room)
     // (the region's roads first, each as near its own direction as a gate can be; then the seed's)
     const wanted = (ctx.dirs?.roads ?? []).map((d) => (d * Math.PI) / 180);
     for (let t = 0; t < 300 && roads.length < gateCount; t++) {
-      const a = t < wanted.length * 3 ? wanted[t % wanted.length] + [0, 0.12, -0.12][Math.floor(t / wanted.length)] : r.next() * TAU;
+      const a = t < wanted.length * 5 ? wanted[t % wanted.length] + [0, 0.12, -0.12, 0.22, -0.22][Math.floor(t / wanted.length)] : r.next() * TAU;
       if (blocked(a) || roads.some((g) => apart(g.angle, a) < (TAU / gateCount) * share)) continue;
       const path = roadAt(a);
       if ((ctx.sea || ctx.lake) && densify(path, 0.5).some((p) => inside(p, ctx.sea ?? ctx.lake))) continue;

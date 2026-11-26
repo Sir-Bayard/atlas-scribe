@@ -17,7 +17,7 @@ const WORDS = {
   surroundings: { farmland: ["farmland", "farms", "fields", "farming", "pasture"], woodland: ["woods", "woodland", "forest", "forested", "wooded"], open: ["open ground", "open country", "moor", "moorland", "heath", "plains", "grassland", "steppe"] },
   center: { square: ["square", "market square", "marketplace", "plaza", "market"], green: ["green", "village green"], well: ["a well", "the well", "village well", "town well"], cathedral: ["cathedral"], palace: ["palace"] },
   river: { island: ["island"], loop: ["loop", "looping", "oxbow"], meeting: ["two rivers", "confluence", "rivers meeting", "meeting rivers"], meander: ["winding", "bending", "meandering"] },
-  shape: { compact: ["compact", "round", "circular"], lobed: ["lobed", "uneven", "irregular"], promontory: ["promontory", "peninsula", "headland", "cape"], shore: ["along the shore", "along the river", "strung out", "long and thin"], cliff: ["cliff", "cliffs", "escarpment", "clifftop", "bluff"] },
+  shape: { open: ["compact", "round", "circular", "lobed", "uneven", "irregular"], hill: ["on a hill", "on a hilltop", "hilltop", "hill town", "atop a hill", "crowning a hill"], bend: ["river bend", "bend in the river", "bend of the river", "in a bend", "inside a bend"], headland: ["promontory", "peninsula", "headland", "cape"], shore: ["along the shore", "along the river", "strung out", "long and thin"], cliff: ["cliff", "cliffs", "escarpment", "clifftop", "bluff", "cliff edge"] },
 };
 /** High ground along an edge (a village's or town's). */
 /** The ground under a place (terrain.mjs). */
@@ -191,11 +191,13 @@ export function readPlace(text = "", opts = {}) {
     } else skipped.push({ label: centerSaid, why: "A city's center is a square, a green or a landmark beside a square" });
   }
 
-  // A city's river and outline
+  // A city's river and the land it stands on
   for (const k of ["river", "shape"]) {
     const v = first(WORDS[k]);
     if (!v) continue;
-    if (!city) { skipped.push({ label: v === "shore" ? "along the shore" : v, why: k === "river" ? "A river's form is a city's" : "An outline is a city's" }); continue; }
+    // (a village's or town's "on a hill" or "on open ground" says its ground or its country, read below, not a skip)
+    if (!city && k === "shape" && (v === "hill" || v === "open")) continue;
+    if (!city) { skipped.push({ label: k === "shape" ? QUICK_LABELS.shape[v].toLowerCase() : v, why: k === "river" ? "A river's form is a city's" : "The land a city stands on is a city's choice" }); continue; }
     if (k === "river" && choices.water && choices.water !== "river") { skipped.push({ label: v, why: "A river's form needs a river" }); continue; }
     choices[k] = v;
     chip(k, v, QUICK_LABELS[k][v]);
@@ -215,7 +217,9 @@ export function readPlace(text = "", opts = {}) {
 
   // Its ground: the last said
   {
-    const gh = hits(GROUND_WORDS).filter((x) => !x.no && !inName(x)).sort((a, b) => a.at - b.at);
+    // (a city "on a hill" stands on a hill raised under it: the words say its land, not its ground)
+    const hillLand = city && choices.shape === "hill" ? hits({ hill: WORDS.shape.hill }) : [];
+    const gh = hits(GROUND_WORDS).filter((x) => !x.no && !inName(x) && !hillLand.some((h) => h.at < x.end && x.at < h.end)).sort((a, b) => a.at - b.at);
     mark(Object.values(GROUND_WORDS).flat());
     if (gh.length) { const v = gh.at(-1).value; choices.ground = v; chip("ground", v, `${GROUND_LABELS[v]} ground`); }
   }
