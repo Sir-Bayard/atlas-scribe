@@ -13,7 +13,6 @@ import { NAME_STYLES, LAND_TYPES, LAND_AGES, LAND_AMOUNTS, GEN, landSeedOf, terr
 import { SCALES, gridFor, extentOf, MILE_FT } from "./land/units.mjs";
 import { untouched, stillNeeded, madeMark } from "./land/places.mjs";
 import { REALM_COLORS } from "./land/realms.mjs";
-import { STATES, STATE_NAMES } from "./layout/states.mjs";
 import { BIOMES } from "./land/biome.mjs";
 
 /** The characters that have a centerpiece. */
@@ -272,7 +271,6 @@ export function drawnLandChanged(before, after) {
 export const PLAN_FIELDS = [
   { path: "name", label: "Name", kind: "string" },
   { path: "season", label: "Season", kind: "enum", values: SEASONS, help: "The season the map's art is drawn for: trees, crops, ground and snow" },
-  { path: "state", label: "State", kind: "enum", values: STATES, names: STATE_NAMES, battle: true, auto: "intact", help: "The place in another state: ruined, burned, flooded (2 ft) or deeply flooded (5 ft), on market day or quiet. Its ground, ways, buildings' footprints and trees stay where they are, so a scene made in one state lines up exactly with one made in another" },
   { path: "style", label: "Style", kind: "enum", values: STYLES, names: { illustrated: "illustrated (drawn)", textured: "textured (map art)", ink: "ink (black and white)" }, help: "Illustrated draws the map in ink and color, with no art needed; ink the same in black ink on pale paper, as an engraved map; textured paints it from map art (your art folders, art you choose, or FA Nexus), made for battle maps" },
   { path: "output.dressing", label: "Map dressing", kind: "boolean", help: "A frame, a compass rose and a scale bar painted on the map, and the map's name on a hidden tile (illustrated style)" },
   { path: "@scale", label: "Scale", kind: "enum", values: Object.keys(SCALES), overland: true, required: true, auto: "custom", names: { kingdom: "kingdom (240 by 160 mi)", realm: "realm (720 by 480 mi)", continent: "continent (2,400 by 1,600 mi)", world: "world (7,200 by 4,800 mi)", custom: "your own size" }, help: "Sets the map's size and its cells. The land is made again at the new size and the generator's towns, roads and realms are placed again on it; what you placed keeps its spot on the map" },

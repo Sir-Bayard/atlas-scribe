@@ -107,7 +107,7 @@ export const BLEND = {
   puddle: { cell: 1.6, way: 0.32, bare: 0.2, size: [0.3, 0.75], dark: 0.62, sky: 0.24 },
   flood: { shallow: 0.6, deep: 0.82, edge: 0.4, deepTint: 0.35 },
   scorch: { alpha: 0.4, blur: 0.6, floor: 0.6, ash: 0.3 },
-  dust: { alpha: 0.5, inset: 0.22 },
+  dust: { alpha: 0.5, inset: 0.22, snow: 0.8 },
   ramp: { path: 0.55, past: 0.7, sway: 0.35, worn: 0.6, round: 0.45, least: 0.3, shadow: 0.3 },
   falls: { rings: 0.3, churn: 0.55, spray: 0.3, glass: 0.22, brink: 0.6 },
   hills: { sample: 0.125, dark: 1.25, light: 1.5, most: 0.45, blur: 0.12, contour: { width: 0.04, alpha: 0.4, light: 0.25 } },
@@ -461,7 +461,7 @@ const castNow = () => ({ color: LIGHT.warm ? SKY.warm.shade : SHADE.color, blur:
 /** Whether a battle map is out of doors: no solid rock over its middle (a cave or a dungeon's), only maybe a cave's mouth or a dungeon drawn on part of it. */
 const outdoors = (L) => { const [MW, MH] = L.size?.squares ?? [0, 0], c = [MW / 2, MH / 2]; return !L.items.some((i) => i.kind === "rock" && Array.isArray(i.ring) && pointInPolygon(c, i.ring)); };
 /** A building's cast shadow's length in squares: as it is tall, its floors above counted. */
-const shadowLen = (b) => ((b.roofless ? 10 : 20 + (b.tall ?? 0) * 20 + (b.floorsAbove ?? 0) * 10) / 5) * 0.3 * LIGHT.long;
+const shadowLen = (b) => ((b.razed ? 2 : b.roofless ? 10 : 20 + (b.tall ?? 0) * 20 + (b.floorsAbove ?? 0) * 10) / 5) * 0.3 * LIGHT.long;
 /** A box grown on the side its shadow falls by d squares: what a fill of a thing's cast shadow can reach. */
 const shadowBox = (bb, d) => [bb[0] + Math.min(0, SHADOW[0] * d), bb[1] + Math.min(0, SHADOW[1] * d), bb[2] + Math.max(0, SHADOW[0] * d), bb[3] + Math.max(0, SHADOW[1] * d)];
 /**
@@ -972,7 +972,8 @@ function brushOf(ctx) {
     fill((k) => { k.beginPath(); sub(k, foot); sub(k, inner); k.fill("evenodd"); }, "rgb(20,18,16)", MASONRY_SHADE);
     for (const w of walls ?? []) {
       const n = w.inward ?? [0, 0], h = T / 2 + 0.03;
-      if (w.type === "door") fill((k) => { poly(k, [[w.a[0] - n[0] * h, w.a[1] - n[1] * h], [w.b[0] - n[0] * h, w.b[1] - n[1] * h], [w.b[0] + n[0] * h, w.b[1] + n[1] * h], [w.a[0] + n[0] * h, w.a[1] + n[1] * h]]); k.fill(); }, tex("floor.stone"));
+      // (a door's gap, a doorway its door gone from, a breach: open through the stone)
+      if (w.type === "door" || w.type === "doorway" || w.type === "breach") fill((k) => { poly(k, [[w.a[0] - n[0] * h, w.a[1] - n[1] * h], [w.b[0] - n[0] * h, w.b[1] - n[1] * h], [w.b[0] + n[0] * h, w.b[1] + n[1] * h], [w.a[0] + n[0] * h, w.a[1] + n[1] * h]]); k.fill(); }, tex("floor.stone"));
       else if (w.type === "window") {
         // (an arrow slit: a dark slot through the wall, splayed a little wider inside)
         const m = [(w.a[0] + w.b[0]) / 2, (w.a[1] + w.b[1]) / 2], L = Math.hypot(w.b[0] - w.a[0], w.b[1] - w.a[1]) || 1, t = [(w.b[0] - w.a[0]) / L, (w.b[1] - w.a[1]) / L];
@@ -2520,7 +2521,8 @@ function buildingsPass(brush) {
   // spreading as it comes in, by day only (at dawn and dusk fainter); on the floor of the room it lights, under the walls
   const dayK = { dawn: 0.55, dusk: 0.55, night: 0, dark: 0 }[L.time] ?? 1;
   if (dayK > 0) {
-    const shellsHere = items("shell").filter((sh) => !sh.closed && Array.isArray(sh.walls) && meets(bboxOf(sh.walls.flatMap((w) => [w.a, w.b])), 2));
+    // (a ruin open to the sky has no patch of window light: its whole floor is in the day)
+    const shellsHere = items("shell").filter((sh) => !sh.closed && !sh.ruined && Array.isArray(sh.walls) && meets(bboxOf(sh.walls.flatMap((w) => [w.a, w.b])), 2));
     const rooms = interiors.flatMap(({ it }) => it.rooms.map((r) => r.poly));
     const pools = shellsHere.flatMap((sh) => sh.walls.filter((w) => w.type === "window" && Array.isArray(w.inward)).map((w) => {
       const L0 = Math.hypot(w.b[0] - w.a[0], w.b[1] - w.a[1]) || 1, u = [(w.b[0] - w.a[0]) / L0, (w.b[1] - w.a[1]) / L0], n = w.inward, d0 = sh.thickness / 2, d1 = d0 + WINDOW_LIGHT.reach, s1 = WINDOW_LIGHT.spread;
@@ -2861,7 +2863,8 @@ function glowPass(brush, floor = 0) {
   const outside = feet.length ? union(feet.map(({ f }) => f)) : [];
   // (a plan's own light by its own numbers; on a floor above or below, that floor's lights only)
   const lightOf = (l) => (l.class === "plan" ? { color: "#ffc56b", dim: 20, ...(l.own ?? {}) } : LIGHTS[l.class]);
-  const lights = items("light").filter((l) => (l.floor ?? 0) === floor && Array.isArray(l.at) && lightOf(l) && (!lightOf(l).dark || dark));
+  // (a light put out, in a ruin or under a flood, glows no more)
+  const lights = items("light").filter((l) => !l.cold && (l.floor ?? 0) === floor && Array.isArray(l.at) && lightOf(l) && (!lightOf(l).dark || dark));
   for (const l of lights) {
     const D = lightOf(l), r = Math.max(0.6, ((D.dim ?? 20) / 5) * GLOW.reach), [x, y] = l.at;
     if (!meets([x, y, x, y], r + 0.5)) continue;
@@ -2991,11 +2994,11 @@ function wetPass(brush) {
   }
   // (a flood: water over the ground outside the buildings, the ground showing through where it's shallow, a wet line
   // along its edge)
-  for (const f of items("flood").filter((f) => Array.isArray(f.rings) && f.rings.length)) {
-    const F = BLEND.flood, deep = (f.depth ?? 0) >= 5, box = boxAround(f.rings.map(bboxOf), 0.5);
+  for (const f of items("flood").filter((f) => Array.isArray(f.paint ?? f.rings) && (f.paint ?? f.rings).length)) {
+    const F = BLEND.flood, deep = (f.depth ?? 0) >= 5, rings = f.paint ?? f.rings, box = boxAround(rings.map(bboxOf), 0.5);
     if (!meets(box, 1)) continue;
-    const water = (k) => { k.beginPath(); for (const r of f.rings) sub(k, r); k.fill("evenodd"); };
-    soft((k) => { k.lineJoin = "round"; k.lineWidth = 0.3 * pp; for (const r of f.rings) { k.beginPath(); sub(k, r); k.stroke(); } }, "rgb(40,34,26)", { blur: 0.12, alpha: F.edge, box });
+    const water = (k) => { k.beginPath(); for (const r of rings) sub(k, r); k.fill("evenodd"); };
+    soft((k) => { k.lineJoin = "round"; k.lineWidth = 0.3 * pp; for (const r of rings) { k.beginPath(); sub(k, r); k.stroke(); } }, "rgb(40,34,26)", { blur: 0.12, alpha: F.edge, box });
     soft(water, tex("water.pond"), { blur: 0.08, alpha: deep ? F.deep : F.shallow, box, rag: { key: "battle-rag-flood", scale: 0.8 } });
     if (deep) soft(water, BLEND.water.deep.color, { blur: 0.6, alpha: F.deepTint, noise: () => noiseMask("battle-flood-deep", 6, -0.3, 0.5), box });
   }
@@ -3009,15 +3012,19 @@ function ruinPass(brush) {
   const { L, bboxOf, boxAround, feet, items, meets, noiseMask, poly, pp, s, soft, sub, tex } = brush;
   const D = BLEND.dust, open = feet.filter(({ b, bb }) => b.roofless && meets(bb, 1));
   if (open.length) {
-    const inner = open.flatMap(({ f }) => offset([f], -D.inset));
-    soft((k) => { k.beginPath(); for (const r of inner) sub(k, r); k.fill("nonzero"); }, tex(`surface.dirt.${s}`), { blur: 0.2, alpha: D.alpha, noise: () => noiseMask("battle-dust", 1.6, -0.2, 0.4), box: boxAround(open.map((x) => x.bb), 0.3), rag: { key: "battle-rag-dust" } });
+    // (inside its walls: in from the footprint by half the wall's thickness, at least the inset)
+    const shellOf = (b) => items("shell").find((sh) => sh.group === (b.group ?? b.id));
+    const inner = open.flatMap(({ b, f }) => offset([f], -Math.max(D.inset, (shellOf(b)?.thickness ?? 0) / 2 + 0.03)));
+    soft((k) => { k.beginPath(); for (const r of inner) sub(k, r); k.fill("nonzero"); }, tex(`surface.dirt.${s}`), { blur: 0.2, alpha: D.alpha, noise: () => noiseMask("battle-dust", 1.6, -0.2, 0.4), box: boxAround(open.map((x) => x.bb), 0.3) });
+    // (in winter, snow fallen in on the open floor, drifted against its walls)
+    if (s === "winter") soft((k) => { k.beginPath(); for (const r of inner) sub(k, r); k.fill("nonzero"); }, "rgb(236,240,245)", { blur: 0.25, alpha: D.snow, noise: () => noiseMask("battle-ruin-snow", 1.2, -0.15, 0.4), box: boxAround(open.map((x) => x.bb), 0.3) });
   }
   const S = BLEND.scorch;
   for (const sc of items("scorch").filter((x) => Array.isArray(x.rings) && x.rings.length)) {
     const bb = boxAround(sc.rings.map(bboxOf), (sc.reach ?? 1) + 1);
     if (!meets(bb, 1)) continue;
     // (soot over the ground around it in ragged patches, its floor charred black, ash in drifts across it)
-    soft((k) => { k.lineJoin = "round"; k.lineWidth = 2 * (sc.reach ?? 1) * pp; for (const r of sc.rings) { k.beginPath(); sub(k, r); k.stroke(); } }, "rgb(30,22,16)", { blur: S.blur, alpha: S.alpha, op: "multiply", noise: () => noiseMask(`battle-scorch-${sc.id}`, 1.4, -0.3, 0.5), box: bb, rag: { key: "battle-rag-scorch" } });
+    soft((k) => { k.lineJoin = "round"; k.lineWidth = 2 * (sc.reach ?? 1) * pp; for (const r of sc.rings) { k.beginPath(); sub(k, r); k.stroke(); } }, "rgb(30,22,16)", { blur: S.blur, alpha: S.alpha, op: "multiply", noise: () => noiseMask(`battle-scorch-${sc.id}`, 1.4, -0.3, 0.5), box: bb });
     soft((k) => { k.beginPath(); for (const r of sc.rings) sub(k, r); k.fill("nonzero"); }, "rgb(34,26,20)", { blur: 0.15, alpha: S.floor, op: "multiply", box: bb });
     soft((k) => { k.beginPath(); for (const r of sc.rings) sub(k, r); k.fill("nonzero"); }, "rgb(140,134,126)", { blur: 0.3, alpha: S.ash, noise: () => noiseMask(`battle-ash-${sc.id}`, 0.9, -0.1, 0.4), box: bb });
   }
@@ -3162,7 +3169,8 @@ function roofArt(g, parts, { X, Y, pp, art, s, L, origin = [0, 0] }) {
   for (const b of parts) {
     if (b.castle && b.roofStyle === "flat") { battlements(g, b, X, Y, pp, art, origin); continue; }
     const im = art(`roof.${b.roof}.${s}`, b.variant);
-    paintRoof(g, b, { x: X(b.cx), y: Y(b.cy), pp, art, season: s, texPx: ((im?.width ?? ART_PX) * pp) / ART_PX, chimney: 0.6 });
+    // (lit by the map's sun: at dawn and dusk from the east or the west, its chimney's shadow long with the rest)
+    paintRoof(g, b, { x: X(b.cx), y: Y(b.cy), pp, art, season: s, texPx: ((im?.width ?? ART_PX) * pp) / ART_PX, chimney: 0.6, sun: [-SHADOW[0], -SHADOW[1]], sunLong: LIGHT.long });
     roofTint(g, b, X, Y, L);
   }
   g.restore();

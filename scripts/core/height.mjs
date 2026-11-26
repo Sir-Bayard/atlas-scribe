@@ -154,11 +154,18 @@ export function heightRegions(layout) {
     const dp = deep.length ? withHoles(clip(offDecks(deep))) : [];
     if (dp.length) out.push({ kind: "deep", name: titleCase(`Deep water (${name}, swim)`), polys: dp, top: surface, cost: COST.deep });
   }
-  // A flood (a battle map's state, chunk 11): its water over the ground outside the buildings, up to its depth; deep
-  // enough to swim at 5 ft
+  // A flood (a battle map's state, chunk 11): its water over the ground outside the buildings, on whole squares, each
+  // as deep as the flood stands over the ground there (a hollow under it deeper, a low rise shallower): shallow
+  // (difficult) under 5 ft, deep enough to swim from 5 ft
   for (const f of items.filter((i) => i.kind === "flood" && Array.isArray(i.rings) && i.rings.length)) {
-    const polys = withHoles(clip(offDecks(f.rings))), deep = (f.depth ?? 0) >= 5;
-    if (polys.length) out.push({ kind: deep ? "deep" : "shallow", name: deep ? `Floodwater (${f.depth} ft, swim)` : `Floodwater (${f.depth} ft)`, polys, top: f.depth ?? 0, cost: deep ? COST.deep : COST.shallow });
+    const cells = W && H ? cellsOf(withHoles(clip(offDecks(f.rings))), W, H) : [];
+    const by = { shallow: [], deep: [] };
+    for (const [x, y] of cells) { const d = (f.depth ?? 0) - top([x + 0.5, y + 0.5], false); if (d > 0) by[d >= 5 ? "deep" : "shallow"].push([x, y]); }
+    for (const kind of ["shallow", "deep"]) {
+      if (!by[kind].length) continue;
+      const rects = runsOf(by[kind]);
+      out.push({ kind, name: kind === "deep" ? "Floodwater (Deep, Swim)" : "Floodwater (Shallow)", polys: rects.map(([x0, y0, x1, y1]) => ({ points: [[x0, y0], [x1, y0], [x1, y1], [x0, y1]], hole: false })), squares: rects, top: f.depth ?? 0, cost: kind === "deep" ? COST.deep : COST.shallow });
+    }
   }
   // Rough ground: each square a bush, a fern or loose rock stands on, as difficult terrain (on the ground's level there)
   const rough = new Map();

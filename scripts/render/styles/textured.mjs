@@ -1105,7 +1105,7 @@ const SUN = [-0.29, 0.957];
  * valleys, ridge caps, a flat roof's parapet, a mansard's skylight, outlined eaves and its chimney. texPx: the roof
  * art's drawn width in px; chimney: its width in squares. Shared with the battle style.
  */
-export function paintRoof(g, b, { x, y, pp, art, season: s, texPx, chimney = 0.3, sunLong = 1 }) {
+export function paintRoof(g, b, { x, y, pp, art, season: s, texPx, chimney = 0.3, sunLong = 1, sun = SUN }) {
   const th = (b.rot * Math.PI) / 180, c = Math.cos(th), sn = Math.sin(th);
   const facets = roofFacets(b);
   g.save(); g.translate(x, y); g.rotate(th);
@@ -1141,7 +1141,7 @@ export function paintRoof(g, b, { x, y, pp, art, season: s, texPx, chimney = 0.3
     }
     // Shade by which way the slope faces: lit to the south, in shade to the north, between to east and west
     const dx = f.down[0] * c - f.down[1] * sn, dy = f.down[0] * sn + f.down[1] * c;
-    const lit = f.flat ? 0.35 : dx * SUN[0] + dy * SUN[1];
+    const lit = f.flat ? 0.35 : dx * sun[0] + dy * sun[1];
     g.fillStyle = `rgba(18,28,48,${(0.2 - 0.16 * lit).toFixed(3)})`; shape(f.poly); g.fill();
     if (lit > 0.5) { g.fillStyle = "rgba(255,248,236,0.05)"; shape(f.poly); g.fill(); }
     // A landmark's roof catches the light: brighter than the houses around it
@@ -1172,7 +1172,7 @@ export function paintRoof(g, b, { x, y, pp, art, season: s, texPx, chimney = 0.3
     const ci = art("chimney.stone", b.chimney.variant);
     const cw = chimney * pp, len = b.len * pp, dep = b.dep * pp;
     // (its shadow the sun's way, north and a little east, as every other shadow: canvas shadows ignore the turn)
-    g.save(); g.shadowColor = "rgba(25,35,55,0.5)"; g.shadowBlur = pp * 0.06; g.shadowOffsetY = -sunLong * pp * 0.12; g.shadowOffsetX = sunLong * pp * 0.12 * 0.3;
+    g.save(); g.shadowColor = "rgba(25,35,55,0.5)"; g.shadowBlur = pp * 0.06; g.shadowOffsetY = -sun[1] * sunLong * pp * 0.125; g.shadowOffsetX = -sun[0] * sunLong * pp * 0.125;
     const ccx = len * b.chimney.u, ccy = dep * b.chimney.v;
     if (ci) { const ch = (cw * ci.height) / ci.width; g.drawImage(ci, ccx - cw / 2, ccy - ch / 2, cw, ch); }
     else { g.fillStyle = fallbackColor("chimney.stone"); g.fillRect(ccx - cw / 2, ccy - cw / 2, cw, cw); }

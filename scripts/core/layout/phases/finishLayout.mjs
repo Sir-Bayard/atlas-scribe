@@ -10,16 +10,13 @@ import { shapeToPolygon } from "../../geom.mjs";
 import { playOf } from "../play.mjs";
 import { trunkOf } from "../trunks.mjs";
 import { wornPaths } from "../paths.mjs";
-import { applyState, unlit } from "../states.mjs";
+import { applyState } from "../states.mjs";
 
 const isPoint = (p) => Array.isArray(p) && p.length === 2 && p.every(Number.isFinite);
 
 /** The ground under everything, a battle map's lights and mist, and the layout put together. */
 export function finishLayout(ctx) {
   const { H, W, battle, dfeats, dlist, items, labels, notes, plan, progress, sq } = ctx;
-  // (a battle map in another state: ruined, burned, flooded, market day or quiet; what stands on its ground changed,
-  // the ground and the footprints kept, so it lines up with the map intact)
-  const state = battle ? applyState(items, { plan, W, H, notes }) : "intact";
   progress(0.85, "Ground");
   items.unshift({ kind: "ground", id: "plan/ground", from: "plan", base: plan.ground, patches: groundPatches(rng(plan.seed, "ground"), W, H) },
     // (each district's outline, for a style that draws the built-up ground as one mass)
@@ -29,8 +26,7 @@ export function finishLayout(ctx) {
   // plan's own fires and lamps become lights there, and on a settlement map aren't drawn
   const lit = items.filter((i) => i.kind === "prop" && LIGHT_PROPS.includes(i.class));
   if (battle) {
-    // (a ruin or a burned place has no fire lit and no lamp)
-    if (!unlit(state)) items.push(...lightsOf(items, plan.seed, { size: plan.size?.squares }));
+    items.push(...lightsOf(items, plan.seed, { size: plan.size?.squares }));
     items.push(...mistOf(items, plan.seed, { fog: plan.output?.scene?.weather === "fog" }));
     // (the plan's own lights, each at the ground's height where it stands, and its own regions)
     for (const f of plan.features.filter((x) => x.type === "light" && isPoint(x.at))) {
@@ -55,7 +51,11 @@ export function finishLayout(ctx) {
   // (a battle map's trees each with a trunk: painted at the crown's foot, a wall on the scene)
   if (battle) for (const t of items) if (t.kind === "tree") t.trunk = trunkOf(t);
   // (and its worn paths, from doors and fires to the road: B6)
-  if (battle && !unlit(state) && !items.some((i) => i.kind === "rock")) items.push(...wornPaths(items, W, H));
+  if (battle && !items.some((i) => i.kind === "rock")) items.push(...wornPaths(items, W, H));
+  // (a battle map in another state: ruined, burned, flooded, market day or quiet; what stands on its ground changed,
+  // the ground, its worn paths, the footprints and the trees kept, so it lines up with the map intact; its lights put
+  // out, not taken away)
+  const state = battle ? applyState(items, { plan, W, H, notes }) : "intact";
   const play = battle ? playOf(items, [W, H], plan) : null;
   if (play) notes.push(...play.notes);
   const layout = {

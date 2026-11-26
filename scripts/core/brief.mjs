@@ -19,7 +19,7 @@ import { CHARACTERS } from "./character.mjs";
 import { turnOf, turnPlan } from "./turn.mjs";
 import { edgeSpan } from "./layout/terrain.mjs";
 import { layWall } from "./layout/walls.mjs";
-import { STATES, STATE_NAMES } from "./layout/states.mjs";
+import { STATES, STATE_NAMES, STATE_SITES } from "./layout/states.mjs";
 import { shapeToPolygon, pointInPolygon, distanceToPath, segmentNearPath } from "./geom.mjs";
 
 /** The choices, the first of each the default. features and scatter levels as below. */
@@ -206,7 +206,7 @@ export function normalizeBrief(input = {}) {
     brush: oneOf(BRIEF.brush, b.brush, d.brush),
     story: oneOf(BRIEF.story, b.story),
     // (its state, chunk 11: kept only when it isn't intact, so a brief from before keeps its plan's id)
-    ...(oneOf(BRIEF.state, b.state) !== "intact" ? { state: oneOf(BRIEF.state, b.state) } : {}),
+    ...(oneOf(BRIEF.state, b.state) !== "intact" && STATE_SITES[oneOf(BRIEF.state, b.state)]?.includes(site) ? { state: oneOf(BRIEF.state, b.state) } : {}),
     building: {
       use: oneOf(BRIEF.use, bl.use), size: oneOf(BRIEF.buildingSize, bl.size), rooms: typeof bl.rooms === "string" ? bl.rooms.trim() : "", name: typeof bl.name === "string" ? bl.name.trim() : "",
       // (its floors above and cellar, null for by its use; their rooms in words)
@@ -242,7 +242,7 @@ export function briefPlan(input = {}, opts = {}) {
     const v = input[k];
     if (v !== undefined && v !== null && v !== "" && v !== b[k]) notes.push(`"${v}" isn't a ${k} the brief knows (${BRIEF[k].join(", ")}), so ${b[k]} was used.`);
   }
-  if (input.state !== undefined && input.state !== null && input.state !== "" && input.state !== (b.state ?? "intact")) notes.push(`"${input.state}" isn't a state the brief knows (${BRIEF.state.join(", ")}), so the map is intact.`);
+  if (input.state !== undefined && input.state !== null && input.state !== "" && input.state !== (b.state ?? "intact")) notes.push(STATES.includes(input.state) ? `A ${b.site} map can't be ${STATE_NAMES[input.state].toLowerCase()} (that's for ${STATE_SITES[input.state].join(", ")}), so it's intact.` : `"${input.state}" isn't a state the brief knows (${BRIEF.state.join(", ")}), so the map is intact.`);
   notes.push(...unknownKeys(input, b));
   // A cave or dungeon: the whole map solid rock with its floor carved out (layout/underground.mjs), dark, torches at
   // its door or its mouth left to the GM

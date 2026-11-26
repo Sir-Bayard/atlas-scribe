@@ -5,6 +5,7 @@
  * scatter, then the site's own settings.
  */
 import { BRIEF, BRIEF_LABELS, SITE_LACKS, normalizeBrief } from "../core/brief.mjs";
+import { STATE_SITES } from "../core/layout/states.mjs";
 import { readDescription } from "../core/describe.mjs";
 import { titleCase } from "../core/titles.mjs";
 import { esc } from "./util.mjs";
@@ -110,6 +111,9 @@ function showSite(root) {
   for (const el of root.querySelectorAll("[data-site]")) el.hidden = el.dataset.site !== site;
   // (a castle's size is the castle's own: a fort, a castle, a great castle, each with its map's size)
   for (const o of root.querySelectorAll('[name="b-size"] option')) o.textContent = (site === "castle" ? BRIEF_LABELS.castleSize : BRIEF_LABELS.size)[o.value] ?? o.textContent;
+  // (a state the site has nothing for, grayed out: a wilderness can't be ruined; back to intact if it was picked)
+  const st = root.querySelector('[name="b-state"]');
+  if (st) { for (const o of st.options) o.disabled = o.value !== "intact" && !STATE_SITES[o.value]?.includes(site); if (st.selectedOptions[0]?.disabled) st.value = "intact"; }
   // (a feature the site never has room for, grayed out with why)
   for (const f of BRIEF.features) {
     const box = root.querySelector(`[name="b-f-${f}"]`), why = SITE_LACKS[site]?.[f];

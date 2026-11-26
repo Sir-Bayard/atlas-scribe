@@ -18,6 +18,7 @@
 import { rng } from "../rng.mjs";
 import { pointInPolygon, distanceToPath } from "../geom.mjs";
 import { footprint } from "./battle.mjs";
+import { deckOf } from "../height.mjs";
 import { union, difference, bands } from "../lots/poly.mjs";
 
 /** The states a plan can be in, the first the default. */
@@ -39,8 +40,12 @@ export const STATE = {
   market: { step: 3, most: 18, room: 1.3 },
 };
 
-/** Lights a state leaves lit: none in a ruin or after a fire (the plan's own lights stay). */
-export const unlit = (state) => state === "ruined" || state === "burned";
+/** The battle map sites each state is for (a brief asking another site for one is told, and the map stays intact). */
+export const STATE_SITES = {
+  ruined: ["roadside", "street", "castle"], burned: ["roadside", "street", "castle"],
+  flooded: ["wilderness", "roadside", "street", "camp", "castle", "cave", "dungeon"], deep: ["wilderness", "roadside", "street", "camp", "castle", "cave", "dungeon"],
+  market: ["roadside", "street", "camp", "castle"], quiet: ["roadside", "street", "camp", "castle"],
+};
 
 const MOVABLE_GOODS = new Set(["barrel", "crate", "sacks", "pots", "firewood", "planks", "rack", "cogs", "hay", "trough"]);
 const MARKET = new Set(["stall", "stall-long", "cart", "wagon"]);
@@ -54,6 +59,10 @@ export function applyState(items, { plan, W, H, notes }) {
   const state = STATES.includes(plan?.state) ? plan.state : "intact";
   if (state === "intact") return state;
   const r = rng(plan.seed ?? 0, "state", state);
+  // (a state with nothing to change on this map is said, not pretended)
+  const none = (what) => { notes?.push({ level: "info", id: null, message: `${STATE_NAMES[state]}: this map has no ${what}, so it's as it was.` }); return state; };
+  if ((state === "ruined" || state === "burned") && !items.some((i) => i.kind === "building")) return none("buildings");
+  if (state === "market" && !items.some((i) => i.kind === "way" && !i.faint)) return none("roads or streets for stalls");
   if (state === "ruined" || state === "burned") ruin(items, r, state === "burned", notes);
   else if (state === "flooded" || state === "deep") flood(items, W, H, STATE.flood[state], notes);
   else if (state === "market") market(items, r, W, H, notes);
@@ -103,10 +112,11 @@ function ruin(items, r, burned, notes) {
   for (const b of buildings) { const k = b.group ?? b.id; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(b); }
   // (every roof fallen in: no roof tile, the inside open to the sky; the roofs-only neighbors of a street map too)
   for (const b of buildings) { b.roofless = true; delete b.roofed; delete b.chimney; }
-  // (upper floors gone, and the stairs up to them; a cellar stays)
+  // (upper floors gone, and the stairs up to them; a cellar stays with its stairs down, cut to it; a castle wall's
+  // flights up to its walk stay, with the walk)
   for (const i of items) {
     if (i.kind === "interior" && (i.floor ?? 0) > 0) drop.add(i);
-    if (i.kind === "stairs" && Array.isArray(i.floors) && i.floors.some((f) => f > 0)) drop.add(i);
+    if (i.kind === "stairs" && Array.isArray(i.floors) && !Array.isArray(i.levels) && i.floors[1] > 0) { if (i.floors[0] < 0) i.floors = [i.floors[0], 0]; else drop.add(i); }
     if (i.kind === "smoke" || i.kind === "awning") drop.add(i);
     if (i.kind === "prop" && (i.class === "stall" || i.class === "stall-long")) drop.add(i);
     if (i.kind === "prop" && MOVABLE_GOODS.has(i.class) && r.next() > R.goods) drop.add(i);
@@ -140,6 +150,8 @@ function ruin(items, r, burned, notes) {
     }
     sh.walls = out.filter((w) => Math.hypot(w.b[0] - w.a[0], w.b[1] - w.a[1]) > 0.02);
     if (burned) sh.sooted = true;
+    // (a wooden building burned to its sills casts next to no shadow)
+    if (burned && wood) for (const b of groups.get(sh.group) ?? []) b.razed = true;
   }
   // (walls between rooms: some gone; most of the furniture taken or broken up)
   for (const it of items.filter((i) => i.kind === "interior" && !drop.has(i))) {
@@ -174,6 +186,12 @@ function ruin(items, r, burned, notes) {
     const feet = buildings.map(footprint);
     for (const t of items.filter((i) => i.kind === "tree")) if (feet.some((f) => pointInPolygon([t.x, t.y], f) || f.some((p, i) => distanceToPath([t.x, t.y], [p, f[(i + 1) % f.length]]) < B.trees))) t.charred = true;
   }
+  // (no fire lit and no lamp: a lamp or candle inside goes with the furniture, one outside, a campfire, a brazier or a
+  // lamp post, stands cold; the plan's own lights stay as the plan has them)
+  const feetAll = buildings.map(footprint);
+  for (const l of items.filter((i) => i.kind === "light" && i.class !== "plan" && Array.isArray(i.at))) {
+    if (feetAll.some((f) => pointInPolygon(l.at, f)) || (l.floor ?? 0) !== 0) drop.add(l); else l.cold = true;
+  }
   for (let k = items.length - 1; k >= 0; k--) if (drop.has(items[k])) items.splice(k, 1);
   items.push(...add);
   notes?.push({ level: "info", id: null, message: burned ? "Burned: roofs and upper floors gone, wooden walls burned away, charred beams and scorched ground; no fire or lamp lit." : "Ruined: roofs and upper floors gone, walls breached, rubble and weeds inside; no fire or lamp lit." });
@@ -181,22 +199,32 @@ function ruin(items, r, burned, notes) {
 
 /**
  * Flooded: water over the ground outside the buildings, as deep as depth feet over the base ground; a rise as high as
- * the water stays dry, a hollow lies deeper under it.
+ * the water stays dry, a hollow lies deeper under it. Kept off the buildings, walls (a castle's curtain, a town's or a
+ * yard's stone wall, a palisade), bridges' decks and a cave's or dungeon's solid rock (only its floor floods). Its
+ * rings (the regions' water) leave out the water already there, which keeps its own; its paint covers that too, so
+ * the flood lies over a stream's channel. A fire or lamp at the ground under the water goes out.
  */
 function flood(items, W, H, depth, notes) {
   const map = [[0, 0], [W, 0], [W, H], [0, H]];
-  // (left out: a rise as high as the water, each building, and the water already there, a stream's or a pond's own)
-  const out = [];
-  for (const L of items.filter((i) => i.kind === "level" && !i.bed && (i.elevation ?? 0) >= depth)) out.push(...L.rings.filter((r) => r.length >= 3));
-  for (const b of items.filter((i) => i.kind === "building")) out.push(footprint(b));
+  const dry = [];
+  for (const L of items.filter((i) => i.kind === "level" && !i.bed && (i.elevation ?? 0) >= depth)) dry.push(...L.rings.filter((r) => r.length >= 3));
+  for (const b of items.filter((i) => i.kind === "building")) dry.push(footprint(b));
+  for (const w of items.filter((i) => i.kind === "wall" && Array.isArray(i.path) && i.path.length >= 2 && i.class !== "cliff")) dry.push(...bands([{ path: w.path, half: Math.max(0.25, (w.thickness ?? 0.45) / 2) }]));
+  for (const c of items.filter((i) => i.kind === "crossing" && i.class !== "ford" && Array.isArray(i.at))) dry.push(deckOf(c));
+  for (const rk of items.filter((i) => i.kind === "rock" && Array.isArray(i.ring) && i.ring.length >= 3)) dry.push(...difference([rk.ring], (rk.holes ?? []).filter((h) => h.length >= 3)));
+  const water = [];
   for (const w of items.filter((i) => i.kind === "water")) {
-    if (Array.isArray(w.path) && w.path.length >= 2) out.push(...bands([{ path: w.path, half: Math.max(...(Array.isArray(w.widths) ? w.widths : [w.width ?? 1])) / 2 }]));
-    else if (Array.isArray(w.poly) && w.poly.length >= 3) out.push(w.poly);
+    if (Array.isArray(w.path) && w.path.length >= 2) water.push(...bands([{ path: w.path, half: Math.max(...(Array.isArray(w.widths) ? w.widths : [w.width ?? 1])) / 2 }]));
+    else if (Array.isArray(w.poly) && w.poly.length >= 3) water.push(w.poly);
   }
-  const rings = out.length ? difference([map], union(out)) : [map];
-  if (!rings.length) return;
-  items.push({ kind: "flood", id: "state/flood", from: "state", rings, depth });
-  notes?.push({ level: "info", id: null, message: `Flooded: water ${depth} ft deep over the ground outside the buildings${depth >= 5 ? " (deep enough to swim)" : " (difficult terrain)"}; the buildings' floors stay dry.` });
+  const paint = dry.length ? difference([map], union(dry)) : [map];
+  if (!paint.length) return;
+  const rings = water.length ? difference(paint, union(water)) : paint;
+  items.push({ kind: "flood", id: "state/flood", from: "state", rings, paint, depth });
+  // (its fires and lamps on the ground put out: the plan's own too, if under water)
+  const wet = (p) => paint.filter((r) => pointInPolygon(p, r)).length % 2 === 1;
+  for (const l of items.filter((i) => i.kind === "light" && Array.isArray(i.at) && !(i.floor > 0) && (i.elevation ?? 0) < depth)) if (wet(l.at)) l.cold = true;
+  notes?.push({ level: "info", id: null, message: `Flooded: water ${depth} ft deep over the ground outside the buildings${depth >= 5 ? " (deep enough to swim)" : " (difficult terrain; deeper over a hollow)"}; the buildings' floors stay dry.` });
 }
 
 /**
@@ -212,13 +240,19 @@ function market(items, r, W, H, notes) {
   const lines = items.filter((i) => (i.kind === "boundary" || i.kind === "wall" || i.kind === "edge") && Array.isArray(i.path) && i.path.length >= 2);
   const doors = items.filter((i) => i.kind === "shell" && Array.isArray(i.walls)).flatMap((sh) => sh.walls.filter((w) => w.type === "door" || w.type === "doorway").map((w) => [(w.a[0] + w.b[0]) / 2, (w.a[1] + w.b[1]) / 2]));
   const taken = items.filter((i) => (i.kind === "prop" || i.kind === "tree") && Number.isFinite(i.x)).map((p) => [p.x, p.y]);
-  // (clear ground for a stall at p: off buildings, water, walls, doors and other things; on a way only where allowed)
+  // (an awning's cloth over the street, as a box out from its wall; the worn paths people walk)
+  const awnings = items.filter((i) => i.kind === "awning" && Array.isArray(i.a)).map((aw) => [aw.a, aw.b, [aw.b[0] + aw.out[0] * aw.reach, aw.b[1] + aw.out[1] * aw.reach], [aw.a[0] + aw.out[0] * aw.reach, aw.a[1] + aw.out[1] * aw.reach]]);
+  const worn = items.filter((i) => i.kind === "worn" && Array.isArray(i.path) && i.path.length >= 2);
+  // (clear ground for a stall at p: off buildings, water, walls, doors, awnings, worn paths and other things; on a way
+  // only where allowed)
   const clear = (p, onWay) => p[0] > 1 && p[1] > 1 && p[0] < W - 1 && p[1] < H - 1
     && !feet.some((f) => pointInPolygon(p, f) || f.some((q, i) => distanceToPath(p, [q, f[(i + 1) % f.length]]) < 0.7))
     && !water.some((w) => (w.path ? distanceToPath(p, w.path) < (w.width ?? 1) / 2 + M.room : w.poly && pointInPolygon(p, w.poly)))
     && !lines.some((l) => distanceToPath(p, l.path) < M.room)
     && !doors.some((d) => Math.hypot(p[0] - d[0], p[1] - d[1]) < 1.6)
     && !taken.some(([x, y]) => Math.hypot(p[0] - x, p[1] - y) < M.room)
+    && !awnings.some((q) => pointInPolygon(p, q) || q.some((a, i) => distanceToPath(p, [a, q[(i + 1) % 4]]) < 0.9))
+    && !worn.some((w) => distanceToPath(p, w.path) < (w.width ?? 0.9) / 2 + 0.8)
     && (onWay || !ways.some((w) => distanceToPath(p, w.path) < (w.width ?? 1) / 2 + 0.6));
   let n = 0;
   const put = (p, rot, cls) => {
@@ -262,7 +296,7 @@ function market(items, r, W, H, notes) {
     const a = ((st.rot + 90) * Math.PI) / 180, q = [st.x + Math.cos(a) * 1.1, st.y + Math.sin(a) * 1.1];
     if (clear(q, true)) { items.push({ kind: "prop", id: `${st.id}-goods`, from: "state", class: ["crate", "sacks", "barrel", "pots"][r.int(4)], x: q[0], y: q[1], rot: r.int(360), variant: r.int(12) }); taken.push(q); }
   }
-  notes?.push({ level: "info", id: null, message: n ? `Market day: ${n} stalls and carts set out along the ways and in the square.` : "Market day: there was no room for stalls." });
+  notes?.push({ level: "info", id: null, message: n ? `Market day: ${n} stalls and carts set out along the ways${squares.length ? " and in the square" : ""}.` : "Market day: there was no room for stalls." });
 }
 
 /** Quiet: stalls, carts and awnings taken in. */
@@ -270,7 +304,8 @@ function quiet(items, notes) {
   let n = 0;
   for (let k = items.length - 1; k >= 0; k--) {
     const i = items[k];
-    if (i.kind === "awning" || (i.kind === "prop" && MARKET.has(i.class))) { items.splice(k, 1); n++; }
+    // (a stall, an awning, and a cart or wagon pulled in at a curb to sell from: a camp's or an inn's wagons stay)
+    if (i.kind === "awning" || (i.kind === "prop" && (i.class === "stall" || i.class === "stall-long" || (MARKET.has(i.class) && /\/dress-\d+$/.test(i.id ?? ""))))) { items.splice(k, 1); n++; }
   }
   notes?.push({ level: "info", id: null, message: n ? `Quiet: ${n} stalls, carts and awnings taken in.` : "Quiet: there were no stalls, carts or awnings to take in." });
 }
