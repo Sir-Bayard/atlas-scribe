@@ -427,7 +427,7 @@ export async function publish({ plan, image, width, height, folder, layout = nul
   let walls = 0, roofs = 0, heights = 0, lights = 0, stairs = 0, ruled = 0, zones = 0, traps = 0;
   // (the system's hazards a trap links to, from the rules adapter: none for a system that has none)
   let hazards = {};
-  if (layout?.items?.some((i) => i.kind === "trap")) try { hazards = (await R.hazardLinks?.()) ?? {}; } catch { hazards = {}; }
+  if (layout?.items?.some((i) => i.kind === "trap" || (i.kind === "zone" && i.trap))) try { hazards = (await R.hazardLinks?.()) ?? {}; } catch { hazards = {}; }
   if (layout) {
     const { sceneX, sceneY } = sceneById(sceneId).dimensions;
     const pps = plan.output.pxPerSquare;
@@ -437,7 +437,7 @@ export async function publish({ plan, image, width, height, folder, layout = nul
     for (const [type, make, what, kinds, count] of [
       ["Wall", () => battleWalls(layout, sceneX, sceneY, pps, plan.id ?? null).map((w) => (typeof R.wall === "function" ? R.wall(w) ?? w : w)), "walls and doors", null, (n) => (walls = n)],
       ["Region", () => battleRoofs(layout, sceneX, sceneY, pps, plan.id ?? null), "roofs' surfaces and indoors", (k) => !isHeight(k) && k !== "stairs" && k !== "rules" && k !== "zone" && k !== "trap" && k !== "trap-landing", (n) => (roofs = n)],
-      ["Region", () => planZones(layout, sceneX, sceneY, pps, plan.id ?? null), "the plan's own regions", (k) => k === "zone", (n) => (zones = n)],
+      ["Region", () => planZones(layout, sceneX, sceneY, pps, plan.id ?? null, hazards), "the plan's own regions", (k) => k === "zone", (n) => (zones = n)],
       ["Region", () => battleTraps(layout, sceneX, sceneY, pps, plan.id ?? null, hazards), "traps", (k) => k === "trap" || k === "trap-landing", (n) => (traps = n)],
       ["Region", () => battleHeights(layout, sceneX, sceneY, pps, plan.id ?? null, R), "ground and water regions", isHeight, (n) => (heights = n)],
       ["Region", () => rulesRegions(regionsAdapter(), { plan, layout, levels: levelOf, sceneX, sceneY, pps }), `${regionsAdapter()?.label ?? regionsAdapter()?.id ?? R.label ?? R.id} regions`, (k) => k === "rules", (n) => (ruled = n)],
@@ -683,7 +683,7 @@ export const ZONES = {
  * walkers' cost where its kind slows them (Modify Movement Cost), and its note shown when a token enters it (Display
  * Scrolling Text), so the GM sees what it is at the table.
  */
-export function planZones(layout, sceneX, sceneY, pps, plan) {
+export function planZones(layout, sceneX, sceneY, pps, plan, hazards = {}) {
   const pts = (ring) => ring.flatMap(([x, y]) => [Math.round(sceneX + x * pps), Math.round(sceneY + y * pps)]);
   const keys = Object.keys(CONFIG.RegionBehavior?.dataModels?.modifyMovementCost?.schema?.fields?.difficulties?.fields ?? {});
   const canSay = !!CONFIG.RegionBehavior?.dataModels?.displayScrollingText;
@@ -691,15 +691,18 @@ export function planZones(layout, sceneX, sceneY, pps, plan) {
     const Z = ZONES[z.class], name = z.name || Z.name, text = String(z.note || name).slice(0, 200);
     const behaviors = [];
     if (Z.cost && keys.length) behaviors.push({ type: "modifyMovementCost", name: "Walking Cost", system: { difficulties: Object.fromEntries(keys.map((k) => [k, WALKING.includes(k) ? Z.cost : 1])) } });
-    // (shown to the GM only, as a token moves in: Foundry 14's event and its Gamemaster visibility, 0)
-    if (canSay) behaviors.push({ type: "displayScrollingText", name: "Note", system: { events: ["tokenAnimateIn"], text, color: Z.color, visibility: 0, once: false } });
+    // (a hazard with a trap goes off as a token steps in, as a dungeon's traps do; any other zone's note is shown to the
+    // GM only as a token moves in: Foundry 14's event and its Gamemaster visibility, 0)
+    const T = z.class === "hazard" && TRAPS[z.trap];
+    if (T && CONFIG.RegionBehavior?.dataModels?.executeScript) behaviors.push({ type: "executeScript", name: "Spring the Trap", system: { events: ["tokenMoveIn"], source: TRAP_SCRIPT } });
+    else if (canSay) behaviors.push({ type: "displayScrollingText", name: "Note", system: { events: ["tokenAnimateIn"], text, color: Z.color, visibility: 0, once: false } });
     return {
       name, color: Z.color,
       shapes: [{ type: "polygon", points: pts(z.poly), hole: false }],
       visibility: CONST.REGION_VISIBILITY.LAYER,
       behaviors,
       locked: true,
-      flags: { [MOD]: { built: plan, kind: "zone", zone: z.class, note: z.note ?? "" } },
+      flags: { [MOD]: { built: plan, kind: "zone", zone: z.class, note: z.note ?? "", ...(T ? { trap: { id: z.id, kind: z.trap, name, note: z.note ?? "", doors: [], stop: !!T.stop, reset: T.reset, ...(hazards[T.hazard] ? { hazard: hazards[T.hazard] } : {}) } } : {}) } },
       _floor: z.floor ?? 0,
     };
   });
@@ -861,7 +864,7 @@ export function battleWalls(layout, sceneX, sceneY, pps, plan) {
   for (const w of layout.items.filter((i) => i.kind === "rockwall" && Array.isArray(i.path)))
     for (let k = 1; k < w.path.length; k++) out.push({ c: c(w.path[k - 1], w.path[k]), move: M.NORMAL, sight: S.NORMAL, light: S.NORMAL, sound: S.NORMAL, ...(w.floor ? { _floor: w.floor } : {}), flags: flags("rock-wall") });
   // (a dungeon door's flags carry its id, so a trap can seal it)
-  const doorFlags = (kind, d) => { const fl = flags(kind, doorGrid(0.3)); return { ...fl, [MOD]: { ...fl[MOD], ...(d.id ? { door: d.id } : {}) } }; };
+  const doorFlags = (kind, d) => { const fl = flags(kind, doorGrid(0.3)); return { ...fl, [MOD]: { ...fl[MOD], ...(d.id ? { door: d.id } : {}), ...(d.needs ? { needs: d.needs } : {}) } }; };
   for (const d of layout.items.filter((i) => i.kind === "door" && Array.isArray(i.a) && Array.isArray(i.b)))
     // (a maze's shifting door: a wall to players either way, shut while its group is shut, open while the other is; the
     // A group starts shut. Shift the Maze swaps them)
@@ -870,6 +873,10 @@ export function battleWalls(layout, sceneX, sceneY, pps, plan) {
     else if (d.portcullis) out.push({ ...fenceOnly, c: c(d.a, d.b), ...(d.floor ? { _floor: d.floor } : {}), door: D.DOOR, ds: CONST.WALL_DOOR_STATES?.LOCKED ?? 2, doorSound: "jailHeavy", animation: { type: "ascend", texture: CORE_PORTCULLIS, double: false, duration: 1500, direction: 1, flip: false, strength: 1 }, flags: doorFlags("portcullis", d) });
     // (a graph dungeon's locked door, and its secret door, which players see as rock wall: no door art, which would show)
     else out.push({ c: c(d.a, d.b), move: M.NORMAL, sight: S.NORMAL, light: S.NORMAL, sound: S.NORMAL, ...(d.floor ? { _floor: d.floor } : {}), door: d.secret ? D.SECRET : D.DOOR, ...(d.locked ? { ds: CONST.WALL_DOOR_STATES?.LOCKED ?? 2 } : {}), doorSound: d.secret ? "stoneBasic" : "woodHeavy", ...(d.secret ? {} : { animation: swing(CORE_DOORS[1]) }), flags: doorFlags(d.secret ? "secret-door" : "door", d) });
+  // (a set piece's lever: a door control on a wall that stops nothing, pulled by opening it; the doors it works open
+  // and shut with it, by leverUpdates)
+  for (const l of layout.items.filter((i) => i.kind === "lever" && Array.isArray(i.a) && Array.isArray(i.b)))
+    out.push({ c: c(l.a, l.b), move: M.NONE ?? 0, sight: S.NONE ?? 0, light: S.NONE ?? 0, sound: S.NONE ?? 0, ...(l.floor ? { _floor: l.floor } : {}), door: D.DOOR, ds: CONST.WALL_DOOR_STATES?.CLOSED ?? 0, doorSound: "metal", flags: { [MOD]: { ...flags("lever")[MOD], lever: l.id, opens: l.opens ?? [] } } });
   for (const y of layout.items.filter((i) => i.kind === "surface" && i.class === "backyard")) {
     const f3 = layout.items.find((i) => i.id === y.id + "-f3"), f4 = layout.items.find((i) => i.id === y.id + "-f4");
     if (f3 && f4) out.push({ ...fenceOnly, c: c(f3.path.at(-1), f4.path[0]), door: D.DOOR, doorSound: "woodBasic",
@@ -1018,6 +1025,25 @@ export function shiftUpdates(walls) {
   const aShut = ours.some((w) => w.flags[MOD].shift === "A" && w.ds === LOCKED);
   const shut = aShut ? "B" : "A";
   return { updates: ours.map((w) => ({ _id: w._id ?? w.id, ds: w.flags[MOD].shift === shut ? LOCKED : OPEN })), shut };
+}
+
+/**
+ * The doors a lever works, as it's pulled or pushed back: each door naming it (flags needs) open while every lever it
+ * needs is pulled (open), else locked. walls: the scene's Wall documents or data. Returns [{ _id, ds }] for the doors
+ * that change.
+ */
+export function leverUpdates(walls, lever) {
+  const OPEN = globalThis.CONST?.WALL_DOOR_STATES?.OPEN ?? 1, LOCKED = globalThis.CONST?.WALL_DOOR_STATES?.LOCKED ?? 2;
+  const id = lever?.flags?.[MOD]?.lever;
+  if (!id) return [];
+  const levers = new Map(walls.filter((w) => w.flags?.[MOD]?.kind === "lever").map((w) => [w.flags[MOD].lever, w]));
+  const out = [];
+  for (const w of walls.filter((w) => Array.isArray(w.flags?.[MOD]?.needs) && w.flags[MOD].needs.includes(id))) {
+    const open = w.flags[MOD].needs.every((n) => (n === id ? lever.ds : levers.get(n)?.ds) === OPEN);
+    const ds = open ? OPEN : LOCKED;
+    if (w.ds !== ds) out.push({ _id: w._id ?? w.id, ds });
+  }
+  return out;
 }
 
 /** A floor's image file beside the map: a cellar's, a dungeon's deeper level's (level-2 and down), a floor above's. */

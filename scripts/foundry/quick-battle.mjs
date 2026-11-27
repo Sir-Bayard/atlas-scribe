@@ -33,7 +33,7 @@ export function battleTabHTML() {
     <div class="as-qs-two">
       ${select("trees", "Trees", "trees", b.trees)}${select("litter", "Stumps and Logs", "litter", b.litter)}
       ${select("rocks", "Rocks", "rocks", b.rocks)}${select("brush", "Bushes and Ferns", "brush", b.brush)}
-      ${select("story", "Story Props", "story", b.story)}
+      ${select("story", "Story Props", "story", b.story)}<span data-site="wilderness">${select("hazard", "Hazard", "hazard", b.hazard)}</span>
     </div>
     <div data-site="roadside" hidden>
       <h4>Building</h4>
@@ -69,6 +69,7 @@ export function battleTabHTML() {
       <div class="as-qs-two">${select("msize", "Map Size", "mapSize", b.underground.mapSize)}${select("levels", "Levels", "levels", b.underground.levels)}</div>
       <div class="as-qs-two">${select("dlayout", "Layout", "layout", b.underground.layout)}${select("dtheme", "Theme", "theme", b.underground.theme)}</div>
       <div class="as-qs-two">${select("secrets", "Secrets", "secrets", b.underground.secrets)}${select("traps", "Traps", "traps", b.underground.traps)}</div>
+      <div class="as-qs-two">${select("setpieces", "Set Pieces", "setPieces", b.underground.setPieces)}</div>
     </div>
     <div data-site="castle" hidden>
       <h4>Castle</h4>
@@ -84,12 +85,12 @@ export function briefFromForm(form, seed) {
   return normalizeBrief({
     site: v("site"), size: v("size"), season: v("season"), time: v("time"), weather: v("weather"), state: v("state"), ground: v("ground"),
     features: BRIEF.features.filter((f) => form.elements[`b-f-${f}`]?.checked && !form.elements[`b-f-${f}`]?.disabled),
-    trees: v("trees"), litter: v("litter"), rocks: v("rocks"), brush: v("brush"), story: v("story"),
+    trees: v("trees"), litter: v("litter"), rocks: v("rocks"), brush: v("brush"), story: v("story"), hazard: v("hazard"),
     building: { use: v("use"), size: v("bsize"), rooms: v("rooms"), name: v("bname"), floors: v("floors"), cellar: v("cellar"), upstairs: v("upstairs"), cellarRooms: v("crooms") },
     street: { place: v("place"), quarter: v("quarter"), neighbors: v("neighbors") },
     camp: { kind: v("camp"), tents: v("tents") ? Number(v("tents")) : null },
     castle: { towers: v("towers"), moat: v("moat"), site: v("csite") },
-    underground: { openness: v("openness"), corridors: v("corridors"), doors: v("doors"), mapSize: v("msize"), levels: v("levels"), layout: v("dlayout"), theme: v("dtheme"), secrets: v("secrets"), traps: v("traps") },
+    underground: { openness: v("openness"), corridors: v("corridors"), doors: v("doors"), mapSize: v("msize"), levels: v("levels"), layout: v("dlayout"), theme: v("dtheme"), secrets: v("secrets"), traps: v("traps"), setPieces: v("setpieces") },
     name: v("name"), seed,
   });
 }
@@ -97,7 +98,7 @@ export function briefFromForm(form, seed) {
 /** Sets the form to a brief (every choice; the brief already filled in), the shared Name too. */
 function setForm(form, b) {
   const set = (n, value) => { const el = form.elements[`b-${n}`]; if (el) el.value = value ?? ""; };
-  for (const k of ["site", "size", "season", "time", "weather", "ground", "trees", "litter", "rocks", "brush", "story"]) set(k, b[k]);
+  for (const k of ["site", "size", "season", "time", "weather", "ground", "trees", "litter", "rocks", "brush", "story", "hazard"]) set(k, b[k]);
   set("state", b.state ?? "intact");
   for (const f of BRIEF.features) if (form.elements[`b-f-${f}`]) form.elements[`b-f-${f}`].checked = b.features.includes(f);
   set("use", b.building.use); set("bsize", b.building.size); set("rooms", b.building.rooms); set("bname", b.building.name);
@@ -105,7 +106,7 @@ function setForm(form, b) {
   set("place", b.street.place); set("quarter", b.street.quarter); set("neighbors", b.street.neighbors);
   set("camp", b.camp.kind); set("tents", b.camp.tents ?? "");
   set("towers", b.castle.towers); set("moat", b.castle.moat); set("csite", b.castle.site);
-  set("openness", b.underground.openness); set("corridors", b.underground.corridors); set("doors", b.underground.doors); set("msize", b.underground.mapSize); set("levels", b.underground.levels); set("dlayout", b.underground.layout); set("dtheme", b.underground.theme); set("secrets", b.underground.secrets); set("traps", b.underground.traps);
+  set("openness", b.underground.openness); set("corridors", b.underground.corridors); set("doors", b.underground.doors); set("msize", b.underground.mapSize); set("levels", b.underground.levels); set("dlayout", b.underground.layout); set("dtheme", b.underground.theme); set("secrets", b.underground.secrets); set("traps", b.underground.traps); set("setpieces", b.underground.setPieces);
   if (form.elements.name) form.elements.name.value = b.name ?? "";
 }
 
@@ -139,7 +140,7 @@ function showSite(root) {
 }
 
 /** A form field's brief key ("b-bsize" is "building.size", a feature's box "feature.pond"), or null for one that isn't. */
-const FIELD_KEYS = { use: "building.use", bsize: "building.size", rooms: "building.rooms", bname: "building.name", floors: "building.floors", cellar: "building.cellar", upstairs: "building.upstairs", crooms: "building.cellarRooms", place: "street.place", quarter: "street.quarter", neighbors: "street.neighbors", camp: "camp.kind", tents: "camp.tents", towers: "castle.towers", moat: "castle.moat", csite: "castle.site", openness: "underground.openness", corridors: "underground.corridors", doors: "underground.doors", msize: "underground.mapSize", levels: "underground.levels", dlayout: "underground.layout", dtheme: "underground.theme", secrets: "underground.secrets", traps: "underground.traps" };
+const FIELD_KEYS = { use: "building.use", bsize: "building.size", rooms: "building.rooms", bname: "building.name", floors: "building.floors", cellar: "building.cellar", upstairs: "building.upstairs", crooms: "building.cellarRooms", place: "street.place", quarter: "street.quarter", neighbors: "street.neighbors", camp: "camp.kind", tents: "camp.tents", towers: "castle.towers", moat: "castle.moat", csite: "castle.site", openness: "underground.openness", corridors: "underground.corridors", doors: "underground.doors", msize: "underground.mapSize", levels: "underground.levels", dlayout: "underground.layout", dtheme: "underground.theme", secrets: "underground.secrets", traps: "underground.traps", setpieces: "underground.setPieces", hazard: "hazard" };
 function keyOf(name) {
   if (name === "name") return "name";
   if (!name?.startsWith("b-") || name === "b-describe") return null;

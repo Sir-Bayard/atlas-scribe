@@ -144,6 +144,8 @@ export function readDescription(text = "") {
   else if (mentions(SITE_WORDS.wilderness)) { brief.site = "wilderness"; mark(SITE_WORDS.wilderness); }
   else if (use) brief.site = "roadside";
   for (const k of ["season", "time", "weather", "state", "ground"]) { const v = first(WORDS[k]); if (v) brief[k] = v; }
+  // (a wilderness's centerpiece hazard: "quicksand", "loose scree", "a hazard", "webs")
+  if ((brief.site ?? "wilderness") === "wilderness") { const m = lower.match(/(?<!\b(?:no|not|without)\s(?:\w+\s)?)\b(?:quicksand|loose scree|scree|a hazard|webs|spider ?webs)\b/); if (m) { used.push([m.index, m.index + m[0].length]); brief.hazard = "one"; chip("hazard", "one", "A hazard"); } }
   // ("a camp at night, pitch dark": a dark night's words, said anywhere, make the night a dark one)
   if (brief.time === "night" && WORDS.time.dark.some((w) => find(w).length)) brief.time = "dark";
   if (!brief.site && (brief.ground || mentions(Object.values(WORDS.features).flat()))) brief.site = "wilderness";
@@ -196,6 +198,9 @@ export function readDescription(text = "") {
     // (traps said: "no traps", "full of traps", "a deathtrap", "several traps", "a trapped crypt")
     const trp = said(/(?<!\bnot\s)\b(?:no|without)\s+(?:any\s+)?traps?\b(?![\s-]*doors?)|\b(?:trap-free|untrapped)\b|\bnot\s+trapped\b/) ? "none" : said(/\b(?:full of|lots of|many|riddled with|plenty of)\s+traps\b|\b(?:deathtrap|death trap|trap-filled|heavily trapped)\b/) ? "many" : said(/\b(?:some|several|a few more)\s+traps\b|\b(?:a|an|the)\s+trapped\b/) ? "some" : null;
     if (trp) { brief.underground = { ...(brief.underground ?? {}), traps: trp }; chip("underground.traps", trp, { none: "No traps", some: "Some traps", many: "Many traps" }[trp]); }
+    // (set pieces said: "a lever", "a vault door", "portals")
+    const pieces = ["lever", "vault door", "portal"].filter((w) => said(new RegExp(`(?<!\\b(?:no|without)\\s(?:\\w+\\s)?)\\b${w}s?\\b`))).length;
+    if (pieces) { const sp = pieces > 1 ? "two" : "one"; brief.underground = { ...(brief.underground ?? {}), setPieces: sp }; chip("underground.setPieces", sp, pieces > 1 ? "Two set pieces" : "A set piece"); }
     const lv = lower.match(/\b(one|two|three|four|five|[1-5])[\s-]+(?:levels?|floors?|stor(?:y|ey|ies|eys))\b/);
     if (lv) { const n = { one: 1, two: 2, three: 3, four: 4, five: 5 }[lv[1]] ?? Number(lv[1]); brief.underground = { ...(brief.underground ?? {}), levels: String(n) }; used.push([lv.index, lv.index + lv[0].length]); chip("underground.levels", String(n), `${BRIEF_LABELS.levels[n]} level${n > 1 ? "s" : ""}`); }
   }

@@ -43,7 +43,7 @@ export function finishLayout(ctx) {
     }
     for (const f of plan.features.filter((x) => x.type === "region" && x.shape)) {
       const poly = shapeToPolygon(f.shape, f.rot ?? 0);
-      if (poly.length >= 3) items.push({ kind: "zone", id: f.id, from: f.id, class: f.class, poly, name: f.name ?? null, note: f.note ?? "" });
+      if (poly.length >= 3) items.push({ kind: "zone", id: f.id, from: f.id, class: f.class, poly, name: f.name ?? null, note: f.note ?? "", ...(f.class === "hazard" && f.trap ? { trap: f.trap } : {}) });
     }
   } else if (lit.length) notes.push({ level: "info", id: lit[0].from ?? lit[0].id, message: `Torches, lamp posts and fire pits are drawn on battle maps only; ${lit.length === 1 ? "this one is" : `these ${lit.length} are`} left off.` });
   if (lit.length) for (let k = items.length - 1; k >= 0; k--) if (lit.includes(items[k])) items.splice(k, 1);

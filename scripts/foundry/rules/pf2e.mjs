@@ -106,4 +106,7 @@ const HAZARDS = {
   slam: ["Slamming Door"],
   gas: ["Hallucination Powder Trap"],
   flood: ["Drowning Pit"],
+  quicksand: ["Quicksand"],
+  scree: ["Treacherous Scree"],
+  web: ["Hampering Web"],
 };

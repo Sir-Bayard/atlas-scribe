@@ -21,7 +21,7 @@ import { nameSetsWindow, storedNameSets, saveNameSets, setUseHere, refreshNameSe
 import { parseNameSet, sampleNames } from "./core/land/namesets.mjs";
 import { namer } from "./core/land/names.mjs";
 import { withNameSet } from "./core/edit.mjs";
-import { publish, stamp, levelFile, shiftUpdates } from "./foundry/publish.mjs";
+import { publish, stamp, levelFile, shiftUpdates, leverUpdates } from "./foundry/publish.mjs";
 import { AtlasScribeApp } from "./foundry/preview.mjs";
 import { filesWindow } from "./foundry/files-view.mjs";
 import { listPlans, loadPlan, savePlan, planExists, fileFor } from "./foundry/plans.mjs";
@@ -390,7 +390,7 @@ const api = {
     const s = typeof scene === "string" ? game.scenes.get(scene) : scene ?? canvas.scene;
     if (!s) throw new Error("AtlasScribe: there's no scene to reset");
     let n = 0;
-    for (const r of s.regions.filter((r) => r.flags?.[MOD]?.kind === "trap")) {
+    for (const r of s.regions.filter((r) => r.flags?.[MOD]?.trap)) {
       const off = r.behaviors.filter((b) => b.disabled);
       if (!off.length) continue;
       await r.updateEmbeddedDocuments("RegionBehavior", off.map((b) => ({ _id: b.id, disabled: false })));
@@ -1260,6 +1260,14 @@ Hooks.on("renderSceneDirectory", (app, html) => {
   button.dataset.tooltipText = "Make a map with Quick Start, change it on the map, and make it a scene";
   button.addEventListener("click", () => api.open().catch((e) => note.error(e.message)));
   (root.querySelector(".header-actions") ?? root.querySelector(".directory-header") ?? root).append(button);
+});
+
+// A set piece's lever pulled or pushed back (its door control opened or shut): the active GM's client opens or locks
+// the doors it works (leverUpdates)
+Hooks.on("updateWall", (wall, change) => {
+  if (!("ds" in (change ?? {})) || wall.flags?.[MOD]?.kind !== "lever" || !game.user.isActiveGM) return;
+  const updates = leverUpdates(wall.parent.walls.contents, wall);
+  if (updates.length) wall.parent.updateEmbeddedDocuments("Wall", updates).catch((e) => console.warn(`AtlasScribe | a lever's doors couldn't be worked: ${e.message}`));
 });
 
 Hooks.once("ready", () => {

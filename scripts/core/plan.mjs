@@ -247,6 +247,7 @@ export const TYPES = {
       levels: { ...num(null, { min: 1, max: 5, integer: true }), only: ["dungeon"], fallback: "three for a megadungeon, else one" }, // a graph dungeon's levels, each a level of the scene, joined by stairs
       secrets: { ...oneOf(["none", "some", "many"], "some"), only: ["dungeon"] }, // a designed dungeon's secret doors: none, some (its secret passage; a maze's one room), many (its side rooms' doors too; a maze's every room)
       traps: { ...oneOf(["none", "few", "some", "many"], "few"), only: ["dungeon"] }, // a designed dungeon's traps (layout/traps.mjs): none; few (a graph's pit and trapped short way, a maze's false floor); some (up to two more); many (up to five more)
+      setPieces: { ...oneOf(["none", "one", "two"], "none"), only: ["dungeon"] }, // a designed dungeon's set pieces (layout/setpieces.mjs): a lever opening a far door, a vault door opened by two levers, a two-way portal pair
       tells: { ...oneOf(["faint", "shown", "none"], "faint"), only: ["dungeon"] }, // the marks painted near its traps: faint, shown plainly, or none
       wear: { ...oneOf(["some", "none"], "some"), only: ["cave", "dungeon"] }, // cracks, rubble, moss and puddles on the floor
       system: { ...oneOf(["patchwork", "strips"], null), only: ["fields"] }, // a fields area's: enclosed fields or open strips; else picked from its seed
@@ -324,7 +325,7 @@ export const TYPES = {
     // (the GM decides what it does)
     geometry: "shape",
     classes: ["difficult", "greater", "hazard", "cover", "squeeze", "note"],
-    fields: { name: str(), note: str(""), rot: num(0, { unit: "deg" }) },
+    fields: { name: str(), note: str(""), rot: num(0, { unit: "deg" }), trap: { ...oneOf(["quicksand", "scree", "bridge", "web"], null), only: ["hazard"], fallback: "none: a marked region only" } }, // trap: a hazard that goes off as a token steps in (layout/traps.mjs's outdoor kinds)
   },
   place: {
     // A place on a region map (kind "region"): its marker and name; its own map is made from it. site: on generated

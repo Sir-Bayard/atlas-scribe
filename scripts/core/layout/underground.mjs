@@ -13,6 +13,7 @@ import { THEMES, SCALES, DEEPER, missionGraph, wingGraph, layDungeon, furnitureF
 import { alongWalls } from "./castle.mjs";
 import { layMaze } from "./maze.mjs";
 import { placeTraps } from "./traps.mjs";
+import { placeSetPieces } from "./setpieces.mjs";
 
 /** The wear a floor square can have, how often, and which may lie beside which (every kind beside clean ground). */
 export const WEAR = {
@@ -244,7 +245,7 @@ export function layUnderground(f, r, given = null) {
   if (!cave && f.design === "graph" && !given && (levelsOf(f) > 1 || (f.scale && f.scale !== "complex"))) return layLevels(f, r, poly);
   // (a dungeon split into rooms from its ground has no levels, theme or secrets: said when they were asked for)
   if (!cave && f.design === "rooms" && !given) {
-    const left = [Number.isFinite(f.levels) && f.levels > 1 && "levels", THEMES.includes(f.theme) && "theme", f.secrets && f.secrets !== "some" && "secrets", f.traps && f.traps !== "few" && f.traps !== "none" && "traps"].filter(Boolean);
+    const left = [Number.isFinite(f.levels) && f.levels > 1 && "levels", THEMES.includes(f.theme) && "theme", f.secrets && f.secrets !== "some" && "secrets", f.traps && f.traps !== "few" && f.traps !== "none" && "traps", f.setPieces && f.setPieces !== "none" && "set pieces"].filter(Boolean);
     if (left.length) {
       const made = layUnderground(f, r, {});
       const list = left.length > 1 ? `${left.slice(0, -1).join(", ")} and ${left.at(-1)}` : left[0];
@@ -336,22 +337,30 @@ export function layUnderground(f, r, given = null) {
     const tr = placeTraps(laid, r.fork("traps"), { amount: f.traps ?? "few", tells: f.tells ?? "faint", avoid: given?.avoid ?? [], doorIds, say: !given?.level });
     for (const t of tr.traps) if (kept(t.poly[0]) || t.poly.some(kept)) extra.push({ kind: "trap", id: `${f.id}/${t.id}`, from: f.id, trap: t.trap, name: t.name, poly: t.poly, note: t.note, doors: t.doors, ...(t.to ? { to: t.to } : {}) });
     tr.tells.forEach((t, i) => extra.push({ kind: "tell", id: `${f.id}/tell${i + 1}`, from: f.id, ...t }));
+    // Its set pieces (setpieces.mjs): levers that open doors (the doors made locked, needing them), a vault door, portals
+    const sqs = (poly) => { const xs = poly.map((p) => p[0]), ys = poly.map((p) => p[1]), o = []; for (let y = Math.min(...ys); y < Math.max(...ys); y++) for (let x = Math.min(...xs); x < Math.max(...xs); x++) o.push(`${x},${y}`); return o; };
+    // (a dungeon of levels has its set pieces on its first level and its deepest: one on the first, a second below)
+    const pieces = given?.levels > 1 ? (given.level === 0 ? (f.setPieces === "none" ? "none" : "one") : given.level === given.levels - 1 && f.setPieces === "two" ? "one" : "none") : f.setPieces ?? "none";
+    const sp = placeSetPieces(laid, r.fork("setpieces"), { doors: extra.filter((x) => x.kind === "door"), taken: new Set(tr.traps.flatMap((t) => [...sqs(t.poly), ...(t.to && t.to.down == null ? sqs(t.to.poly) : [])])), landings: [...tr.traps.filter((t) => t.to && t.to.down == null).map((t) => t.to.poly), ...(laid.zones ?? []).filter((z) => z.name === "Pit" && z.down == null && z.to).map((z) => laid.rooms.find((q) => q.id === z.to)?.poly).filter(Boolean)], avoid: given?.avoid ?? [], count: pieces });
+    for (const d of extra.filter((x) => x.kind === "door" && x.needs)) d.needs = d.needs.map((id) => `${f.id}/${id}`);
+    for (const l of sp.levers) extra.push({ kind: "lever", id: `${f.id}/${l.id}`, from: f.id, at: l.at, a: l.a, b: l.b, wall: l.wall, opens: l.opens, ...(l.vault ? { vault: true } : {}) });
+    for (const p of sp.portals) extra.push({ kind: "trap", id: `${f.id}/${p.id}`, from: f.id, trap: "portal", name: "Portal", poly: p.poly, note: p.note, doors: [], to: p.to });
     // Each room furnished by its role and the theme, its name and what it's for on a GM pin
     for (const q of laid.rooms) {
       if (!kept([(q.rect[0] + q.rect[2]) / 2, (q.rect[1] + q.rect[3]) / 2])) continue;
       const doorsIn = laid.doors.filter((d) => d.room === q.id).map((d) => [(d.a[0] + d.b[0]) / 2, (d.a[1] + d.b[1]) / 2]);
       const keep = [...(given?.avoid ?? []).filter((b) => pointInPolygon([(b[0][0] + b[2][0]) / 2, (b[0][1] + b[2][1]) / 2], q.poly)).map((b) => [[b[0][0] - 0.6, b[0][1] - 0.6], [b[2][0] + 0.6, b[0][1] - 0.6], [b[2][0] + 0.6, b[2][1] + 0.6], [b[0][0] - 0.6, b[2][1] + 0.6]]), ...(q.pit ? [[[q.pit[0] - 1.3, q.pit[1] - 1.3], [q.pit[0] + 1.3, q.pit[1] - 1.3], [q.pit[0] + 1.3, q.pit[1] + 1.3], [q.pit[0] - 1.3, q.pit[1] + 1.3]]] : []), ...(q.pillars ?? []).map((p) => cellSq([p[0] - 0.5, p[1] - 0.5], 2))];
       // (and clear of where a trap carries a token, and of a carved circle)
-      for (const t of tr.traps) for (const poly of [t.trap === "teleport" ? t.poly : null, t.to && !t.to.down ? t.to.poly : null]) if (poly && pointInPolygon([(poly[0][0] + poly[2][0]) / 2, (poly[0][1] + poly[2][1]) / 2], q.poly)) keep.push([[poly[0][0] - 0.4, poly[0][1] - 0.4], [poly[2][0] + 0.4, poly[0][1] - 0.4], [poly[2][0] + 0.4, poly[2][1] + 0.4], [poly[0][0] - 0.4, poly[2][1] + 0.4]]);
+      for (const poly of [...tr.traps.flatMap((t) => [t.trap === "teleport" ? t.poly : null, t.to && !t.to.down ? t.to.poly : null]), ...sp.keep]) if (poly && pointInPolygon([(poly[0][0] + poly[2][0]) / 2, (poly[0][1] + poly[2][1]) / 2], q.poly)) keep.push([[poly[0][0] - 0.4, poly[0][1] - 0.4], [poly[2][0] + 0.4, poly[0][1] - 0.4], [poly[2][0] + 0.4, poly[2][1] + 0.4], [poly[0][0] - 0.4, poly[2][1] + 0.4]]);
       const furniture = alongWalls(q.poly, furnitureFor(q.as ?? q.role, theme), { keep, doors: doorsIn, r: r.fork("furnish", q.id) });
       extra.push({ kind: "interior", id: `${f.id}/room-${q.id}`, from: f.id, group: `${f.id}/room-${q.id}`, use: "dungeon", rooms: [{ kind: roleKind(q.role), poly: q.poly, floor: "rock", private: false }], walls: [], thickness: 0.3, material: "masonry", furniture });
-      extra.push({ kind: "story", id: `${f.id}/pin-${q.id}`, from: f.id, at: pinAt(q, given?.avoid), name: q.name, note: [ROLE_NOTE[laid.maze && q.role === "goal" ? "heart" : q.role === "hall" && q.wing != null ? "wingHall" : q.as ?? q.role] ?? "", ...(laid.roomNotes?.[q.id] ?? []), ...(tr.roomNotes[q.id] ?? [])].filter(Boolean).join(" ") });
+      extra.push({ kind: "story", id: `${f.id}/pin-${q.id}`, from: f.id, at: pinAt(q, [...(given?.avoid ?? []), ...tr.traps.filter((t) => t.trap === "teleport").map((t) => t.poly), ...sp.portals.map((p) => p.poly)]), name: q.name, note: [ROLE_NOTE[laid.maze && q.role === "goal" ? "heart" : q.role === "hall" && q.wing != null ? "wingHall" : q.as ?? q.role] ?? "", ...(laid.roomNotes?.[q.id] ?? []), ...(tr.roomNotes[q.id] ?? []), ...(sp.roomNotes[q.id] ?? [])].filter(Boolean).join(" ") });
     }
     // (a fallen roof's rubble: loose rock on each of its squares, Difficult Terrain as the outdoors' rubble is)
     const fall = r.fork("rubble");
     laid.rubble.forEach(([x, y], i) => { if (kept([x + 0.5, y + 0.5])) for (let k = 0; k < 3; k++) extra.push({ kind: "prop", id: `${f.id}/rubble${i * 3 + k + 1}`, from: f.id, class: "rock", x: x + 0.2 + fall.next() * 0.6, y: y + 0.2 + fall.next() * 0.6, rot: fall.int(360), variant: fall.int(8), scale: 0.35 + fall.next() * 0.3 }); });
     for (const z of laid.zones) if (kept(z.poly[0]) || z.poly.some(kept)) extra.push({ kind: "zone", id: `${f.id}/zone${extra.filter((x) => x.kind === "zone").length + 1}`, from: f.id, class: z.class, poly: z.poly, name: z.name, note: z.note });
-    said = [...(given ? laid.notes : [`"${f.name ?? f.id}" is ${/^[aeiou]/.test(theme) ? "an" : "a"} ${theme} laid out from its graph: ${laid.rooms.length} rooms.`, ...laid.notes]), ...tr.notes];
+    said = [...(given ? laid.notes : [`"${f.name ?? f.id}" is ${/^[aeiou]/.test(theme) ? "an" : "a"} ${theme} laid out from its graph: ${laid.rooms.length} rooms.`, ...laid.notes]), ...tr.notes, ...sp.notes];
   } else if (cave) {
     const { open, x0, y0, cell } = caveCells(poly, r.fork("cells"), { fill: f.openness === "tight" ? 0.5 : f.openness === "open" ? 0.42 : 0.46 });
     rings = cellsToRings(open, x0, y0, cell).map((ring) => simplifyRing(rounded(ring), 0.15));
@@ -550,7 +559,7 @@ function layLevels(f, r, poly) {
   levels.forEach(({ laid, scale: sc, theme: th }, k) => {
     const id = k ? `${f.id}/level${k + 1}` : f.id;
     const avoid = stairs.filter((st) => st.k === k || st.k === k - 1).map((st) => st.box);
-    const made = layUnderground({ ...f, id, name: k ? `${name}, Level ${k + 1}` : name }, k ? r.fork("level", k + 1) : r, { laid, avoid, level: k });
+    const made = layUnderground({ ...f, id, name: k ? `${name}, Level ${k + 1}` : name }, k ? r.fork("level", k + 1) : r, { laid, avoid, level: k, levels: levels.length });
     if (!k) floor0 = made.floor;
     for (const it of made.items) {
       if (it.kind === "story" && k) it.name = `${it.name} (Level ${k + 1})`;

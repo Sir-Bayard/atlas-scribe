@@ -26,6 +26,12 @@ export const TRAPS = {
   flood: { name: "Flooding Room", tell: "stain", stop: false, reset: "once", hazard: "flood" },
   teleport: { name: "Teleport Circle", tell: "circle", stop: true, reset: "always", hazard: null },
   alarm: { name: "Alarm", tell: "wire", stop: false, reset: "once", hazard: null },
+  // (a set piece's portal, setpieces.mjs; and an outdoor map's centerpiece hazards, a region feature's trap)
+  portal: { name: "Portal", tell: "circle", stop: true, reset: "always", hazard: null },
+  quicksand: { name: "Quicksand", tell: null, stop: true, reset: "always", hazard: "quicksand" },
+  scree: { name: "Loose Scree", tell: null, stop: false, reset: "always", hazard: "scree" },
+  bridge: { name: "Rotten Footbridge", tell: null, stop: true, reset: "once", hazard: null },
+  web: { name: "Webs", tell: null, stop: true, reset: "always", hazard: "web" },
 };
 
 /** How many traps beyond the few a dungeon has: a graph's, a maze's (whose few is one). */

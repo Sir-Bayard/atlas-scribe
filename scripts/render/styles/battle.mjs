@@ -1329,6 +1329,13 @@ function undergroundPass(brush) {
     else if (t.class === "wire") fill((k) => stroke(k, [at(-0.5, 0), at(0.5, 0)], 0.02), `rgba(190,180,150,${a})`);
     else if (t.class === "flagstone") fill((k) => { const p = [at(-0.32, -0.3), at(0.34, -0.28), at(0.3, 0.33), at(-0.3, 0.3)]; k.lineWidth = 0.035 * pp; k.beginPath(); p.forEach(([x, y], i) => (i ? k.lineTo(X(x), Y(y)) : k.moveTo(X(x), Y(y)))); k.closePath(); k.stroke(); }, `rgba(12,10,9,${a})`);
   }
+  // A set piece's lever: an iron plate on the floor against the wall, its handle standing out from it
+  for (const l of items("lever").filter((l) => meets([l.at[0], l.at[1], l.at[0], l.at[1]], 1))) {
+    const [wx, wy] = l.wall ?? [0, -1], px = l.at[0] + wx * 0.25, py = l.at[1] + wy * 0.25;
+    fill((k) => { k.beginPath(); k.rect(X(px - (wx ? 0.08 : 0.22)), Y(py - (wy ? 0.08 : 0.22)), (wx ? 0.16 : 0.44) * pp, (wy ? 0.16 : 0.44) * pp); k.fill(); }, "rgb(52,50,54)");
+    fill((k) => stroke(k, [[px, py], [px - wx * 0.45 + wy * 0.12, py - wy * 0.45 - wx * 0.12]], 0.07), "rgb(140,132,120)");
+    fill((k) => { k.beginPath(); k.arc(X(px - wx * 0.45 + wy * 0.12), Y(py - wy * 0.45 - wx * 0.12), 0.07 * pp, 0, 2 * Math.PI); k.fill(); }, "rgb(160,40,32)");
+  }
   // A door's sill across its opening
   for (const d of items("door").filter((d) => !d.secret && !d.portcullis && !d.shift && meets([d.a[0], d.a[1], d.b[0], d.b[1]], 1))) fill((k) => stroke(k, [d.a, d.b], 0.3, "butt"), "rgb(70,60,52)");
   // (a portcullis: only the slot its grille drops into, cut across the opening; the grille is Foundry's door art,
@@ -2990,7 +2997,35 @@ function farmsAndDocksPass(brush) {
   }
 }
 
-const PASSES = [groundPass, undergroundPass, reliefPass, wornPass, waterPass, farmsAndDocksPass, waysPass, fordsPass, hillsPass, dropsPass, ditchesPass, squaresPass, gardensPass, yardsPass, fountainsPass, wetPass, buildingsPass, ruinPass, propsPass, glowPass, roofsPass, gradePass];
+/**
+ * An outdoor map's centerpiece hazard (a hazard region with a trap, L15), painted where it lies: quicksand a smooth
+ * pale crust with a dark wet rim, loose scree a spill of small stones, webs strands between the trees; a rotten
+ * footbridge is the bridge as drawn.
+ */
+function hazardPass(brush) {
+  const { X, Y, fill, hashHere, items, meets, soft, stroke, pp } = brush;
+  for (const z of items("zone").filter((z) => z.trap && Array.isArray(z.poly))) {
+    const xs = z.poly.map((p) => p[0]), ys = z.poly.map((p) => p[1]), bx = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+    if (!meets(bx, 2)) continue;
+    const cx = (bx[0] + bx[2]) / 2, cy = (bx[1] + bx[3]) / 2, rx = (bx[2] - bx[0]) / 2, ry = (bx[3] - bx[1]) / 2;
+    const blob = (k, sx, sy) => { k.beginPath(); for (let i = 0; i <= 24; i++) { const a = (i / 24) * 2 * Math.PI, w = 0.85 + 0.15 * hashHere(cx, cy, i % 24); const x = cx + Math.cos(a) * sx * w, y = cy + Math.sin(a) * sy * w; i ? k.lineTo(X(x), Y(y)) : k.moveTo(X(x), Y(y)); } k.closePath(); k.fill(); };
+    if (z.trap === "quicksand") {
+      soft((k) => blob(k, rx, ry), "rgb(84,70,48)", { blur: 0.35, alpha: 0.75, box: [bx[0] - 1, bx[1] - 1, bx[2] + 1, bx[3] + 1] });
+      soft((k) => blob(k, rx * 0.78, ry * 0.78), "rgb(176,152,112)", { blur: 0.3, alpha: 0.85, box: [bx[0] - 1, bx[1] - 1, bx[2] + 1, bx[3] + 1] });
+      fill((k) => { for (let i = 0; i < 5; i++) { const x = cx + (hashHere(cx, i, 1) - 0.5) * rx, y = cy + (hashHere(cy, i, 2) - 0.5) * ry; k.beginPath(); k.arc(X(x), Y(y), 0.08 * pp, 0, 2 * Math.PI); k.fill(); } }, "rgba(70,58,40,0.55)");
+    } else if (z.trap === "scree") {
+      fill((k) => { for (let i = 0; i < 70; i++) { const x = bx[0] + hashHere(cx, i, 3) * (bx[2] - bx[0]), y = bx[1] + hashHere(cy, i, 4) * (bx[3] - bx[1]), r = 0.05 + hashHere(x, y, 5) * 0.09; k.beginPath(); k.arc(X(x), Y(y), r * pp, 0, 2 * Math.PI); k.fill(); } }, "rgba(132,126,118,0.85)");
+      fill((k) => { for (let i = 0; i < 40; i++) { const x = bx[0] + hashHere(cy, i, 6) * (bx[2] - bx[0]), y = bx[1] + hashHere(cx, i, 7) * (bx[3] - bx[1]); k.beginPath(); k.arc(X(x), Y(y), 0.05 * pp, 0, 2 * Math.PI); k.fill(); } }, "rgba(70,66,62,0.7)");
+    } else if (z.trap === "web") {
+      fill((k) => {
+        for (let i = 0; i < 9; i++) { const a = (i / 9) * Math.PI * 2; stroke(k, [[cx, cy], [cx + Math.cos(a) * rx, cy + Math.sin(a) * ry]], 0.025); }
+        for (let ring = 1; ring <= 4; ring++) { const f = ring / 4.4, pts = []; for (let i = 0; i <= 9; i++) { const a = (i / 9) * Math.PI * 2; pts.push([cx + Math.cos(a) * rx * f, cy + Math.sin(a) * ry * f]); } stroke(k, pts, 0.02); }
+      }, "rgba(236,236,230,0.7)");
+    }
+  }
+}
+
+const PASSES = [groundPass, undergroundPass, reliefPass, wornPass, waterPass, farmsAndDocksPass, waysPass, fordsPass, hillsPass, dropsPass, hazardPass, ditchesPass, squaresPass, gardensPass, yardsPass, fountainsPass, wetPass, buildingsPass, ruinPass, propsPass, glowPass, roofsPass, gradePass];
 
 /**
  * 10a. Chunk 11: rain's wet ground and puddles, and a flood's water, over the ground and its ways, under the buildings
