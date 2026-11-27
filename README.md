@@ -110,7 +110,7 @@ A map painted from someone's art is for your own table under that art's license.
 
 ## What it saves
 
-Maps, thumbnails, backups and kept lands go into the folders set in Configure Settings (by default an `atlas-scribe` folder inside your world's folder). They build up as you remake scenes; the window's **Files** button shows each plan's files and which one its scene uses, and Foundry's file browser can delete the rest. Anyone logged in can fetch a file under Data if they know its path, so don't keep secrets in a map's name.
+Maps, thumbnails, backups and kept lands go into the folders set in Configure Settings (by default an `atlas-scribe` folder inside your world's folder). They build up as you remake scenes; the window's **Files** button shows each plan's files and which one its scene uses, and Foundry's file browser can delete the rest. Anyone logged in can fetch a file under Data if they know its path, so don't keep secrets in a map's name. A dungeon's GM reference map (its rooms numbered, its traps and secret doors marked) is saved in the keys folder and shown only in your journal, but a player who knows the path could find it from the browser console.
 
 AtlasScribe won't change a scene it didn't make unless a script publishes with `force: true`. That replaces the scene's grid, padding, fog, vision and environment as well as its picture (it's backed up first).
 

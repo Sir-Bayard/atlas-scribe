@@ -19,6 +19,8 @@ import { LIGHTS, LIT_FROM } from "../core/layout/lights.mjs";
 import { CASTLE } from "../core/layout/castle.mjs";
 import { COVER } from "../core/rules.mjs";
 import { TRAPS } from "../core/layout/traps.mjs";
+import { dungeonKey, keyHtml } from "../core/key.mjs";
+import { paintKey } from "../render/gm-key.mjs";
 import { rules as rulesInUse, regionsAdapter, CORE } from "./rules.mjs";
 import { MOD } from "./util.mjs";
 import { animalActor, animalToken, ownPicture, ANIMALS } from "./animals.mjs";
@@ -467,7 +469,24 @@ export async function publish({ plan, image, width, height, folder, layout = nul
   // Its stories (M3): a pin only the GM sees at each, opening its line in a GM-only journal entry for the map
   let stories = 0;
   if (layout && battle) {
-    try { stories = await storyNotes(layout, sceneById(sceneId), plan, levelOf?.get(0) ?? null, levelOf); } catch (e) { warnings.push(`The stories' pins couldn't all be placed (${e.message}); their lines are in the map's notes.`); }
+    // (a designed dungeon's GM key: its rooms numbered, a Key page, and its reference picture saved to the keys folder)
+    let numbers = null, extra = [], keep = [];
+    try {
+      const gk = dungeonKey(layout);
+      if (gk) {
+        numbers = gk.numbers;
+        const esc = (t) => String(t ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+        extra.push({ at: "@key", page: { name: "Key", type: "text", text: { content: keyHtml(gk, esc), format: 1 } } });
+        const { canvas } = paintKey(layout, gk, (w, h) => new OffscreenCanvas(w, h));
+        const path = fresh(await upload(`${folder}/keys`, `${sceneId}-gm.webp`, await canvas.convertToBlob({ type: "image/webp", quality: 0.9 })));
+        extra.push({ at: "@picture", page: { name: "Reference Map", type: "image", src: path, image: { caption: "The GM's reference map: rooms numbered as the key numbers them, traps in red, secret doors in magenta, locked doors in orange, levers in teal, stairs and pits in blue." } } });
+      }
+    } catch (e) {
+      // (a reference map made before stays when a new one couldn't be)
+      if (!extra.some((x) => x.at === "@picture")) keep.push("@picture");
+      warnings.push(`The dungeon's GM key couldn't all be made (${e.message}).`);
+    }
+    try { stories = await storyNotes(layout, sceneById(sceneId), plan, levelOf?.get(0) ?? null, levelOf, { numbers, extra, keep }); } catch (e) { warnings.push(`The stories' pins couldn't all be placed (${e.message}); their lines are in the map's notes.`); }
   }
 
   onProgress(1, "Published");
@@ -901,21 +920,27 @@ export function battleWalls(layout, sceneX, sceneY, pps, plan) {
  * AtlasScribe placed (for any plan) is replaced. A story taken out loses its page and its pins on every scene; the
  * entry goes once no story is left and no scene has a pin of it. Returns the pins placed.
  */
-export async function storyNotes(layout, scene, plan, level = null, levelOf = null) {
+export async function storyNotes(layout, scene, plan, level = null, levelOf = null, { numbers = null, extra = [], keep = [] } = {}) {
   const key = plan.id ?? `scene:${scene.id}`, list = layout.items.filter((i) => i.kind === "story" && Array.isArray(i.at));
+  // (a dungeon's rooms numbered as its GM key numbers them: on the pin and its page)
+  const named = (st) => { const nm = st.name || "Story", n = numbers?.get(st.id); return n ? `${n}. ${nm.replace(/ \(Level \d+\)$/, "")}` : nm; };
+  // (their pages in the key's order)
+  if (numbers) list.sort((a, b) => (numbers.get(a.id) ?? 1e9) - (numbers.get(b.id) ?? 1e9));
   const flagged = (d) => isObj(d.flags?.[MOD]) && "story" in d.flags[MOD];
   const ofPlan = (d) => flagged(d) && d.flags[MOD].story === key;
   let entry = game.journal.find(ofPlan) ?? null;
   const esc = (t) => String(t ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
-  const pageOf = (st, k) => ({ name: st.name || `Story ${k + 1}`, type: "text", sort: k * 100, text: { content: `<p>${esc(st.note)}</p>`, format: 1 }, flags: { [MOD]: { story: key, at: st.id } } });
-  const want = new Set(list.map((st) => st.id));
+  const pageOf = (st, k, i = k) => ({ name: numbers?.get(st.id) ? named(st) : st.name || `Story ${i + 1}`, type: "text", sort: k * 100, text: { content: `<p>${esc(st.note)}</p>`, format: 1 }, flags: { [MOD]: { story: key, at: st.id } } });
+  // (and pages of its own before the stories': a dungeon's key and reference picture, each { at, page })
+  const pages = [...extra.map((x) => ({ id: x.at, page: (k) => ({ ...x.page, sort: -1000 + k, flags: { [MOD]: { story: key, at: x.at } } }) })), ...list.map((st, i) => ({ id: st.id, page: (k) => pageOf(st, k, i) }))];
+  const want = new Set(pages.map((p) => p.id));
   if (list.length) {
-    if (!entry) entry = await JournalEntry.create({ name: `${plan.name || "Battle Map"} Stories`, ownership: { default: CONST.DOCUMENT_OWNERSHIP_LEVELS.NONE }, flags: { [MOD]: { story: key } }, pages: list.map(pageOf) });
+    if (!entry) entry = await JournalEntry.create({ name: `${plan.name || "Battle Map"} ${numbers ? "Key" : "Stories"}`, ownership: { default: CONST.DOCUMENT_OWNERSHIP_LEVELS.NONE }, flags: { [MOD]: { story: key } }, pages: pages.map((p, k) => p.page(k)) });
     else {
       const have = new Map(entry.pages.filter(ofPlan).map((p) => [p.flags[MOD].at, p]));
-      const update = list.map((st, k) => (have.has(st.id) ? { _id: have.get(st.id).id, ...pageOf(st, k) } : null)).filter(Boolean);
-      const create = list.map((st, k) => (have.has(st.id) ? null : pageOf(st, k))).filter(Boolean);
-      const gone = [...have].filter(([at]) => !want.has(at)).map(([, p]) => p.id);
+      const update = pages.map((p, k) => (have.has(p.id) ? { _id: have.get(p.id).id, ...p.page(k) } : null)).filter(Boolean);
+      const create = pages.map((p, k) => (have.has(p.id) ? null : p.page(k))).filter(Boolean);
+      const gone = [...have].filter(([at]) => !want.has(at) && !keep.includes(at)).map(([, p]) => p.id);
       if (update.length) await entry.updateEmbeddedDocuments("JournalEntryPage", update);
       if (create.length) await entry.createEmbeddedDocuments("JournalEntryPage", create);
       if (gone.length) await entry.deleteEmbeddedDocuments("JournalEntryPage", gone);
@@ -929,7 +954,7 @@ export async function storyNotes(layout, scene, plan, level = null, levelOf = nu
     const byStory = new Map(entry.pages.filter(ofPlan).map((p) => [p.flags[MOD].at, p.id]));
     // (a pin on a dungeon's deeper level on that level, left out when the scene has no level for it)
     const levelFor = (st) => (st.floor ? levelOf?.get(st.floor) ?? null : level);
-    notes = list.filter((st) => !st.floor || levelFor(st)).map((st) => ({ entryId: entry.id, pageId: byStory.get(st.id) ?? null, x: Math.round(sceneX + st.at[0] * pps), y: Math.round(sceneY + st.at[1] * pps), text: st.name || "Story", iconSize: 40, fontSize: 20, global: false, texture: { src: "icons/svg/book.svg" }, ...(levelFor(st) ? { levels: [levelFor(st)] } : {}), flags: { [MOD]: { story: key, at: st.id } } }));
+    notes = list.filter((st) => !st.floor || levelFor(st)).map((st) => ({ entryId: entry.id, pageId: byStory.get(st.id) ?? null, x: Math.round(sceneX + st.at[0] * pps), y: Math.round(sceneY + st.at[1] * pps), text: named(st), iconSize: 40, fontSize: 20, global: false, texture: { src: "icons/svg/book.svg" }, ...(levelFor(st) ? { levels: [levelFor(st)] } : {}), flags: { [MOD]: { story: key, at: st.id } } }));
     await scene.createEmbeddedDocuments("Note", notes);
   }
   if (here.length) await scene.deleteEmbeddedDocuments("Note", here);
