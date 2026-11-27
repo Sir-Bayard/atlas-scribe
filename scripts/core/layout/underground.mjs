@@ -7,13 +7,14 @@
  * are the plan's; pure: runs anywhere.
  */
 import { bbox, distanceToPath, pointInPolygon, shapeToPolygon } from "../geom.mjs";
-import { union, difference, signedArea } from "../lots/poly.mjs";
+import { union, difference, intersect, signedArea } from "../lots/poly.mjs";
 import { simplify } from "./battle.mjs";
 import { THEMES, SCALES, DEEPER, missionGraph, wingGraph, layDungeon, furnitureFor, roleKind, nameOf, the } from "./dungeon.mjs";
 import { alongWalls } from "./castle.mjs";
 import { layMaze } from "./maze.mjs";
 import { placeTraps } from "./traps.mjs";
 import { placeSetPieces } from "./setpieces.mjs";
+import { layCave } from "./cave.mjs";
 
 /** The wear a floor square can have, how often, and which may lie beside which (every kind beside clean ground). */
 export const WEAR = {
@@ -252,6 +253,11 @@ export function layUnderground(f, r, given = null) {
       return { ...made, notes: [...(made.notes ?? []), `"${f.name ?? f.id}" is split into rooms from its ground, so its ${list} ${left.length > 1 ? "are" : "is"} left out (Layout Graph has ${left.length > 1 ? "them" : "it"}).`] };
     }
   }
+  // (chambers are a cave's: a dungeon set to them is split into rooms, and says so)
+  if (!cave && f.design === "chambers" && !given) {
+    const made = layUnderground({ ...f, design: "rooms" }, r, null);
+    return { ...made, notes: [...(made.notes ?? []), `"${f.name ?? f.id}" is a dungeon, and chambers are a cave's design, so it's split into rooms.`] };
+  }
   // (a labyrinth: one level, a maze around its heart)
   if (!cave && f.design === "maze" && !given) {
     let [x0, y0, x1, y1] = bbox(poly);
@@ -266,7 +272,7 @@ export function layUnderground(f, r, given = null) {
   }
   let rings = [], doors = [];
   const extra = [];
-  let laid = null, hidden = [], said = [];
+  let laid = null, hidden = [], said = [], caveWalls = null;
   if (!cave && (f.design === "graph" || f.design === "maze") && given) laid = given.laid;
   else if (!cave && f.design === "graph") {
     // A dungeon from a graph (dungeon.mjs): what it's for first, then rooms laid out to fit
@@ -361,6 +367,31 @@ export function layUnderground(f, r, given = null) {
     laid.rubble.forEach(([x, y], i) => { if (kept([x + 0.5, y + 0.5])) for (let k = 0; k < 3; k++) extra.push({ kind: "prop", id: `${f.id}/rubble${i * 3 + k + 1}`, from: f.id, class: "rock", x: x + 0.2 + fall.next() * 0.6, y: y + 0.2 + fall.next() * 0.6, rot: fall.int(360), variant: fall.int(8), scale: 0.35 + fall.next() * 0.3 }); });
     for (const z of laid.zones) if (kept(z.poly[0]) || z.poly.some(kept)) extra.push({ kind: "zone", id: `${f.id}/zone${extra.filter((x) => x.kind === "zone").length + 1}`, from: f.id, class: z.class, poly: z.poly, name: z.name, note: z.note });
     said = [...(given ? laid.notes : [`"${f.name ?? f.id}" is ${/^[aeiou]/.test(theme) ? "an" : "a"} ${theme} laid out from its graph: ${laid.rooms.length} rooms.`, ...laid.notes]), ...tr.notes, ...sp.notes];
+  } else if (cave && f.design === "chambers") {
+    // (a cave of chambers and tunnels, cave.mjs: its water, ledge, stalagmites, glow and daylight its own items)
+    const cv = layCave(poly, r.fork("cave"), f);
+    if (cv) {
+      // (its walls from the whole floor, its mouth's run past the area's edge left open; the floor painted and walked
+      // only inside the area, so a cave drawn smaller than the map opens on the ground around it)
+      const full = cellsToRings(cv.open, cv.x0, cv.y0, cv.cell).map((ring) => simplifyRing(rounded(ring), 0.15));
+      const within = (p) => pointInPolygon(p, poly) && distanceToPath(p, [...poly, poly[0]]) > 0.05;
+      caveWalls = full.flatMap((ring) => {
+        const pts = [...ring, ring[0]], runs = [];
+        let run = [];
+        for (let k = 1; k < pts.length; k++) {
+          const a = pts[k - 1], b = pts[k];
+          if (within([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2])) { if (!run.length) run.push(a); run.push(b); } else if (run.length) { runs.push(run); run = []; }
+        }
+        if (run.length) runs.push(run);
+        if (runs.length === 1 && runs[0].length === pts.length) return [{ path: pts, closed: true }];
+        // (a run that wraps past the ring's start joined to the one before it)
+        if (runs.length > 1 && runs[0][0] === pts[0] && runs.at(-1).at(-1) === pts.at(-1)) runs[0] = [...runs.pop(), ...runs[0].slice(1)];
+        return runs.filter((r) => r.length >= 2).map((path) => ({ path, closed: false }));
+      });
+      rings = intersect(full, [poly]);
+      for (const it of cv.items) extra.push({ ...it, id: `${f.id}/${it.id}`, from: f.id });
+      said = cv.notes;
+    }
   } else if (cave) {
     const { open, x0, y0, cell } = caveCells(poly, r.fork("cells"), { fill: f.openness === "tight" ? 0.5 : f.openness === "open" ? 0.42 : 0.46 });
     rings = cellsToRings(open, x0, y0, cell).map((ring) => simplifyRing(rounded(ring), 0.15));
@@ -397,7 +428,8 @@ export function layUnderground(f, r, given = null) {
   const shown = hidden.length ? difference(rings, hidden).filter((ring) => ring.length >= 3 && Math.abs(signedArea(ring)) > 0.01) : rings;
   items.push({ kind: "rock", id: `${f.id}/rock`, from: f.id, ring: poly, holes: shown, style: cave ? "cave" : "dungeon", ...(hidden.length ? { hidden } : {}) });
   items.push({ kind: "surface", id: `${f.id}/floor`, from: f.id, class: cave ? "cavefloor" : "dungeonfloor", rings });
-  rings.forEach((ring, k) => items.push({ kind: "rockwall", id: `${f.id}/wall${k + 1}`, from: f.id, path: [...ring, ring[0]], closed: true }));
+  if (caveWalls) caveWalls.forEach((w, k) => items.push({ kind: "rockwall", id: `${f.id}/wall${k + 1}`, from: f.id, path: w.path, closed: w.closed }));
+  else rings.forEach((ring, k) => items.push({ kind: "rockwall", id: `${f.id}/wall${k + 1}`, from: f.id, path: [...ring, ring[0]], closed: true }));
   doors.forEach(([a, b], k) => items.push({ kind: "door", id: `${f.id}/door${k + 1}`, from: f.id, a, b }));
   items.push(...extra);
   // The wear, a square at a time over the floor
@@ -419,6 +451,8 @@ export function layUnderground(f, r, given = null) {
     const x = Math.floor(x0) + i + 0.5, y = Math.floor(y0) + j + 0.5, wr = r.fork("worn", i, j);
     // (none on a secret passage, which is painted as rock, nor on or beside a stair between levels)
     if (hidden.length && hidden.some((ring) => pointInPolygon([x, y], ring))) continue;
+    // (nor in a chambered cave's pool, on its ledge or among its stalagmites)
+    if (cave && f.design === "chambers" && extra.some((it) => (it.kind === "water" && it.poly && pointInPolygon([x, y], it.poly)) || (it.kind === "water" && it.path && distanceToPath([x, y], it.path) < 1) || (it.kind === "level" && pointInPolygon([x, y], it.rings[0])) || (it.kind === "zone" && pointInPolygon([x, y], it.poly)))) continue;
     if ((given?.avoid ?? []).some((b) => x > b[0][0] - 1 && x < b[2][0] + 1 && y > b[0][1] - 1 && y < b[2][1] + 1)) continue;
     if (kind === "rubble") items.push({ kind: "prop", id: `${f.id}/rubble-${i}-${j}`, from: f.id, class: "rock", x: x + (wr.next() - 0.5) * 0.4, y: y + (wr.next() - 0.5) * 0.4, rot: wr.next() * 360, variant: wr.int(8), scale: 0.35 + wr.next() * 0.2 });
     else items.push({ kind: "wear", id: `${f.id}/${kind}-${i}-${j}`, from: f.id, class: kind, x, y, rot: wr.next() * 360, s: 0.7 + wr.next() * 0.5 });

@@ -153,6 +153,11 @@ export function readDescription(text = "") {
   // (a cave's open ground, a dungeon's corridors, from their own words)
   if (brief.site === "cave") {
     const o = mentions(["tight", "cramped", "narrow", "twisting"]) ? "tight" : mentions(["wide", "vast", "huge", "open caverns", "wide open", "great caverns"]) ? "open" : null;
+    // (its glow: glowing fungus or mushrooms, crystals or gems)
+    // (not "no glowing fungus", "a crystal clear pool" or "a hoard of gems")
+    const negated = /\b(?:no|without|not)\s+(?:any\s+)?(?:glowing\s+)?(?:fungus|mushrooms?|crystals?)\b/.test(lower);
+    const glow = negated ? null : mentions(["fungus", "mushroom", "mushrooms", "glowing fungus"]) ? "fungus" : mentions(["crystals", "crystal cave", "crystal cavern", "glowing crystals", "geode"]) ? "crystals" : null;
+    if (glow) { brief.underground = { ...(brief.underground ?? {}), light: glow }; mark(["fungus", "mushroom", "mushrooms", "glowing fungus", "crystals", "crystal cave", "crystal cavern", "glowing crystals", "geode", "glowing"]); chip("underground.light", glow, BRIEF_LABELS.light[glow]); }
     if (o) { brief.underground = { ...(brief.underground ?? {}), openness: o }; mark(["tight", "cramped", "narrow", "twisting", "wide", "vast", "huge", "open caverns", "wide open", "great caverns"]); chip("underground.openness", o, BRIEF_LABELS.openness[o]); }
   }
   if (brief.site === "dungeon" && mentions(["wide corridors", "wide halls", "broad corridors"])) { brief.underground = { ...(brief.underground ?? {}), corridors: "wide" }; mark(["wide corridors", "wide halls", "broad corridors", "corridors", "halls"]); chip("underground.corridors", "wide", BRIEF_LABELS.corridors.wide); }

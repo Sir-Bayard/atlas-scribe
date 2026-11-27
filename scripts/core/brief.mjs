@@ -47,6 +47,7 @@ export const BRIEF = {
   towers: ["open", "roofed"],
   moat: ["none", "moat"],
   openness: ["medium", "tight", "open"],
+  light: ["seed", "none", "fungus", "crystals"],
   corridors: ["narrow", "wide"],
   doors: ["some", "none", "all"],
   mapSize: ["fit", "small", "medium", "large", "huge"],
@@ -64,6 +65,7 @@ export const BRIEF = {
 export const BRIEF_LABELS = {
   site: { wilderness: "Wilderness", roadside: "Roadside building", street: "Village or town street", camp: "Camp", castle: "Castle", cave: "Cave", dungeon: "Dungeon" },
   openness: { tight: "Tight passages", medium: "Passages and chambers", open: "Wide caverns" },
+  light: { seed: "By the seed", none: "None", fungus: "Glowing fungus", crystals: "Glowing crystals" },
   corridors: { narrow: "One square", wide: "Two squares" },
   doors: { some: "Some", none: "None", all: "Every one" },
   size: { small: "Small (30 by 24)", medium: "Medium (45 by 34)", large: "Large (60 by 45)", huge: "Huge (80 by 60)" },
@@ -119,12 +121,23 @@ const SUNKEN_ROOM = 2;
 /** A battle map's roads across, in feet: wide enough to fight on (L8). */
 export const ROAD_FT = { track: 15, highway: 25 };
 /**
+ * A Quick Start cave: chambers joined by tunnels (layout/cave.mjs), its glow as asked or by the seed (none, fungus,
+ * crystals about evenly), its water by the seed (pools mostly, a stream now and then, both, or none).
+ */
+const caveOf = (u, seed) => {
+  // (both drawn every time, so choosing the light leaves the water as the seed made it)
+  const r = rng(seed, "brief", "cave"), byLight = r.pick(["none", "fungus", "crystals"]), water = r.pick(["pool", "pool", "stream", "both", "none"]);
+  const light = u.light && u.light !== "seed" ? u.light : byLight;
+  return { openness: u.openness, design: "chambers", light, water };
+};
+
+/**
  * What a brief's plan id is worked out from: the brief, less a dungeon's map size and levels at their defaults, so a
  * brief made before they were choices keeps its plan's id (and its plan file).
  */
 const idOf = (b) => {
-  const { mapSize, levels, layout, theme, secrets, traps, setPieces, ...u } = b.underground ?? {};
-  const set = { mapSize: mapSize !== "fit" && mapSize, levels: levels !== "size" && levels, layout: layout !== "graph" && layout, theme: theme !== "seed" && theme, secrets: secrets !== "some" && secrets, traps: traps !== "few" && traps, setPieces: setPieces !== "none" && setPieces };
+  const { mapSize, levels, layout, theme, secrets, traps, setPieces, light, ...u } = b.underground ?? {};
+  const set = { light: b.site === "cave" && light !== "seed" && light, mapSize: mapSize !== "fit" && mapSize, levels: levels !== "size" && levels, layout: layout !== "graph" && layout, theme: theme !== "seed" && theme, secrets: secrets !== "some" && secrets, traps: traps !== "few" && traps, setPieces: setPieces !== "none" && setPieces };
   if (b.site !== "dungeon") delete set.setPieces;
   const { hazard, ...rest } = b;
   return { ...rest, ...(hazard && hazard !== "none" && b.site === "wilderness" ? { hazard } : {}), underground: { ...u, ...Object.fromEntries(Object.entries(set).filter(([, v]) => v)) } };
@@ -253,7 +266,7 @@ export function normalizeBrief(input = {}) {
     street: { place: oneOf(BRIEF.place, b.street?.place), quarter: oneOf(BRIEF.quarter, b.street?.quarter), neighbors: oneOf(BRIEF.neighbors, b.street?.neighbors) },
     camp: { kind: oneOf(BRIEF.camp, b.camp?.kind), tents: Number.isFinite(Number(b.camp?.tents)) && Number(b.camp.tents) > 0 ? Math.min(TENTS.most, Math.round(Number(b.camp.tents))) : null },
     castle: { towers: oneOf(BRIEF.towers, b.castle?.towers), moat: oneOf(BRIEF.moat, b.castle?.moat === true ? "moat" : b.castle?.moat), site: oneOf(BRIEF.castleSite, b.castle?.site) },
-    underground: { openness: oneOf(BRIEF.openness, b.underground?.openness), corridors: oneOf(BRIEF.corridors, b.underground?.corridors), doors: oneOf(BRIEF.doors, b.underground?.doors), mapSize: oneOf(BRIEF.mapSize, b.underground?.mapSize), levels: oneOf(BRIEF.levels, b.underground?.levels == null ? undefined : String(b.underground.levels)), layout: oneOf(BRIEF.layout, b.underground?.layout), theme: oneOf(BRIEF.theme, b.underground?.theme), secrets: oneOf(BRIEF.secrets, b.underground?.secrets), traps: oneOf(BRIEF.traps, b.underground?.traps), setPieces: oneOf(BRIEF.setPieces, b.underground?.setPieces) },
+    underground: { openness: oneOf(BRIEF.openness, b.underground?.openness), light: oneOf(BRIEF.light, b.underground?.light), corridors: oneOf(BRIEF.corridors, b.underground?.corridors), doors: oneOf(BRIEF.doors, b.underground?.doors), mapSize: oneOf(BRIEF.mapSize, b.underground?.mapSize), levels: oneOf(BRIEF.levels, b.underground?.levels == null ? undefined : String(b.underground.levels)), layout: oneOf(BRIEF.layout, b.underground?.layout), theme: oneOf(BRIEF.theme, b.underground?.theme), secrets: oneOf(BRIEF.secrets, b.underground?.secrets), traps: oneOf(BRIEF.traps, b.underground?.traps), setPieces: oneOf(BRIEF.setPieces, b.underground?.setPieces) },
     name: typeof b.name === "string" ? b.name.trim() : "",
     seed,
   };
@@ -288,7 +301,7 @@ export function briefPlan(input = {}, opts = {}) {
   // its door or its mouth left to the GM
   if (b.site === "cave" || b.site === "dungeon") {
     const u = b.underground;
-    features.push({ id: b.site, type: "area", class: b.site, shape: { rect: [0, 0, W, H] }, ...(b.site === "cave" ? { openness: u.openness } : { corridors: u.corridors, doors: u.doors, design: u.layout, scale: DUNGEON_SCALES[b.size], ...(u.levels !== "size" ? { levels: Number(u.levels) } : {}), ...(u.theme !== "seed" ? { theme: u.theme } : {}), secrets: u.secrets, traps: u.traps, setPieces: u.setPieces }) });
+    features.push({ id: b.site, type: "area", class: b.site, shape: { rect: [0, 0, W, H] }, ...(b.site === "cave" ? caveOf(u, b.seed) : { corridors: u.corridors, doors: u.doors, design: u.layout, scale: DUNGEON_SCALES[b.size], ...(u.levels !== "size" ? { levels: Number(u.levels) } : {}), ...(u.theme !== "seed" ? { theme: u.theme } : {}), secrets: u.secrets, traps: u.traps, setPieces: u.setPieces }) });
     return finish(b, features, notes, W, H, null, opts);
   }
   const taken = []; // (places kept clear of scatter, woods and each other: { at, r } circles, or { path, half } bands)
@@ -590,7 +603,7 @@ const BRIEF_KEYS = {
   street: { place: "place", quarter: "quarter", neighbors: "neighbors" },
   camp: { kind: "camp", tents: null },
   castle: { towers: "towers", moat: "moat", site: "castleSite" },
-  underground: { openness: "openness", corridors: "corridors", doors: "doors", mapSize: "mapSize", levels: "levels", layout: "layout", theme: "theme", secrets: "secrets", traps: "traps", setPieces: "setPieces" },
+  underground: { openness: "openness", light: "light", corridors: "corridors", doors: "doors", mapSize: "mapSize", levels: "levels", layout: "layout", theme: "theme", secrets: "secrets", traps: "traps", setPieces: "setPieces" },
 };
 
 /**

@@ -33,6 +33,10 @@ export const LIT_FROM = 0.4;
  */
 export const LIGHTS = {
   hearth: { bright: 10, dim: 20, color: "#ff9b50", alpha: 0.35, animation: { type: "flame", speed: 2, intensity: 3 } },
+  // (a cave's glowing fungus and crystals, faint and slow; daylight in at its mouth)
+  fungus: { bright: 0, dim: 15, color: "#7dffb2", alpha: 0.35, animation: { type: "pulse", speed: 1, intensity: 2 } },
+  crystal: { bright: 5, dim: 15, color: "#a98bff", alpha: 0.4, animation: { type: "pulse", speed: 2, intensity: 2 } },
+  daylight: { bright: 20, dim: 40, color: "#fff1d6", alpha: 0.2, animation: { type: null, speed: 5, intensity: 5 } },
   "hearth.large": { bright: 15, dim: 30, color: "#ff9b50", alpha: 0.35, animation: { type: "flame", speed: 2, intensity: 3 } },
   oven: { bright: 5, dim: 15, color: "#ff8a3c", alpha: 0.35, animation: { type: "flame", speed: 2, intensity: 2 } },
   forge: { bright: 10, dim: 25, color: "#ff6a2a", alpha: 0.4, animation: { type: "flame", speed: 3, intensity: 4 } },

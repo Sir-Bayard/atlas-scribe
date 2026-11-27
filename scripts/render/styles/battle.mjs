@@ -1315,6 +1315,24 @@ function undergroundPass(brush) {
       fill((k) => { k.beginPath(); k.ellipse(X(w.x - r * 0.25), Y(w.y - r * 0.2), r * 0.35 * pp, r * 0.15 * pp, (w.rot * Math.PI) / 180, 0, 2 * Math.PI); k.fill(); }, "rgba(170,190,205,0.25)");
     }
   }
+  // A cave's stalagmites (cave.mjs): each a cone seen from above, a pale tip in a darker skirt with its shadow; a
+  // column floor to ceiling broader. And its glow: caps of fungus, or shards of crystal, by the wall
+  for (const sp of items("spire").filter((t) => meets([t.x, t.y, t.x, t.y], 1))) {
+    const rad = (sp.column ? 0.55 : sp.s * 0.6) * pp, x = X(sp.x), y = Y(sp.y);
+    fill((k) => { k.beginPath(); k.ellipse(x + rad * 0.35, y - rad * 0.25, rad * 1.05, rad * 0.9, 0, 0, 2 * Math.PI); k.fill(); }, "rgba(10,8,8,0.45)");
+    const gr = brush.g.createRadialGradient(x - rad * 0.25, y - rad * 0.25, rad * 0.05, x, y, rad);
+    gr.addColorStop(0, "rgb(206,196,178)"); gr.addColorStop(0.55, "rgb(146,136,120)"); gr.addColorStop(1, "rgb(84,78,70)");
+    fill((k) => { k.beginPath(); k.arc(x, y, rad, 0, 2 * Math.PI); k.fill(); }, gr);
+  }
+  for (const gl of items("glow").filter((t) => meets([t.x, t.y, t.x, t.y], 2))) {
+    const fungus = gl.class === "fungus", n = fungus ? 9 : 7;
+    soft((k) => { k.beginPath(); k.arc(X(gl.x), Y(gl.y), 0.9 * pp * gl.s, 0, 2 * Math.PI); k.fill(); }, fungus ? "rgb(110,255,170)" : "rgb(170,140,255)", { blur: 0.45, alpha: 0.35, box: [gl.x - 2, gl.y - 2, gl.x + 2, gl.y + 2] });
+    for (let i = 0; i < n; i++) {
+      const a = hashHere(gl.x, gl.y, i) * 6.283, d = hashHere(gl.y, gl.x, i) * 0.55 * gl.s, x = gl.x + Math.cos(a) * d, y = gl.y + Math.sin(a) * d;
+      if (fungus) fill((k) => { k.beginPath(); k.arc(X(x), Y(y), (0.06 + hashHere(x, y, 2) * 0.07) * pp, 0, 2 * Math.PI); k.fill(); }, "rgb(170,255,200)");
+      else fill((k) => { const b = hashHere(x, y, 3) * 6.283, l = (0.12 + hashHere(x, y, 4) * 0.14) * pp; k.beginPath(); k.moveTo(X(x) + Math.cos(b) * l, Y(y) + Math.sin(b) * l); k.lineTo(X(x) + Math.cos(b + 2.4) * l * 0.4, Y(y) + Math.sin(b + 2.4) * l * 0.4); k.lineTo(X(x) + Math.cos(b - 2.4) * l * 0.4, Y(y) + Math.sin(b - 2.4) * l * 0.4); k.closePath(); k.fill(); }, "rgb(205,185,255)");
+    }
+  }
   // A trap's tell (traps.mjs): scratches, holes in the walls, scorch, bones, a stain, a carved circle, a tripwire, an odd
   // flagstone; faint ones at a third of their strength, for a sharp eye
   for (const t of items("tell").filter((t) => meets([t.x, t.y, t.x, t.y], 2))) {
@@ -2908,7 +2926,7 @@ function glowPass(brush, floor = 0) {
   // (a plan's own light by its own numbers; on a floor above or below, that floor's lights only)
   const lightOf = (l) => (l.class === "plan" ? { color: "#ffc56b", dim: 20, ...(l.own ?? {}) } : LIGHTS[l.class]);
   // (a light put out, in a ruin or under a flood, glows no more)
-  const lights = items("light").filter((l) => !l.cold && (l.floor ?? 0) === floor && Array.isArray(l.at) && lightOf(l) && (!lightOf(l).dark || dark));
+  const lights = items("light").filter((l) => !l.cold && (l.floor ?? 0) === floor && Array.isArray(l.at) && lightOf(l) && (!lightOf(l).dark || dark) && !(l.class === "daylight" && ["night", "dark"].includes(L.time)));
   for (const l of lights) {
     const D = lightOf(l), r = Math.max(0.6, ((D.dim ?? 20) / 5) * GLOW.reach), [x, y] = l.at;
     if (!meets([x, y, x, y], r + 0.5)) continue;

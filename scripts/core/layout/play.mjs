@@ -147,7 +147,7 @@ export function playOf(items, size, plan) {
     const on = (L, cs) => cs.filter((s) => inLevel(L, at(s))).length > cs.length / 2;
     let lv = null;
     for (const L of levels) if (L.elevation !== 0 && on(L, cells)) lv = L;
-    if (lv) return lv.elevation > 0 ? { kind: "top", what: lv.from, label: `the top of ${nameOf(lv.from)}` } : { kind: "bottom", what: lv.from, label: `the bottom of ${nameOf(lv.from)}` };
+    if (lv) return lv.elevation > 0 ? { kind: "top", what: lv.from, label: `the top of ${nameOf(lv.from)}`, sheer: !!lv.sheer } : { kind: "bottom", what: lv.from, label: `the bottom of ${nameOf(lv.from)}` };
     const cutL = cuts.find((L) => on(L, cells));
     if (cutL) return { kind: "cut", what: cutL.from, label: "the sunken road" };
     const mainOn = levels.find((L) => L.elevation > 0 && on(L, main));
@@ -157,7 +157,7 @@ export function playOf(items, size, plan) {
     return { kind: "ground", what: null, label: `the ground in the ${[ns, ew].filter(Boolean).join("-") || "middle"}` };
   };
   const notes = [];
-  const cut = walk.list.filter((l) => l !== main && l.length >= PLAY.least).map(placeOf).filter((p) => !(["top", "bottom", "below"].includes(p.kind) && byId.get(p.what)?.sheer));
+  const cut = walk.list.filter((l) => l !== main && l.length >= PLAY.least).map(placeOf).filter((p) => !(["top", "bottom", "below"].includes(p.kind) && (byId.get(p.what)?.sheer || p.sheer)));
   const seen = new Set(), unique = (ps) => ps.filter((p) => { const k = `${p.kind}:${p.what ?? p.label}`; if (seen.has(k)) return false; seen.add(k); return true; });
   for (const p of unique(cut).slice(0, PLAY.list)) {
     const sh = shells.find((b) => b.from === p.what);

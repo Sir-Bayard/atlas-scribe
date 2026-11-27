@@ -239,9 +239,11 @@ export const TYPES = {
       planting: { ...oneOf(["avenue", "quincunx", "bosquets", "none"], null), only: ["park"], fallback: "its seed picks one" }, // a formal garden's trees
       // A cave or dungeon (on a battle map): rock with its open ground carved out
       openness: { ...oneOf(["tight", "medium", "open"], "medium"), only: ["cave"] }, // how much of a cave is open ground
+      light: { ...oneOf(["none", "fungus", "crystals"], "none"), only: ["cave"] }, // a chambered cave's glow: fungus or crystals along its walls, dim lights
+      water: { ...oneOf(["none", "pool", "stream", "both"], "pool"), only: ["cave"] }, // a chambered cave's water: pools in a chamber or two, a stream along a tunnel
       corridors: { ...oneOf(["narrow", "wide"], "narrow"), only: ["dungeon"] }, // a dungeon's corridors: one square wide or two
       doors: { ...oneOf(["none", "some", "all"], "some"), only: ["dungeon"] }, // doors where corridors meet rooms
-      design: { ...oneOf(["rooms", "graph", "maze"], "rooms"), only: ["dungeon"] }, // rooms: split the area and join its parts' rooms; graph: what it's for first (an entrance, a goal, a locked door and its key, a trapped short way, a secret passage, a pit), then rooms to fit (layout/dungeon.mjs)
+      design: { ...oneOf(["rooms", "graph", "maze", "chambers"], "rooms"), only: ["dungeon", "cave"] }, // a cave's chambers: chambers joined by tunnels, a daylit mouth (layout/cave.mjs); a cave without one is smoothed noise // rooms: split the area and join its parts' rooms; graph: what it's for first (an entrance, a goal, a locked door and its key, a trapped short way, a secret passage, a pit), then rooms to fit (layout/dungeon.mjs)
       theme: { ...oneOf(DUNGEON_THEMES, null), only: ["dungeon"], fallback: "its seed picks one" }, // a graph dungeon's: crypt, prison, temple, sewer, mine or vault
       scale: { ...oneOf(["lair", "complex", "sprawling", "mega"], "complex"), only: ["dungeon"] }, // a graph dungeon's size: a lair (4 to 6 rooms), a complex (8 to 12), sprawling (wings off a hub, 15 to 25), a megadungeon (a sprawling level on each of its levels)
       levels: { ...num(null, { min: 1, max: 5, integer: true }), only: ["dungeon"], fallback: "three for a megadungeon, else one" }, // a graph dungeon's levels, each a level of the scene, joined by stairs

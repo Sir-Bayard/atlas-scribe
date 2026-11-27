@@ -665,7 +665,9 @@ const DARK_TINT = { hue: 0.7138888888888889, intensity: 0, luminosity: -0.25, sa
  */
 export function battleLights(layout, sceneX, sceneY, pps, plan) {
   // (a light put out, in a ruin or under a flood, isn't a light on the scene)
-  return layout.items.filter((i) => i.kind === "light" && !i.cold && (LIGHTS[i.class] || i.own)).map((l) => {
+  // (and a cave mouth's daylight none at night)
+  const night = ["night", "dark"].includes(layout.time);
+  return layout.items.filter((i) => i.kind === "light" && !i.cold && (LIGHTS[i.class] || i.own) && !(night && i.class === "daylight")).map((l) => {
     const L = l.own ? ownLight(l.own) : LIGHTS[l.class];
     return {
       x: Math.round(sceneX + l.at[0] * pps), y: Math.round(sceneY + l.at[1] * pps),
