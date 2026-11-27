@@ -158,26 +158,29 @@ export function heightRegions(layout) {
   // as deep as the flood stands over the ground there (a hollow under it deeper, a low rise shallower): shallow
   // (difficult) under 5 ft, deep enough to swim from 5 ft
   for (const f of items.filter((i) => i.kind === "flood" && Array.isArray(i.rings) && i.rings.length)) {
+    const fl = f.sublevel ? { floor: f.floor } : {};
     const cells = W && H ? cellsOf(withHoles(clip(offDecks(f.rings))), W, H) : [];
     const by = { shallow: [], deep: [] };
     for (const [x, y] of cells) { const d = (f.depth ?? 0) - top([x + 0.5, y + 0.5], false); if (d > 0) by[d >= 5 ? "deep" : "shallow"].push([x, y]); }
     for (const kind of ["shallow", "deep"]) {
       if (!by[kind].length) continue;
       const rects = runsOf(by[kind]);
-      out.push({ kind, name: kind === "deep" ? "Floodwater (Deep, Swim)" : "Floodwater (Shallow)", polys: rects.map(([x0, y0, x1, y1]) => ({ points: [[x0, y0], [x1, y0], [x1, y1], [x0, y1]], hole: false })), squares: rects, top: f.depth ?? 0, cost: kind === "deep" ? COST.deep : COST.shallow });
+      out.push({ kind, name: kind === "deep" ? "Floodwater (Deep, Swim)" : "Floodwater (Shallow)", polys: rects.map(([x0, y0, x1, y1]) => ({ points: [[x0, y0], [x1, y0], [x1, y1], [x0, y1]], hole: false })), squares: rects, top: f.depth ?? 0, cost: kind === "deep" ? COST.deep : COST.shallow, ...fl });
     }
   }
-  // Rough ground: each square a bush, a fern or loose rock stands on, as difficult terrain (on the ground's level there)
+  // Rough ground: each square a bush, a fern or loose rock stands on, as difficult terrain (on the ground's level there,
+  // a dungeon's deeper level's on its own floor)
   const rough = new Map();
-  for (const i of items.filter((x) => x.kind === "prop" && SQUARES.rough[x.class] && Number.isFinite(x.x) && Number.isFinite(x.y) && !(x.floor > 0))) {
-    const name = SQUARES.rough[i.class], x = Math.floor(i.x), y = Math.floor(i.y);
+  for (const i of items.filter((x) => x.kind === "prop" && SQUARES.rough[x.class] && Number.isFinite(x.x) && Number.isFinite(x.y) && !(x.floor > 0) && (!x.floor || x.sublevel))) {
+    const name = SQUARES.rough[i.class], x = Math.floor(i.x), y = Math.floor(i.y), fl = i.sublevel ? i.floor : 0;
     if (x < 0 || y < 0 || (W && x >= W) || (H && y >= H)) continue;
-    if (!rough.has(name)) rough.set(name, new Map());
-    rough.get(name).set(`${x},${y}`, [x, y]);
+    const key = `${fl}|${name}`;
+    if (!rough.has(key)) rough.set(key, { name, fl, cells: new Map() });
+    rough.get(key).cells.set(`${x},${y}`, [x, y]);
   }
-  for (const [name, cells] of rough) {
+  for (const { name, fl, cells } of rough.values()) {
     const rects = runsOf([...cells.values()]);
-    out.push({ kind: "rough", rough: SQUARES.kind[name], name: `${name} (Difficult Terrain)`, polys: rects.map(([x0, y0, x1, y1]) => ({ points: [[x0, y0], [x1, y0], [x1, y1], [x0, y1]], hole: false })), squares: rects, top: null, cost: COST.rough });
+    out.push({ kind: "rough", rough: SQUARES.kind[name], name: `${name} (Difficult Terrain)`, polys: rects.map(([x0, y0, x1, y1]) => ({ points: [[x0, y0], [x1, y0], [x1, y1], [x0, y1]], hole: false })), squares: rects, top: null, cost: COST.rough, ...(fl ? { floor: fl } : {}) });
   }
   return out;
 }

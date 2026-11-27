@@ -57,8 +57,14 @@ export function finishLayout(ctx) {
   // the ground, its worn paths, the footprints and the trees kept, so it lines up with the map intact; its lights put
   // out, not taken away)
   const state = battle ? applyState(items, { plan, W, H, notes }) : "intact";
-  const play = battle ? playOf(items, [W, H], plan) : null;
-  if (play) notes.push(...play.notes);
+  // (a dungeon of levels: each level walked on its own, its notes saying which level they're about)
+  const levels = battle ? [...new Set(items.filter((i) => i.sublevel && i.kind === "rock").map((i) => i.floor))].sort((a, b) => b - a) : [];
+  const play = battle ? playOf(levels.length ? items.filter((i) => !(i.floor < 0)) : items, [W, H], plan) : null;
+  if (play) notes.push(...(levels.length ? play.notes.map((n) => ({ ...n, message: `On Level 1, ${n.message[0].toLowerCase()}${n.message.slice(1)}` })) : play.notes));
+  for (const f of levels) {
+    const lp = playOf(items.filter((i) => i.floor === f || i.kind === "ground").map((i) => (i.floor === f ? { ...i, floor: 0 } : i)), [W, H], plan);
+    notes.push(...lp.notes.map((n) => ({ ...n, message: `On Level ${1 - f}, ${n.message[0].toLowerCase()}${n.message.slice(1)}` })));
+  }
   const layout = {
     atlasScribe: LAYOUT_VERSION,
     plan: plan.id ?? null,

@@ -127,15 +127,17 @@ export async function publish({ plan, image, width, height, folder, layout = nul
       const now = level.elevation?.top ?? null, ours = now !== null && now === wasTop;
       if (battle && (now === null || ours)) top = ROOF_HEIGHT.low;
       else if (!battle && ours) top = null;
-      await scene.updateEmbeddedDocuments("Level", [{ _id: level.id, background: { src: groundSrc }, ...(top !== undefined ? { "elevation.top": top } : {}) }]);
+      // (a dungeon of levels names its first Level 1, and a map without them its own Ground back, when they're ours)
+      const deep = layout?.items?.some((i) => i.sublevel), rename = deep && level.name === "Ground" ? "Level 1" : !deep && level.name === "Level 1" ? "Ground" : null;
+      await scene.updateEmbeddedDocuments("Level", [{ _id: level.id, background: { src: groundSrc }, ...(top !== undefined ? { "elevation.top": top } : {}), ...(rename ? { name: rename } : {}) }]);
     } else {
-      await scene.createEmbeddedDocuments("Level", tagAll([{ name: "Ground", background: { src: groundSrc }, ...reach }]));
+      await scene.createEmbeddedDocuments("Level", tagAll([{ name: layout?.items?.some((i) => i.sublevel) ? "Level 1" : "Ground", background: { src: groundSrc }, ...reach }]));
       if (battle) top = ROOF_HEIGHT.low;
     }
     if (top !== undefined) await sceneById(sceneId).update({ [`flags.${MOD}.levelTop`]: top });
   } else {
     if (battle) data.flags[MOD].levelTop = ROOF_HEIGHT.low;
-    scene = await Scene.create({ ...data, _id: id, name: freeSceneName(opts.name), levels: tagAll([{ name: "Ground", background: { src: groundSrc }, ...reach }]) }, { keepId: true });
+    scene = await Scene.create({ ...data, _id: id, name: freeSceneName(opts.name), levels: tagAll([{ name: layout?.items?.some((i) => i.sublevel) ? "Level 1" : "Ground", background: { src: groundSrc }, ...reach }]) }, { keepId: true });
     if (!scene) throw new Error("AtlasScribe: Foundry didn't create the scene");
     sceneId = scene.id;
     created = true;
@@ -152,7 +154,9 @@ export async function publish({ plan, image, width, height, folder, layout = nul
       onProgress(0.8, "Placing the floors");
       // (a castle's 20 ft level is its wall walk as well as its buildings' floors at that height)
       const walk = layout?.items?.some((i) => i.kind === "wall" && i.curtain);
-      levelOf = await syncLevels(sceneId, image.levels, groundSrc, walk ? { 2: "Wall Walk" } : {}, tagAll);
+      // (a dungeon's deeper levels named Level 2 and down)
+      const deep = layout?.items?.some((i) => i.sublevel);
+      levelOf = await syncLevels(sceneId, image.levels, groundSrc, walk ? { 2: "Wall Walk" } : deep ? { "-1": "Level 2", "-2": "Level 3", "-3": "Level 4", "-4": "Level 5" } : {}, tagAll);
       // (a map given by its path brings no floor images: a scene without its floors' levels gets only the ground's)
       if (!levelOf && !Array.isArray(image.levels) && layout?.items?.some((i) => i.kind === "stairs")) warnings.push("This battle map's floors above and below the ground weren't made: they come only with a map rendered for the scene, so only the ground's walls, furniture and lights were placed.");
     } catch (e) {
@@ -453,7 +457,7 @@ export async function publish({ plan, image, width, height, folder, layout = nul
   // Its stories (M3): a pin only the GM sees at each, opening its line in a GM-only journal entry for the map
   let stories = 0;
   if (layout && battle) {
-    try { stories = await storyNotes(layout, sceneById(sceneId), plan, levelOf?.get(0) ?? null); } catch (e) { warnings.push(`The stories' pins couldn't all be placed (${e.message}); their lines are in the map's notes.`); }
+    try { stories = await storyNotes(layout, sceneById(sceneId), plan, levelOf?.get(0) ?? null, levelOf); } catch (e) { warnings.push(`The stories' pins couldn't all be placed (${e.message}); their lines are in the map's notes.`); }
   }
 
   onProgress(1, "Published");
@@ -636,7 +640,8 @@ export function battleLights(layout, sceneX, sceneY, pps, plan) {
     const L = l.own ? ownLight(l.own) : LIGHTS[l.class];
     return {
       x: Math.round(sceneX + l.at[0] * pps), y: Math.round(sceneY + l.at[1] * pps),
-      elevation: Math.max(l.elevation ?? 0, 0),
+      // (a light on a floor below the ground at that floor's height, inside its level; else never below the ground)
+      elevation: l.floor < 0 ? Math.max(l.elevation ?? 0, l.floor * FLOOR_FT) : Math.max(l.elevation ?? 0, 0),
       walls: true, vision: false,
       config: { bright: L.bright, dim: L.dim, color: L.color, alpha: L.alpha, attenuation: 0.6, luminosity: L.luminosity ?? 0.5, animation: { ...L.animation, reverse: false }, darkness: { min: L.dark ? LIT_FROM : 0, max: 1 } },
       locked: true,
@@ -685,7 +690,7 @@ export function planZones(layout, sceneX, sceneY, pps, plan) {
       behaviors,
       locked: true,
       flags: { [MOD]: { built: plan, kind: "zone", zone: z.class, note: z.note ?? "" } },
-      _floor: 0,
+      _floor: z.floor ?? 0,
     };
   });
 }
@@ -790,12 +795,12 @@ export function battleWalls(layout, sceneX, sceneY, pps, plan) {
     for (let k = 1; k < w.path.length; k++) out.push({ ...fenceOnly, c: c(w.path[k - 1], w.path[k]), flags: flags("water-gate") });
   // A cave's or dungeon's rock walls (nothing passes or sees through), and a dungeon's doors
   for (const w of layout.items.filter((i) => i.kind === "rockwall" && Array.isArray(i.path)))
-    for (let k = 1; k < w.path.length; k++) out.push({ c: c(w.path[k - 1], w.path[k]), move: M.NORMAL, sight: S.NORMAL, light: S.NORMAL, sound: S.NORMAL, flags: flags("rock-wall") });
+    for (let k = 1; k < w.path.length; k++) out.push({ c: c(w.path[k - 1], w.path[k]), move: M.NORMAL, sight: S.NORMAL, light: S.NORMAL, sound: S.NORMAL, ...(w.floor ? { _floor: w.floor } : {}), flags: flags("rock-wall") });
   for (const d of layout.items.filter((i) => i.kind === "door" && Array.isArray(i.a) && Array.isArray(i.b)))
     // (a graph dungeon's portcullis: locked, nothing passes it but it's seen through, its grille rising when opened)
-    if (d.portcullis) out.push({ ...fenceOnly, c: c(d.a, d.b), door: D.DOOR, ds: CONST.WALL_DOOR_STATES?.LOCKED ?? 2, doorSound: "jailHeavy", animation: { type: "ascend", texture: CORE_PORTCULLIS, double: false, duration: 1500, direction: 1, flip: false, strength: 1 }, flags: flags("portcullis", doorGrid(0.3)) });
+    if (d.portcullis) out.push({ ...fenceOnly, c: c(d.a, d.b), ...(d.floor ? { _floor: d.floor } : {}), door: D.DOOR, ds: CONST.WALL_DOOR_STATES?.LOCKED ?? 2, doorSound: "jailHeavy", animation: { type: "ascend", texture: CORE_PORTCULLIS, double: false, duration: 1500, direction: 1, flip: false, strength: 1 }, flags: flags("portcullis", doorGrid(0.3)) });
     // (a graph dungeon's locked door, and its secret door, which players see as rock wall: no door art, which would show)
-    else out.push({ c: c(d.a, d.b), move: M.NORMAL, sight: S.NORMAL, light: S.NORMAL, sound: S.NORMAL, door: d.secret ? D.SECRET : D.DOOR, ...(d.locked ? { ds: CONST.WALL_DOOR_STATES?.LOCKED ?? 2 } : {}), doorSound: d.secret ? "stoneBasic" : "woodHeavy", ...(d.secret ? {} : { animation: swing(CORE_DOORS[1]) }), flags: flags(d.secret ? "secret-door" : "door", doorGrid(0.3)) });
+    else out.push({ c: c(d.a, d.b), move: M.NORMAL, sight: S.NORMAL, light: S.NORMAL, sound: S.NORMAL, ...(d.floor ? { _floor: d.floor } : {}), door: d.secret ? D.SECRET : D.DOOR, ...(d.locked ? { ds: CONST.WALL_DOOR_STATES?.LOCKED ?? 2 } : {}), doorSound: d.secret ? "stoneBasic" : "woodHeavy", ...(d.secret ? {} : { animation: swing(CORE_DOORS[1]) }), flags: flags(d.secret ? "secret-door" : "door", doorGrid(0.3)) });
   for (const y of layout.items.filter((i) => i.kind === "surface" && i.class === "backyard")) {
     const f3 = layout.items.find((i) => i.id === y.id + "-f3"), f4 = layout.items.find((i) => i.id === y.id + "-f4");
     if (f3 && f4) out.push({ ...fenceOnly, c: c(f3.path.at(-1), f4.path[0]), door: D.DOOR, doorSound: "woodBasic",
@@ -820,7 +825,7 @@ export function battleWalls(layout, sceneX, sceneY, pps, plan) {
  * AtlasScribe placed (for any plan) is replaced. A story taken out loses its page and its pins on every scene; the
  * entry goes once no story is left and no scene has a pin of it. Returns the pins placed.
  */
-export async function storyNotes(layout, scene, plan, level = null) {
+export async function storyNotes(layout, scene, plan, level = null, levelOf = null) {
   const key = plan.id ?? `scene:${scene.id}`, list = layout.items.filter((i) => i.kind === "story" && Array.isArray(i.at));
   const flagged = (d) => isObj(d.flags?.[MOD]) && "story" in d.flags[MOD];
   const ofPlan = (d) => flagged(d) && d.flags[MOD].story === key;
@@ -846,7 +851,9 @@ export async function storyNotes(layout, scene, plan, level = null) {
   if (list.length) {
     const { sceneX, sceneY } = scene.dimensions, pps = plan.output.pxPerSquare;
     const byStory = new Map(entry.pages.filter(ofPlan).map((p) => [p.flags[MOD].at, p.id]));
-    notes = list.map((st) => ({ entryId: entry.id, pageId: byStory.get(st.id) ?? null, x: Math.round(sceneX + st.at[0] * pps), y: Math.round(sceneY + st.at[1] * pps), text: st.name || "Story", iconSize: 40, fontSize: 20, global: false, texture: { src: "icons/svg/book.svg" }, ...(level ? { levels: [level] } : {}), flags: { [MOD]: { story: key, at: st.id } } }));
+    // (a pin on a dungeon's deeper level on that level, left out when the scene has no level for it)
+    const levelFor = (st) => (st.floor ? levelOf?.get(st.floor) ?? null : level);
+    notes = list.filter((st) => !st.floor || levelFor(st)).map((st) => ({ entryId: entry.id, pageId: byStory.get(st.id) ?? null, x: Math.round(sceneX + st.at[0] * pps), y: Math.round(sceneY + st.at[1] * pps), text: st.name || "Story", iconSize: 40, fontSize: 20, global: false, texture: { src: "icons/svg/book.svg" }, ...(levelFor(st) ? { levels: [levelFor(st)] } : {}), flags: { [MOD]: { story: key, at: st.id } } }));
     await scene.createEmbeddedDocuments("Note", notes);
   }
   if (here.length) await scene.deleteEmbeddedDocuments("Note", here);
@@ -931,6 +938,8 @@ const CELLAR_DARK = 0.55;
 const FLOOR_FT = FLOORS.height;
 /** A floor's level's name. */
 // (counted as American floors are: the ground floor is the first)
+/** A floor's image file beside the map: a cellar's, a dungeon's deeper level's (level-2 and down), a floor above's. */
+export const levelFile = (floor) => `${floor === -1 ? "cellar" : floor < 0 ? `level-${1 - floor}` : `floor-${floor}`}.webp`;
 const FLOOR_NAMES = { "-1": "Cellar", 1: "Second Floor", 2: "Third Floor", 3: "Fourth Floor" };
 
 /**
@@ -1038,7 +1047,7 @@ export function battleHeights(layout, sceneX, sceneY, pps, plan, rules = CORE) {
     behaviors: (typeof rules?.heightBehaviors === "function" ? rules.heightBehaviors(r, { core: () => core(r) }) : undefined) ?? core(r),
     locked: true,
     flags: { [MOD]: { built: plan, kind: r.kind, elevation: r.elevation ?? null, order: r.order ?? null, over: !!r.over, style: r.style ?? null, lines: (r.lines ?? []).map((l) => pts(l)), alone: !!r.alone, climb: r.climb ?? null } },
-    _floor: 0,
+    _floor: r.floor ?? 0,
   }));
 }
 

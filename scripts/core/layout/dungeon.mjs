@@ -22,12 +22,12 @@ export const LOOPS = ["lock", "hazard", "secret", "drop"];
  * FURNITURE): entrance, guard, key, goal, side rooms (shrine, store, cells, quarters).
  */
 const ROLE_ROOMS = {
-  crypt: { entrance: "Entry Stair", guard: "Ossuary", key: "Priest's Niche", goal: "Tomb of the First", shrine: "Chapel of Rest", store: "Charnel Store", cells: "Burial Niches", quarters: "Mourners' Room" },
-  prison: { entrance: "Gatehouse", guard: "Warders' Room", key: "Keyroom", goal: "The Oubliette", shrine: "Chapel", store: "Storeroom", cells: "Cell Block", quarters: "Guards' Bunks" },
-  temple: { entrance: "Narthex", guard: "Temple Guard", key: "Sacristy", goal: "Inner Sanctum", shrine: "Side Chapel", store: "Vestry", cells: "Cloister Cells", quarters: "Priests' Quarters" },
-  sewer: { entrance: "Outfall", guard: "Sluice Room", key: "Toshers' Den", goal: "The Cistern", shrine: "Drowned Shrine", store: "Junk Heap", cells: "Overflow Vaults", quarters: "Squatters' Room" },
-  mine: { entrance: "Adit Mouth", guard: "Lamp Room", key: "Foreman's Office", goal: "The Deep Seam", shrine: "Miners' Shrine", store: "Ore Store", cells: "Worked-Out Stopes", quarters: "Bunkhouse" },
-  vault: { entrance: "Antechamber", guard: "Guard Hall", key: "Warden's Office", goal: "The Strongroom", shrine: "Shrine of Locks", store: "Strong Store", cells: "Coffers", quarters: "Guards' Bunks" },
+  crypt: { entrance: "Entry Stair", guard: "Ossuary", key: "Priest's Niche", goal: "Tomb of the First", shrine: "Chapel of Rest", store: "Charnel Store", cells: "Burial Niches", quarters: "Mourners' Room", lair: "Sealed Tomb", descent: "The Lower Stair", arrival: "Stair Foot" },
+  prison: { entrance: "Gatehouse", guard: "Warders' Room", key: "Keyroom", goal: "The Oubliette", shrine: "Chapel", store: "Storeroom", cells: "Cell Block", quarters: "Guards' Bunks", lair: "Warden's Hall", descent: "The Pit Stair", arrival: "Stair Foot" },
+  temple: { entrance: "Narthex", guard: "Temple Guard", key: "Sacristy", goal: "Inner Sanctum", shrine: "Side Chapel", store: "Vestry", cells: "Cloister Cells", quarters: "Priests' Quarters", lair: "Reliquary", descent: "The Undercroft Stair", arrival: "Undercroft" },
+  sewer: { entrance: "Outfall", guard: "Sluice Room", key: "Toshers' Den", goal: "The Cistern", shrine: "Drowned Shrine", store: "Junk Heap", cells: "Overflow Vaults", quarters: "Squatters' Room", lair: "Rat King's Nest", descent: "The Deep Drain", arrival: "Drain Foot" },
+  mine: { entrance: "Adit Mouth", guard: "Lamp Room", key: "Foreman's Office", goal: "The Deep Seam", shrine: "Miners' Shrine", store: "Ore Store", cells: "Worked-Out Stopes", quarters: "Bunkhouse", lair: "Flooded Stope", descent: "The Shaft Head", arrival: "Shaft Bottom" },
+  vault: { entrance: "Antechamber", guard: "Guard Hall", key: "Warden's Office", goal: "The Strongroom", shrine: "Shrine of Locks", store: "Strong Store", cells: "Coffers", quarters: "Guards' Bunks", lair: "Treasury", descent: "The Lower Gate", arrival: "Gate Landing" },
 };
 /** The names the halls of the main way take, in order, by theme. */
 const HALLS = {
@@ -40,7 +40,7 @@ const HALLS = {
 };
 /** The furniture by role, along the room's walls (alongWalls): pieces the art has. */
 const ROLE_FURNITURE = {
-  entrance: [], guard: ["table.square", "bench", "weapon.rack", "barrel"], key: ["desk", "chair", "chest", "shelf"], goal: ["chest", "chest", "altar"],
+  entrance: [], arrival: [], guard: ["table.square", "bench", "weapon.rack", "barrel"], key: ["desk", "chair", "chest", "shelf"], goal: ["chest", "chest", "altar"], lair: ["chest", "bed.single", "barrel"], descent: [],
   shrine: ["altar", "pew", "pew", "candles"], store: ["crate", "barrel", "crate", "shelf.goods", "barrel"], cells: ["bed.single", "bed.single", "bed.single", "chest"], quarters: ["bed.single", "bed.single", "table.square", "chest", "barrel"],
 };
 /** A theme's own touch on its rooms: what its goal holds, and pieces its side rooms trade for theirs. */
@@ -53,7 +53,66 @@ const THEME_FURNITURE = {
   vault: { goal: ["chest", "chest", "chest", "chest", "shelf.goods"] },
 };
 /** The room kind an interior floor paints for a role (rooms.mjs ROOMS kinds). */
-const ROLE_KIND = { entrance: "hall", guard: "armory", key: "office", goal: "hall", shrine: "nave", store: "store", cells: "bunks", quarters: "bunks" };
+const ROLE_KIND = { entrance: "hall", arrival: "hall", guard: "armory", key: "office", goal: "hall", lair: "hall", descent: "hall", shrine: "nave", store: "store", cells: "bunks", quarters: "bunks" };
+
+/** A deeper level's theme by the one above: a dungeon changes its character going down. */
+export const DEEPER = { crypt: "vault", temple: "crypt", prison: "crypt", sewer: "mine", mine: "mine", vault: "vault" };
+
+/**
+ * A dungeon's size: Lair (a short main way, a side room), Complex (one main way with its loops and side rooms),
+ * Sprawling (wings off a hub, each with its own lock, key and loops), Megadungeon (a sprawling level on each of its
+ * levels). main: the main way's rooms (a wing's for sprawling); wings: 0 for one main way.
+ */
+export const SCALES = {
+  lair: { main: 4, sides: 1, wings: 0, rooms: [4, 6] },
+  complex: { main: 6, sides: null, wings: 0, rooms: [8, 12] },
+  sprawling: { main: 5, sides: 1, wings: 3, rooms: [15, 25] },
+  mega: { main: 5, sides: 1, wings: 3, rooms: [15, 25] },
+};
+
+/**
+ * A level of wings off a hub (Sprawling, Megadungeon): the hub is the entrance (or a level's arrival from the stair
+ * above); each wing a main way of m rooms out from it, its far room behind a locked door (the last wing's the goal,
+ * the others' lairs worth guarding), the key to each wing in a room off another wing's way, so a party goes out and
+ * back; a trapped short way in each wing long enough; a secret passage from deep in one wing back to the hub; a side
+ * room in each wing;
+ * a pit from one side room dropping one way into another wing.
+ */
+export function wingGraph(r, { wings = 3, m = 5, sides = 1, entrance = "entrance" } = {}) {
+  const nodes = [], edges = [];
+  const add = (role, main = null, wing = null) => { const id = `n${nodes.length}`; nodes.push({ id, role, main, wing }); return id; };
+  const hub = add(entrance, 0);
+  const ways = [];
+  for (let w = 0; w < wings; w++) {
+    const way = [hub];
+    for (let k = 1; k < m; k++) way.push(add(k === m - 1 ? (w === wings - 1 ? "goal" : "lair") : k === 1 ? "guard" : "hall", w === wings - 1 ? k : null, w));
+    for (let k = 1; k < m; k++) edges.push({ a: way[k - 1], b: way[k], kind: k === m - 1 ? "locked" : "open" });
+    ways.push(way);
+  }
+  // (each wing's key off another wing's way, before that wing's lock)
+  for (let w = 0; w < wings; w++) {
+    const other = ways[(w + wings - 1) % wings], from = other[1 + r.int(Math.max(1, m - 3))];
+    const key = add("key", null, (w + wings - 1) % wings);
+    nodes[nodes.length - 1].keyFor = w;
+    edges.push({ a: from, b: key, kind: "open" });
+  }
+  // (a trapped short way in each wing of five rooms or more)
+  for (const way of ways) if (m >= 5) { const i = 1 + r.int(m - 4); edges.push({ a: way[i], b: way[i + 2], kind: "hazard" }); }
+  // (a secret passage from one wing's room before its lock back to the hub)
+  if (m >= 4) { const a = r.int(wings); edges.push({ a: ways[a][m - 2], b: hub, kind: "secret" }); }
+  const pool = ["shrine", "store", "cells", "quarters"];
+  const sideIds = [];
+  for (let w = 0; w < wings; w++) for (let k = 0; k < sides; k++) {
+    const role = pool[r.int(pool.length)], at = ways[w][1 + r.int(Math.max(1, m - 2))], id = add(role, null, w);
+    edges.push({ a: at, b: id, kind: "open" }); sideIds.push({ id, w });
+  }
+  // (a pit from one side room dropping one way into another wing's hall)
+  if (sideIds.length && wings >= 2) {
+    const s = sideIds[r.int(sideIds.length)], to = ways[(s.w + 1) % wings];
+    edges.push({ a: s.id, b: to[Math.min(m - 2, 2)], kind: "drop" });
+  }
+  return { nodes, edges, wings };
+}
 
 /**
  * The mission graph: { nodes: [{ id, role, main (its place on the main way, or null) }], edges: [{ a, b, kind }] }.
@@ -96,14 +155,19 @@ export function missionGraph(r, n = 6, { sides: few = null } = {}) {
  * corridors: [{ a, b, kind, cells: [[i, j]] }] (squares a corridor runs through), doors: [{ a, b, kind, room }],
  * zones: [{ poly, name, note, class }] (a hazard's trapped stretch, a pit), rubble: [[x, y]] (a fallen roof's squares),
  * theme, notes, roomNotes: { [room id]: notes about it }, missing: loops that couldn't be laid }, or null when it doesn't fit (its rooms, or a corridor of its open or locked ways). outside: a Set of
- * squares ("x,y") off the area, kept clear (an area that isn't a plain box).
+ * squares ("x,y") off the area, kept clear (an area that isn't a plain box). below: a level with one above it, its
+ * entrance the foot of the stair down (arrival); above: a level with one below it, its goal the head of that stair
+ * (descent). anchor: a point [x, y] the entrance room must hold (the foot of the stair from above): its cell is the one
+ * holding it, the grid not spread.
  */
-export function layDungeon(graph, box, r, { theme, wide = false, outside = null } = {}) {
+export function layDungeon(graph, box, r, { theme, wide = false, outside = null, below = false, above = false, anchor = null } = {}) {
   const [bx0, by0, bx1, by1] = box.map(Math.round);
   const W = bx1 - bx0, H = by1 - by0;
   const n = graph.nodes.length;
   // A grid of cells, one room in each; as square as the box, with a cell or two to spare
-  let cols = Math.max(2, Math.round(Math.sqrt((n * 1.4 * W) / H))), rows = Math.max(2, Math.ceil((n * 1.4) / cols));
+  // (more to spare under an anchor, where the entrance's cell is fixed and may be at the edge)
+  const spare = anchor ? 1.8 : 1.4;
+  let cols = Math.max(2, Math.round(Math.sqrt((n * spare * W) / H))), rows = Math.max(2, Math.ceil((n * spare) / cols));
   const cw = Math.floor(W / cols), ch = Math.floor(H / rows);
   if (cw < 7 || ch < 7) { cols = Math.max(2, Math.floor(W / 7)); rows = Math.max(2, Math.floor(H / 7)); }
   const CW = Math.floor(W / cols), CH = Math.floor(H / rows);
@@ -118,7 +182,8 @@ export function layDungeon(graph, box, r, { theme, wide = false, outside = null 
   for (let tries = 0; tries < 40 && !cellOf; tries++) {
     const at = new Map(), used = new Set(), key = (i, j) => `${i},${j}`;
     const start = graph.nodes[0].id, edge = r.int(4);
-    const si = edge === 0 ? 0 : edge === 1 ? cols - 1 : r.int(cols), sj = edge === 2 ? 0 : edge === 3 ? rows - 1 : r.int(rows);
+    let si = edge === 0 ? 0 : edge === 1 ? cols - 1 : r.int(cols), sj = edge === 2 ? 0 : edge === 3 ? rows - 1 : r.int(rows);
+    if (anchor) { si = Math.max(0, Math.min(cols - 1, Math.floor((anchor[0] - bx0) / CW))); sj = Math.max(0, Math.min(rows - 1, Math.floor((anchor[1] - by0) / CH))); }
     at.set(start, [si, sj]); used.add(key(si, sj));
     const queue = [start];
     let ok = true;
@@ -144,27 +209,52 @@ export function layDungeon(graph, box, r, { theme, wide = false, outside = null 
   // centered: a dungeon that keeps to one side of the map leaves the rest blank rock)
   const ci = [...cellOf.values()].map((c) => c[0]), cj = [...cellOf.values()].map((c) => c[1]);
   const i0 = Math.min(...ci), j0 = Math.min(...cj), uc = Math.max(...ci) - i0 + 1, ur = Math.max(...cj) - j0 + 1;
-  const cw2 = Math.min(Math.floor(W / uc), Math.round(CW * 1.4)), ch2 = Math.min(Math.floor(H / ur), Math.round(CH * 1.4));
-  const gx = bx0 + Math.floor((W - uc * cw2) / 2), gy = by0 + Math.floor((H - ur * ch2) / 2);
+  // (with an anchor the grid stays where it is, so the entrance's cell holds the anchor)
+  const cw2 = anchor ? CW : Math.min(Math.floor(W / uc), Math.round(CW * 1.4)), ch2 = anchor ? CH : Math.min(Math.floor(H / ur), Math.round(CH * 1.4));
+  const gx = anchor ? bx0 + i0 * CW : bx0 + Math.floor((W - uc * cw2) / 2), gy = anchor ? by0 + j0 * CH : by0 + Math.floor((H - ur * ch2) / 2);
   // Rooms: a size in their cell by role (the goal the largest), a shape by role and theme
   const rooms = [];
   let hallN = 0;
+  const hallOf = {};
   for (const x of graph.nodes) {
     const [i, j] = [cellOf.get(x.id)[0] - i0, cellOf.get(x.id)[1] - j0];
     // (the goal the biggest room; none over ROOM_MOST squares across, however big the map)
-    const big = x.role === "goal" ? 1.05 : x.role === "entrance" || x.role === "cells" || x.role === "hall" ? 0.85 : 0.78;
+    const big = x.role === "goal" ? 1.05 : x.role === "lair" ? 0.95 : x.role === "entrance" || x.role === "cells" || x.role === "hall" ? 0.85 : 0.78;
     const most = x.role === "goal" ? ROOM_MOST + 2 : ROOM_MOST;
     // (a room kept a corridor's width and a square in from its cell's edges, so a way and its clearance pass between)
     const m = wide ? 2 : 1;
     const size = (C, c2) => Math.max(Math.min(5, c2 - 2 * m), Math.min(c2 - 2 * m, most, Math.round(((C + c2) / 2 - 2) * (big - 0.08 + r.next() * 0.16))));
     const w = size(CW, cw2), h = size(CH, ch2);
-    const ox = gx + i * cw2 + m + r.int(Math.max(1, cw2 - 2 * m - w + 1)), oy = gy + j * ch2 + m + r.int(Math.max(1, ch2 - 2 * m - h + 1));
+    let ox = gx + i * cw2 + m + r.int(Math.max(1, cw2 - 2 * m - w + 1)), oy = gy + j * ch2 + m + r.int(Math.max(1, ch2 - 2 * m - h + 1));
+    // (the entrance over the anchor, as near as its cell lets it, with a square of floor around it)
+    if (anchor && x.id === graph.nodes[0].id) {
+      const fit = (o, a, len, lo, hi) => Math.max(lo, Math.min(hi - len, Math.max(Math.floor(a) + 2 - len, Math.min(o, Math.floor(a) - 1))));
+      ox = fit(ox, anchor[0], w, gx + i * cw2 + m, gx + (i + 1) * cw2 - m); oy = fit(oy, anchor[1], h, gy + j * ch2 + m, gy + (j + 1) * ch2 - m);
+    }
     const rect = [ox, oy, ox + w, oy + h];
     const shape = shapeFor(x.role, theme, w, h, r);
-    const name = x.role === "hall" ? HALLS[theme]?.[hallN++] ?? `Hall ${hallN}` : ROLE_ROOMS[theme]?.[x.role] ?? roleName(x.role);
+    // (a wing's halls named afresh, each wing's names told apart below)
+    const hn = x.role !== "hall" ? 0 : x.wing != null ? (hallOf[x.wing] = (hallOf[x.wing] ?? -1) + 1) : hallN++;
+    const as = x.role === "goal" && above ? "descent" : x.role === "entrance" && below ? "arrival" : x.role;
+    const name = x.role === "hall" ? HALLS[theme]?.[hn] ?? `Hall ${hn + 1}` : ROLE_ROOMS[theme]?.[as] ?? roleName(as);
     // (a big hall now and then held up by pillars of the rock left standing, in a row or two, clear of its walls)
     const pillars = x.role === "hall" && shape === "rect" && w >= 7 && h >= 5 && r.chance(PILLARED[theme] ?? 0.4) ? pillarsIn(rect) : [];
-    rooms.push({ id: x.id, role: x.role, name, rect, shape, poly: roomPoly(rect, shape), ...(pillars.length ? { pillars } : {}) });
+    rooms.push({ id: x.id, role: x.role, name, rect, shape, poly: roomPoly(rect, shape), ...(as !== x.role ? { as } : {}), ...(x.wing != null ? { wing: x.wing } : {}), ...(pillars.length ? { pillars } : {}) });
+  }
+  // (a wing's rooms named for where the wing lies from the hub, East Ossuary and West Ossuary, the goal alone as it is)
+  if (graph.wings) {
+    const hub = rooms.find((q) => q.role === "entrance" || q.role === "arrival"), mid = (q) => [(q.rect[0] + q.rect[2]) / 2, (q.rect[1] + q.rect[3]) / 2];
+    const words = {}, used = new Set();
+    for (let w = 0; w < graph.wings; w++) {
+      const mine = rooms.filter((q) => q.wing === w);
+      if (!mine.length) continue;
+      const c = mine.map(mid).reduce((t, p) => [t[0] + p[0] / mine.length, t[1] + p[1] / mine.length], [0, 0]), h = mid(hub);
+      const a = Math.atan2(c[1] - h[1], c[0] - h[0]), k = ((Math.round(a / (Math.PI / 4)) % 8) + 8) % 8;
+      let word = COMPASS[k];
+      for (let n2 = 2; used.has(word); n2++) word = `${COMPASS[k]} ${["", "", "Second", "Third", "Fourth"][n2] ?? n2}`;
+      used.add(word); words[w] = word;
+    }
+    for (const q of rooms) if (q.wing != null && q.role !== "goal") q.name = /^The /.test(q.name) ? `The ${words[q.wing]} ${q.name.slice(4)}` : `${words[q.wing]} ${q.name}`;
   }
   // (the goal the most floor: a room with as much, a cross's or alcoves' lost corners counted, made a square smaller
   // along its longer way until it has less, never under five squares)
@@ -191,7 +281,7 @@ export function layDungeon(graph, box, r, { theme, wide = false, outside = null 
   for (const [id, ring] of ringOf) for (const k of ring) { rings.add(k); owners.set(k, [...(owners.get(k) ?? []), id]); }
   if (outside && rooms.some((q) => [...ringOf.get(q.id)].some((k) => outside.has(k)) || q.poly.some(([x, y]) => outside.has(sqKey(Math.min(Math.floor(x), q.rect[2] - 1), Math.min(Math.floor(y), q.rect[3] - 1)))))) return null;
   const corridors = [], doors = [], zones = [], notes = [], rubble = [];
-  let missing = 0;
+  let missing = 0, lostTraps = 0;
   // (each note also kept by the rooms it's about, for their pins)
   const roomNotes = Object.fromEntries(rooms.map((q) => [q.id, []]));
   const say = (text, ...ids) => { notes.push(text); for (const id of ids) roomNotes[id]?.push(text); };
@@ -204,7 +294,9 @@ export function layDungeon(graph, box, r, { theme, wide = false, outside = null 
   const exitsUsed = new Map(rooms.map((q) => [q.id, []]));
   const ctx = { sqKey, ringOf, inBox, rings, owners, outside, box: [bx0, by0, bx1, by1], wide: wideness, exitsUsed };
   // The ways the dungeon needs first (open and locked), then its loops, each clear of every other way; a drop is a pit
-  const order = [...graph.edges.filter((e) => e.kind === "open" || e.kind === "locked"), ...graph.edges.filter((e) => e.kind === "hazard" || e.kind === "secret"), ...graph.edges.filter((e) => e.kind === "drop")];
+  // (a level of wings lays its secret passage before its trapped ways, which laid first leave it little room)
+  const loops = graph.wings ? ["secret", "hazard"] : ["hazard|secret"];
+  const order = [...graph.edges.filter((e) => e.kind === "open" || e.kind === "locked"), ...loops.flatMap((k) => graph.edges.filter((e) => k.split("|").includes(e.kind))), ...graph.edges.filter((e) => e.kind === "drop")];
   // (the walk in squares between two rooms over their floors and the open and locked ways laid so far)
   const walk = (A, B) => {
     const floor = new Set();
@@ -248,6 +340,8 @@ export function layDungeon(graph, box, r, { theme, wide = false, outside = null 
     }
     // (a way the dungeon needs that can't be laid: this layout won't do; a loop that can't is left out, with a note)
     if (!path && !loop) return null;
+    // (a level of wings counts its missing trapped ways and says them once, below)
+    if (!path && graph.wings && e.kind === "hazard") { missing++; lostTraps++; continue; }
     if (!path) { missing++; say(`${long ? `A way between ${the(A.name)} and ${the(B.name)} clear of the others would be no shorter than the one there` : `No way clear of the others was found between ${the(A.name)} and ${the(B.name)}`}, so ${e.kind === "secret" ? "there's no secret passage" : "there's no trapped short way"}.`, A.id, B.id); continue; }
     corridors.push({ a: e.a, b: e.b, kind: e.kind, cells: path.cells, wide: wideness });
     spread(path.cells, wideness, apart);
@@ -281,12 +375,20 @@ export function layDungeon(graph, box, r, { theme, wide = false, outside = null 
   }
   // The GM's notes on what the loops mean
   if (!graph.edges.some((e) => e.kind === "hazard" || e.kind === "secret")) say("Its main way is too short for a trapped short way or a secret passage.");
-  const lockE = graph.edges.find((e) => e.kind === "locked"), keyN = graph.nodes.find((x) => x.role === "key");
-  if (lockE && keyN) say(`The ${PORTCULLIS.has(theme) ? "portcullis" : "door"} into ${the(roomById.get(lockE.b).name)} is locked; its key is in ${the(roomById.get(keyN.id).name)}.`, lockE.b, keyN.id);
+  if (lostTraps) say(lostTraps === graph.wings ? "No wing has a trapped short way: none would be shorter than the way there and clear of the others." : `${["", "One wing has", "Two wings have", "Three wings have", "Four wings have"][lostTraps] ?? "Some wings have"} no trapped short way: none would be shorter than the way there and clear of the others.`);
+  // (each locked door and where its key is: a wing's key by the wing it opens)
+  for (const lockE of graph.edges.filter((e) => e.kind === "locked")) {
+    const wing = graph.nodes.find((x) => x.id === lockE.b).wing;
+    const keyN = graph.nodes.find((x) => x.role === "key" && (wing == null || x.keyFor === wing));
+    if (keyN) say(`The ${PORTCULLIS.has(theme) ? "portcullis" : "door"} into ${the(roomById.get(lockE.b).name)} is locked; its key is in ${the(roomById.get(keyN.id).name)}.`, lockE.b, keyN.id);
+  }
   const sec = graph.edges.find((e) => e.kind === "secret");
   if (sec && corridors.some((c) => c.kind === "secret")) say(`A secret door in ${the(roomById.get(sec.a).name)} opens on a hidden passage back to ${the(roomById.get(sec.b).name)}.`, sec.a, sec.b);
   return { rooms, corridors, doors, zones, rubble, theme, notes, roomNotes, missing };
 }
+
+/** The eight ways a wing can lie from the hub, east first and turning clockwise on the map (y down). */
+const COMPASS = ["East", "Southeast", "South", "Southwest", "West", "Northwest", "North", "Northeast"];
 
 /** How often a big hall is pillared, by theme; the themes whose locked way is a portcullis, and whose roofs fall in. */
 const PILLARED = { temple: 0.8, mine: 0.7, crypt: 0.5, vault: 0.5, sewer: 0.3, prison: 0.2 };
@@ -321,10 +423,13 @@ function shapeFor(role, theme, w, h, r) {
   if (role === "shrine") return theme === "temple" || theme === "crypt" ? "apse" : w >= 5 && h >= 5 ? "round" : "rect";
   if (role === "goal") return theme === "temple" ? "cross" : theme === "crypt" || theme === "vault" ? "alcoves" : theme === "mine" ? "round" : r.chance(0.5) ? "cross" : "alcoves";
   if (role === "cells" && theme === "crypt") return "alcoves";
+  if (role === "lair") return w >= 5 && h >= 5 && r.chance(0.5) ? "round" : "rect";
   return "rect";
 }
+/** A role's name in a theme (a goal's, an arrival's), as a room of that role is named. */
+export const nameOf = (role, theme) => ROLE_ROOMS[theme]?.[role] ?? roleName(role);
 /** A role's name when the theme has none. */
-const roleName = (role) => ({ entrance: "Entrance", guard: "Guard Room", key: "Key Room", goal: "The Goal", hall: "Hall", shrine: "Shrine", store: "Store", cells: "Cells", quarters: "Quarters" })[role] ?? "Room";
+const roleName = (role) => ({ entrance: "Entrance", arrival: "Stair Foot", guard: "Guard Room", key: "Key Room", goal: "The Goal", lair: "Lair", descent: "Stairs Down", hall: "Hall", shrine: "Shrine", store: "Store", cells: "Cells", quarters: "Quarters" })[role] ?? "Room";
 
 /**
  * A room's outline from its box and shape: rect; round (an octagon a little in from the box's corners, read as round

@@ -20,6 +20,7 @@ import { pointInPolygon, distanceToPath } from "../geom.mjs";
 import { footprint } from "./battle.mjs";
 import { deckOf } from "../height.mjs";
 import { union, difference, bands } from "../lots/poly.mjs";
+import { FLOORS } from "./rooms.mjs";
 
 /** The states a plan can be in, the first the default. */
 export const STATES = ["intact", "ruined", "burned", "flooded", "deep", "market", "quiet"];
@@ -206,12 +207,24 @@ function ruin(items, r, burned, notes) {
  */
 function flood(items, W, H, depth, notes) {
   const map = [[0, 0], [W, 0], [W, H], [0, H]];
+  // (a dungeon of levels floods level by level, each over its own floor)
+  const below = [...new Set(items.filter((i) => i.kind === "rock" && i.sublevel).map((i) => i.floor))].sort((a, b) => b - a);
+  for (const f of below) {
+    const rk = items.filter((i) => i.kind === "rock" && i.floor === f && Array.isArray(i.ring) && i.ring.length >= 3);
+    const drySub = rk.flatMap((r) => difference([r.ring], (r.holes ?? []).filter((h) => h.length >= 3)));
+    const paint = drySub.length ? difference([map], union(drySub)) : [map];
+    if (!paint.length) continue;
+    items.push({ kind: "flood", id: `state/flood-level${1 - f}`, from: "state", rings: paint, paint, depth, floor: f, sublevel: true });
+    const wetHere = (p) => paint.filter((r) => pointInPolygon(p, r)).length % 2 === 1;
+    // (its lights low enough, over that floor's own height, put out)
+    for (const l of items.filter((i) => i.kind === "light" && Array.isArray(i.at) && i.floor === f && (i.elevation ?? f * FLOORS.height) - f * FLOORS.height < depth)) if (wetHere(l.at)) l.cold = true;
+  }
   const dry = [];
   for (const L of items.filter((i) => i.kind === "level" && !i.bed && (i.elevation ?? 0) >= depth)) dry.push(...L.rings.filter((r) => r.length >= 3));
   for (const b of items.filter((i) => i.kind === "building")) dry.push(footprint(b));
   for (const w of items.filter((i) => i.kind === "wall" && Array.isArray(i.path) && i.path.length >= 2 && i.class !== "cliff")) dry.push(...bands([{ path: w.path, half: Math.max(0.25, (w.thickness ?? 0.45) / 2) }]));
   for (const c of items.filter((i) => i.kind === "crossing" && i.class !== "ford" && Array.isArray(i.at))) dry.push(deckOf(c));
-  for (const rk of items.filter((i) => i.kind === "rock" && Array.isArray(i.ring) && i.ring.length >= 3)) dry.push(...difference([rk.ring], (rk.holes ?? []).filter((h) => h.length >= 3)));
+  for (const rk of items.filter((i) => i.kind === "rock" && !i.sublevel && Array.isArray(i.ring) && i.ring.length >= 3)) dry.push(...difference([rk.ring], (rk.holes ?? []).filter((h) => h.length >= 3)));
   const water = [];
   for (const w of items.filter((i) => i.kind === "water")) {
     if (Array.isArray(w.path) && w.path.length >= 2) water.push(...bands([{ path: w.path, half: Math.max(...(Array.isArray(w.widths) ? w.widths : [w.width ?? 1])) / 2 }]));
@@ -223,7 +236,7 @@ function flood(items, W, H, depth, notes) {
   items.push({ kind: "flood", id: "state/flood", from: "state", rings, paint, depth });
   // (its fires and lamps on the ground put out: the plan's own too, if under water)
   const wet = (p) => paint.filter((r) => pointInPolygon(p, r)).length % 2 === 1;
-  for (const l of items.filter((i) => i.kind === "light" && Array.isArray(i.at) && !(i.floor > 0) && (i.elevation ?? 0) < depth)) if (wet(l.at)) l.cold = true;
+  for (const l of items.filter((i) => i.kind === "light" && Array.isArray(i.at) && !(i.floor > 0) && !(i.floor < 0 && below.length) && (i.elevation ?? 0) < depth)) if (wet(l.at)) l.cold = true;
   notes?.push({ level: "info", id: null, message: `Flooded: water ${depth} ft deep over the ground outside the buildings${depth >= 5 ? " (deep enough to swim)" : " (difficult terrain; deeper over a hollow)"}; the buildings' floors stay dry.` });
 }
 

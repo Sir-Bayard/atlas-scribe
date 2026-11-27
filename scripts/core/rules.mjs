@@ -40,9 +40,9 @@ export const FOREST_SHARE = 0.25;
 
 /**
  * What kind of place a battle map is, and the places in it of another kind. Returns { scene, forest } (scene: the
- * map's own environments, urban, forest or plains; forest: the woods' outlines, in squares, when the map itself isn't
- * a forest). A map is urban when it has a district or a town wall (a castle's too), a forest when its woods cover
- * FOREST_SHARE of it, else open country. A cellar's underground and deep water's aquatic are its adapter's to add,
+ * map's own environments, underground, urban, forest or plains; forest: the woods' outlines, in squares, when the map
+ * itself isn't a forest). A cave or dungeon is underground; a map is urban when it has a district or a town wall (a
+ * castle's too), a forest when its woods cover FOREST_SHARE of it, else open country. A cellar's underground and deep water's aquatic are its adapter's to add,
  * on the cellar's level and the deep water's regions.
  */
 export function environmentsOf(plan, layout) {
@@ -58,6 +58,8 @@ export function environmentsOf(plan, layout) {
   }
   const inMap = woods.length && map ? intersect(union(woods), map) : [];
   const share = map ? areaOf(inMap) / (W * H) : 0;
+  // (a cave or dungeon is underground, its scene and every level of it)
+  if (features.some((f) => f.type === "area" && (f.class === "cave" || f.class === "dungeon"))) return { scene: ["underground"], forest: [] };
   if (urban) return { scene: ["urban"], forest: inMap };
   if (share >= FOREST_SHARE) return { scene: ["forest"], forest: [] };
   return { scene: ["plains"], forest: inMap };

@@ -243,6 +243,8 @@ export const TYPES = {
       doors: { ...oneOf(["none", "some", "all"], "some"), only: ["dungeon"] }, // doors where corridors meet rooms
       design: { ...oneOf(["rooms", "graph"], "rooms"), only: ["dungeon"] }, // rooms: split the area and join its parts' rooms; graph: what it's for first (an entrance, a goal, a locked door and its key, a trapped short way, a secret passage, a pit), then rooms to fit (layout/dungeon.mjs)
       theme: { ...oneOf(DUNGEON_THEMES, null), only: ["dungeon"], fallback: "its seed picks one" }, // a graph dungeon's: crypt, prison, temple, sewer, mine or vault
+      scale: { ...oneOf(["lair", "complex", "sprawling", "mega"], "complex"), only: ["dungeon"] }, // a graph dungeon's size: a lair (4 to 6 rooms), a complex (8 to 12), sprawling (wings off a hub, 15 to 25), a megadungeon (a sprawling level on each of its levels)
+      levels: { ...num(null, { min: 1, max: 5, integer: true }), only: ["dungeon"], fallback: "three for a megadungeon, else one" }, // a graph dungeon's levels, each a level of the scene, joined by stairs
       wear: { ...oneOf(["some", "none"], "some"), only: ["cave", "dungeon"] }, // cracks, rubble, moss and puddles on the floor
       system: { ...oneOf(["patchwork", "strips"], null), only: ["fields"] }, // a fields area's: enclosed fields or open strips; else picked from its seed
       fieldSize: num(null, { unit: "ft", min: 50, max: 5000, only: ["fields"] }), // a fields area's: about how big a field (patchwork) or furlong (strips) is

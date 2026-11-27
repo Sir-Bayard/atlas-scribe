@@ -25,7 +25,7 @@ import { shapeToPolygon, pointInPolygon, distanceToPath, segmentNearPath } from 
 /** The choices, the first of each the default. features and scatter levels as below. */
 export const BRIEF = {
   site: ["wilderness", "roadside", "street", "camp", "castle", "cave", "dungeon"],
-  size: ["medium", "small", "large"],
+  size: ["medium", "small", "large", "huge"],
   season: ["summer", "spring", "autumn", "winter"],
   time: ["day", "dawn", "dusk", "night", "dark"],
   weather: ["season", "none", "rain", "overcast", "fog", "snow"],
@@ -48,6 +48,8 @@ export const BRIEF = {
   openness: ["medium", "tight", "open"],
   corridors: ["narrow", "wide"],
   doors: ["some", "none", "all"],
+  mapSize: ["fit", "small", "medium", "large", "huge"],
+  levels: ["size", "1", "2", "3", "4", "5"],
   story: ["one", "none", "two"],
 };
 
@@ -57,7 +59,11 @@ export const BRIEF_LABELS = {
   openness: { tight: "Tight passages", medium: "Passages and chambers", open: "Wide caverns" },
   corridors: { narrow: "One square", wide: "Two squares" },
   doors: { some: "Some", none: "None", all: "Every one" },
-  size: { small: "Small (30 by 24)", medium: "Medium (45 by 34)", large: "Large (60 by 45)" },
+  size: { small: "Small (30 by 24)", medium: "Medium (45 by 34)", large: "Large (60 by 45)", huge: "Huge (80 by 60)" },
+  // (a dungeon's size names the dungeon, its map sized to hold it unless its Map Size is set)
+  dungeonSize: { small: "Lair (4 to 6 rooms)", medium: "Complex (8 to 12 rooms)", large: "Sprawling (15 to 25 rooms, in wings)", huge: "Megadungeon (levels of wings)" },
+  mapSize: { fit: "To fit the dungeon", small: "Small (30 by 24)", medium: "Medium (45 by 34)", large: "Large (60 by 45)", huge: "Huge (80 by 60)" },
+  levels: { size: "By its size", 1: "One", 2: "Two", 3: "Three", 4: "Four", 5: "Five" },
   season: { spring: "Spring", summer: "Summer", autumn: "Autumn", winter: "Winter" },
   time: { day: "Day", dawn: "Dawn", dusk: "Dusk", night: "Night (moonlit)", dark: "Dark night" },
   weather: { season: "Season's own", none: "None", rain: "Rain", overcast: "Overcast", fog: "Fog", snow: "Snow" },
@@ -99,8 +105,21 @@ const SUNKEN_FT = 10;
 const SUNKEN_ROOM = 2;
 /** A battle map's roads across, in feet: wide enough to fight on (L8). */
 export const ROAD_FT = { track: 15, highway: 25 };
+/**
+ * What a brief's plan id is worked out from: the brief, less a dungeon's map size and levels at their defaults, so a
+ * brief made before they were choices keeps its plan's id (and its plan file).
+ */
+const idOf = (b) => {
+  const { mapSize, levels, ...u } = b.underground ?? {};
+  return { ...b, underground: { ...u, ...(mapSize && mapSize !== "fit" ? { mapSize } : {}), ...(levels && levels !== "size" ? { levels } : {}) } };
+};
+
 /** The map in squares, by size. */
-export const BRIEF_SIZES = { small: [30, 24], medium: [45, 34], large: [60, 45] };
+export const BRIEF_SIZES = { small: [30, 24], medium: [45, 34], large: [60, 45], huge: [80, 60] };
+/** A dungeon's map by its size, when its Map Size is to fit: a lair's small, a complex's medium, wings' huge. */
+export const DUNGEON_MAPS = { small: "small", medium: "medium", large: "huge", huge: "huge" };
+/** A dungeon's size in its plan (an area's scale) by the brief's Size. */
+export const DUNGEON_SCALES = { small: "lair", medium: "complex", large: "sprawling", huge: "mega" };
 
 /**
  * A castle site by size, in squares: its map; its curtain wall's middle line (across, down) and where its top left
@@ -217,7 +236,7 @@ export function normalizeBrief(input = {}) {
     street: { place: oneOf(BRIEF.place, b.street?.place), quarter: oneOf(BRIEF.quarter, b.street?.quarter), neighbors: oneOf(BRIEF.neighbors, b.street?.neighbors) },
     camp: { kind: oneOf(BRIEF.camp, b.camp?.kind), tents: Number.isFinite(Number(b.camp?.tents)) && Number(b.camp.tents) > 0 ? Math.min(TENTS.most, Math.round(Number(b.camp.tents))) : null },
     castle: { towers: oneOf(BRIEF.towers, b.castle?.towers), moat: oneOf(BRIEF.moat, b.castle?.moat === true ? "moat" : b.castle?.moat), site: oneOf(BRIEF.castleSite, b.castle?.site) },
-    underground: { openness: oneOf(BRIEF.openness, b.underground?.openness), corridors: oneOf(BRIEF.corridors, b.underground?.corridors), doors: oneOf(BRIEF.doors, b.underground?.doors) },
+    underground: { openness: oneOf(BRIEF.openness, b.underground?.openness), corridors: oneOf(BRIEF.corridors, b.underground?.corridors), doors: oneOf(BRIEF.doors, b.underground?.doors), mapSize: oneOf(BRIEF.mapSize, b.underground?.mapSize), levels: oneOf(BRIEF.levels, b.underground?.levels == null ? undefined : String(b.underground.levels)) },
     name: typeof b.name === "string" ? b.name.trim() : "",
     seed,
   };
@@ -230,7 +249,10 @@ export function normalizeBrief(input = {}) {
 export function briefPlan(input = {}, opts = {}) {
   input ??= {};
   const b = normalizeBrief(input);
-  const [W, H] = b.site === "castle" ? castleFrame(b).map : BRIEF_SIZES[b.size];
+  // (a huge map is a dungeon's only: another site's is large, said below)
+  const hugeOff = b.size === "huge" && b.site !== "dungeon";
+  if (hugeOff) b.size = "large";
+  const [W, H] = b.site === "castle" ? castleFrame(b).map : b.site === "dungeon" ? BRIEF_SIZES[b.underground.mapSize === "fit" ? DUNGEON_MAPS[b.size] : b.underground.mapSize] : BRIEF_SIZES[b.size];
   // (each part from a stream of its own: adding or leaving out one, a stream say, moves only what was in its way)
   const base = rng(b.seed, "brief", b.site);
   let r = base;
@@ -240,15 +262,16 @@ export function briefPlan(input = {}, opts = {}) {
   if (input.seed !== undefined && input.seed !== null && input.seed !== "" && Number(input.seed) !== b.seed) notes.push(`The seed ${JSON.stringify(input.seed)} isn't a whole number of 1 or more, so ${b.seed} was used.`);
   for (const k of ["site", "size", "season", "time", "weather", "ground", "trees", "litter", "rocks", "brush"]) {
     const v = input[k];
-    if (v !== undefined && v !== null && v !== "" && v !== b[k]) notes.push(`"${v}" isn't a ${k} the brief knows (${BRIEF[k].join(", ")}), so ${b[k]} was used.`);
+    if (v !== undefined && v !== null && v !== "" && v !== b[k] && !(k === "size" && hugeOff)) notes.push(`"${v}" isn't a ${k} the brief knows (${BRIEF[k].join(", ")}), so ${b[k]} was used.`);
   }
   if (input.state !== undefined && input.state !== null && input.state !== "" && input.state !== (b.state ?? "intact")) notes.push(STATES.includes(input.state) ? `A ${b.site} map can't be ${STATE_NAMES[input.state].toLowerCase()} (that's for ${STATE_SITES[input.state].join(", ")}), so it's intact.` : `"${input.state}" isn't a state the brief knows (${BRIEF.state.join(", ")}), so the map is intact.`);
   notes.push(...unknownKeys(input, b));
+  if (hugeOff) notes.push(`A huge map is for a dungeon only, so this ${b.site} map is large.`);
   // A cave or dungeon: the whole map solid rock with its floor carved out (layout/underground.mjs), dark, torches at
   // its door or its mouth left to the GM
   if (b.site === "cave" || b.site === "dungeon") {
     const u = b.underground;
-    features.push({ id: b.site, type: "area", class: b.site, shape: { rect: [0, 0, W, H] }, ...(b.site === "cave" ? { openness: u.openness } : { corridors: u.corridors, doors: u.doors, design: "graph" }) });
+    features.push({ id: b.site, type: "area", class: b.site, shape: { rect: [0, 0, W, H] }, ...(b.site === "cave" ? { openness: u.openness } : { corridors: u.corridors, doors: u.doors, design: "graph", scale: DUNGEON_SCALES[b.size], ...(u.levels !== "size" ? { levels: Number(u.levels) } : {}) }) });
     return finish(b, features, notes, W, H, null, opts);
   }
   const taken = []; // (places kept clear of scatter, woods and each other: { at, r } circles, or { path, half } bands)
@@ -521,7 +544,7 @@ function finish(b, features, notes, W, H, site, opts = {}) {
     atlasScribe: PLAN_VERSION,
     // (its name, and a short mark of all its choices, so two battle maps of the same site and seed but other choices
     // don't share a file or a scene)
-    id: `battle-${b.site}-${String(name).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "map"}-${b.seed}-${hash128(JSON.stringify(b))[0].toString(36).slice(0, 4)}`,
+    id: `battle-${b.site}-${String(name).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "map"}-${b.seed}-${hash128(JSON.stringify(idOf(b)))[0].toString(36).slice(0, 4)}`,
     name,
     kind: "battle",
     seed: b.seed,
@@ -548,7 +571,7 @@ const BRIEF_KEYS = {
   street: { place: "place", quarter: "quarter", neighbors: "neighbors" },
   camp: { kind: "camp", tents: null },
   castle: { towers: "towers", moat: "moat", site: "castleSite" },
-  underground: { openness: "openness", corridors: "corridors", doors: "doors" },
+  underground: { openness: "openness", corridors: "corridors", doors: "doors", mapSize: "mapSize", levels: "levels" },
 };
 
 /**
@@ -1452,6 +1475,6 @@ function defaultName(b, site) {
   if (b.site === "street") return titleCase(`${BRIEF_LABELS.place[b.street.place]} street`);
   if (b.site === "castle") return titleCase(BRIEF_LABELS.castleSize[b.size].replace(/ \(.*$/, ""));
   if (b.site === "cave") return b.underground.openness === "open" ? "Caverns" : "Cave";
-  if (b.site === "dungeon") return "Dungeon";
+  if (b.site === "dungeon") return { small: "Lair", medium: "Dungeon", large: "Sprawling Dungeon", huge: "Megadungeon" }[b.size] ?? "Dungeon";
   return titleCase(`${BRIEF_LABELS.camp[b.camp.kind]} camp`);
 }

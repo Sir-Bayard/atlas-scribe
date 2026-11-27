@@ -606,7 +606,7 @@ export function stairFloors(st) {
 
 /** A battle map's floors other than the ground, lowest first (-1 a cellar, 1 and up above), each its own image. */
 export function floorsOf(layout) {
-  const fs = layout.items.filter((i) => i.kind === "interior" && i.floor).map((i) => i.floor);
+  const fs = layout.items.filter((i) => (i.kind === "interior" && i.floor) || (i.sublevel && i.kind === "rock")).map((i) => i.floor);
   if (layout.items.some((i) => i.kind === "wall" && i.curtain)) fs.push(CASTLE.walk);
   return [...new Set(fs)].sort((a, b) => a - b);
 }
@@ -681,10 +681,27 @@ export function rolesFor(layout) {
  *        layout, art(role, variant) -> ImageBitmap | null, progress(pct, label) }
  */
 export function paint(ctx) {
+  // (a dungeon's levels: each painted as a map of its own, from its own items)
+  if (ctx.layout.items.some((i) => i.sublevel)) ctx = { ...ctx, layout: levelView(ctx.layout, ctx.floor ?? 0), floor: 0 };
   aim(ctx.layout);
   const brush = brushOf(ctx);
   if (ctx.floor) { brush.paintFloor(ctx.floor); glowPass(brush, ctx.floor); return; }
   for (const pass of PASSES) pass(brush);
+}
+
+/**
+ * A dungeon level's own layout to paint (floor 0 its first level; -1 and down its deeper ones, their items sublevel or on
+ * that floor): the
+ * level's items on the ground floor, the rest left out; the same object for the same layout and floor.
+ */
+const views = new WeakMap();
+export function levelView(L, f) {
+  let byFloor = views.get(L);
+  if (!byFloor) views.set(L, (byFloor = new Map()));
+  // (a deeper level's items: its own, marked sublevel, and what the layout put on its floor after, as its candles' light)
+  const below = (i) => i.sublevel || i.floor < 0;
+  if (!byFloor.has(f)) byFloor.set(f, { ...L, items: L.items.filter((i) => (below(i) ? i.floor === f : f === 0 || i.kind === "ground")).map((i) => (below(i) ? { ...i, floor: 0, sublevel: false } : i)) });
+  return byFloor.get(f);
 }
 
 /**

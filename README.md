@@ -105,7 +105,7 @@ A map painted from someone's art is for your own table under that art's license.
 
 - **Any system:** Foundry's own region rules. Banks and shallow water slow walkers, and stairs change level.
 - **With Battle Map Heights on (the default):** deep water is swum, a token's elevation follows the ground, and a walker can't step off a cliff.
-- **Pathfinder Second Edition:** scenes and regions get their environment (urban, forest, plains), a walker stopped at a cliff gets an Athletics check at its Climb DC, and with PF2E Visioner fences and low walls give cover.
+- **Pathfinder Second Edition:** scenes and regions get their environment (underground, urban, forest, plains), a walker stopped at a cliff gets an Athletics check at its Climb DC, and with PF2E Visioner fences and low walls give cover.
 - **D&D Fifth Edition:** banks, slopes, shallows and ice are its own kinds of difficult terrain, the ground is laid as floors for its falling, and a walker stopped at a cliff gets an Athletics check.
 
 ## What it saves

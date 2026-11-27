@@ -133,6 +133,8 @@ export const FIELD_TEXT = {
   "area.corridors": { label: "Corridors", names: { narrow: "one square", wide: "two squares" } },
   "area.doors": { label: "Doors", names: { none: "none", some: "some", all: "every one" }, help: "Where corridors meet rooms" },
   "area.design": { label: "Design", names: { rooms: "rooms split from the ground", graph: "from what it's for" }, help: "From what it's for: an entrance, a goal behind a locked door and its key, a trapped short way, a secret passage and a pit, then rooms laid out to fit" },
+  "area.scale": { label: "Size", names: { lair: "a lair (4 to 6 rooms)", complex: "a complex (8 to 12 rooms)", sprawling: "sprawling (wings off a hub, 15 to 25 rooms)", mega: "a megadungeon (a sprawling level on each level)" }, help: "How big a dungeon designed from what it's for is: a sprawling one is wings off a hub, each with its own lock and key" },
+  "area.levels": { label: "Levels", help: "How many levels a dungeon designed from what it's for has, each a level of the scene joined by stairs (three for a megadungeon if empty)", auto: "by its size" },
   "area.theme": { label: "Theme", names: { crypt: "crypt", prison: "prison", temple: "temple", sewer: "sewer", mine: "mine", vault: "vault" }, help: "What a dungeon designed from what it's for was built as: its rooms' names, shapes and furniture", auto: "by seed" },
   "area.wear": { label: "Wear", names: { some: "cracks, rubble, moss, puddles", none: "none" } },
   "place.name": { label: "Name" },

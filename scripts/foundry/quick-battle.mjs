@@ -65,6 +65,8 @@ export function battleTabHTML() {
       <h4>Dungeon</h4>
       <p class="hint">Rooms in solid rock, joined by corridors, doors where they meet.</p>
       <div class="as-qs-two">${select("corridors", "Corridors", "corridors", b.underground.corridors)}${select("doors", "Doors", "doors", b.underground.doors)}</div>
+      <p class="hint">Its size above is the dungeon's: a lair, a complex, a sprawling dungeon in wings off a hub, or a megadungeon of several levels joined by stairs, each a level of the scene. Its map is sized to fit it unless you pick a map size.</p>
+      <div class="as-qs-two">${select("msize", "Map Size", "mapSize", b.underground.mapSize)}${select("levels", "Levels", "levels", b.underground.levels)}</div>
     </div>
     <div data-site="castle" hidden>
       <h4>Castle</h4>
@@ -85,7 +87,7 @@ export function briefFromForm(form, seed) {
     street: { place: v("place"), quarter: v("quarter"), neighbors: v("neighbors") },
     camp: { kind: v("camp"), tents: v("tents") ? Number(v("tents")) : null },
     castle: { towers: v("towers"), moat: v("moat"), site: v("csite") },
-    underground: { openness: v("openness"), corridors: v("corridors"), doors: v("doors") },
+    underground: { openness: v("openness"), corridors: v("corridors"), doors: v("doors"), mapSize: v("msize"), levels: v("levels") },
     name: v("name"), seed,
   });
 }
@@ -101,7 +103,7 @@ function setForm(form, b) {
   set("place", b.street.place); set("quarter", b.street.quarter); set("neighbors", b.street.neighbors);
   set("camp", b.camp.kind); set("tents", b.camp.tents ?? "");
   set("towers", b.castle.towers); set("moat", b.castle.moat); set("csite", b.castle.site);
-  set("openness", b.underground.openness); set("corridors", b.underground.corridors); set("doors", b.underground.doors);
+  set("openness", b.underground.openness); set("corridors", b.underground.corridors); set("doors", b.underground.doors); set("msize", b.underground.mapSize); set("levels", b.underground.levels);
   if (form.elements.name) form.elements.name.value = b.name ?? "";
 }
 
@@ -109,8 +111,12 @@ function setForm(form, b) {
 function showSite(root) {
   const site = root.querySelector('[name="b-site"]')?.value;
   for (const el of root.querySelectorAll("[data-site]")) el.hidden = el.dataset.site !== site;
-  // (a castle's size is the castle's own: a fort, a castle, a great castle, each with its map's size)
-  for (const o of root.querySelectorAll('[name="b-size"] option')) o.textContent = (site === "castle" ? BRIEF_LABELS.castleSize : BRIEF_LABELS.size)[o.value] ?? o.textContent;
+  // (a castle's size is the castle's own: a fort, a castle, a great castle, each with its map's size; a dungeon's the
+  // dungeon's; a huge map a dungeon's only)
+  const sizes = site === "castle" ? BRIEF_LABELS.castleSize : site === "dungeon" ? BRIEF_LABELS.dungeonSize : BRIEF_LABELS.size;
+  const sz = root.querySelector('[name="b-size"]');
+  for (const o of root.querySelectorAll('[name="b-size"] option')) { o.textContent = titleCase(sizes[o.value] ?? BRIEF_LABELS.size[o.value]); o.disabled = o.value === "huge" && site !== "dungeon"; }
+  if (sz?.selectedOptions[0]?.disabled) sz.value = "large";
   // (a state the site has nothing for, grayed out: a wilderness can't be ruined; back to intact if it was picked)
   const st = root.querySelector('[name="b-state"]');
   if (st) { for (const o of st.options) o.disabled = o.value !== "intact" && !STATE_SITES[o.value]?.includes(site); if (st.selectedOptions[0]?.disabled) st.value = "intact"; }
@@ -131,7 +137,7 @@ function showSite(root) {
 }
 
 /** A form field's brief key ("b-bsize" is "building.size", a feature's box "feature.pond"), or null for one that isn't. */
-const FIELD_KEYS = { use: "building.use", bsize: "building.size", rooms: "building.rooms", bname: "building.name", floors: "building.floors", cellar: "building.cellar", upstairs: "building.upstairs", crooms: "building.cellarRooms", place: "street.place", quarter: "street.quarter", neighbors: "street.neighbors", camp: "camp.kind", tents: "camp.tents", towers: "castle.towers", moat: "castle.moat", csite: "castle.site", openness: "underground.openness", corridors: "underground.corridors", doors: "underground.doors" };
+const FIELD_KEYS = { use: "building.use", bsize: "building.size", rooms: "building.rooms", bname: "building.name", floors: "building.floors", cellar: "building.cellar", upstairs: "building.upstairs", crooms: "building.cellarRooms", place: "street.place", quarter: "street.quarter", neighbors: "street.neighbors", camp: "camp.kind", tents: "camp.tents", towers: "castle.towers", moat: "castle.moat", csite: "castle.site", openness: "underground.openness", corridors: "underground.corridors", doors: "underground.doors", msize: "underground.mapSize", levels: "underground.levels" };
 function keyOf(name) {
   if (name === "name") return "name";
   if (!name?.startsWith("b-") || name === "b-describe") return null;

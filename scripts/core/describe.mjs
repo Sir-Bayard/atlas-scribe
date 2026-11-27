@@ -24,7 +24,7 @@ const WORDS = {
 /** Words that name the site: a wilderness, a camp, a street, a castle, a cave or a dungeon. */
 /** Words for what's underground that can also be part of a building or a castle. */
 const UNDER_PARTS = ["vault", "crypt", "undercroft", "lair", "grotto"];
-const SITE_WORDS = { wilderness: ["wilderness", "wild", "wilds"], camp: ["camp", "encampment", "bivouac", "tents", "tent"], street: ["street", "streets", "quarter", "square"], castle: ["castle", "fort", "fortress", "stronghold", "citadel", "bailey", "curtain wall", "ramparts", "rampart"], cave: ["cave", "caves", "cavern", "caverns", "grotto", "lair"], dungeon: ["dungeon", "dungeons", "crypt", "catacomb", "catacombs", "vault", "undercroft"] };
+const SITE_WORDS = { wilderness: ["wilderness", "wild", "wilds"], camp: ["camp", "encampment", "bivouac", "tents", "tent"], street: ["street", "streets", "quarter", "square"], castle: ["castle", "fort", "fortress", "stronghold", "citadel", "bailey", "curtain wall", "ramparts", "rampart"], cave: ["cave", "caves", "cavern", "caverns", "grotto", "lair"], dungeon: ["megadungeon", "mega-dungeon", "dungeon", "dungeons", "crypt", "catacomb", "catacombs", "vault", "undercroft"] };
 /** A castle's size from its own word, when no size is said: a fort small, a fortress or great castle large. */
 const CASTLE_SIZE_WORDS = { small: ["fort", "small castle"], large: ["fortress", "great castle", "great fortress", "citadel"] };
 /** Scattered things, and how much. */
@@ -170,6 +170,15 @@ export function readDescription(text = "") {
     const other = useHits.filter((m) => !WORDS.use.watchtower.some((w) => lower.slice(m.at, m.end).startsWith(w)));
     mark(WORDS.use.watchtower);
     if (other.length) skipped.push({ label: lower.slice(other[0].at, other[0].end), why: "A castle's yard buildings come with its size" });
+  }
+  else if (brief.site === "dungeon") {
+    // (a dungeon's size is the dungeon's: a megadungeon said, a sprawling or big one, a small one a lair; levels said
+    // as "three levels" or "3 levels")
+    const own = find("megadungeon").length || find("mega-dungeon").length ? "huge" : size;
+    if (own) { brief.size = own; chip("size", own, BRIEF_LABELS.dungeonSize[own].replace(/ \(.*$/, "")); }
+    // (a number before levels, floors or stories, "three levels deep", "a two-story dungeon"; not "two deep pools")
+    const lv = lower.match(/\b(one|two|three|four|five|[1-5])[\s-]+(?:levels?|floors?|stor(?:y|ey|ies|eys))\b/);
+    if (lv) { const n = { one: 1, two: 2, three: 3, four: 4, five: 5 }[lv[1]] ?? Number(lv[1]); brief.underground = { ...(brief.underground ?? {}), levels: String(n) }; used.push([lv.index, lv.index + lv[0].length]); chip("underground.levels", String(n), `${BRIEF_LABELS.levels[n]} level${n > 1 ? "s" : ""}`); }
   }
   else if (size) { brief.size = size; chip("size", size, `${BRIEF_LABELS.size[size].split(" ")[0]} map`); }
 

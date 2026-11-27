@@ -21,7 +21,7 @@ import { nameSetsWindow, storedNameSets, saveNameSets, setUseHere, refreshNameSe
 import { parseNameSet, sampleNames } from "./core/land/namesets.mjs";
 import { namer } from "./core/land/names.mjs";
 import { withNameSet } from "./core/edit.mjs";
-import { publish, stamp } from "./foundry/publish.mjs";
+import { publish, stamp, levelFile } from "./foundry/publish.mjs";
 import { AtlasScribeApp } from "./foundry/preview.mjs";
 import { filesWindow } from "./foundry/files-view.mjs";
 import { listPlans, loadPlan, savePlan, planExists, fileFor } from "./foundry/plans.mjs";
@@ -580,7 +580,7 @@ const api = {
               for (const l of img.levels) {
                 check();
                 bar.update(0.99, "Saving the floors");
-                levels.push({ floor: l.floor, path: await upload(sub, `${l.floor < 0 ? "cellar" : `floor-${l.floor}`}.webp`, l.blob, { ready: true }) });
+                levels.push({ floor: l.floor, path: await upload(sub, levelFile(l.floor), l.blob, { ready: true }) });
               }
             } catch (e) {
               e.result = { path, width: img.width, height: img.height, layout, overheads, overlays, furniture: null, mist: null, levels: null };
