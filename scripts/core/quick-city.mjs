@@ -13,7 +13,7 @@ import { watermill, windmill } from "./mills.mjs";
 import { marshOf, terrainOf, waterOf } from "./terrain.mjs";
 import { avenue, bandAround, countryClear, landmarks, ringFields } from "./countryside.mjs";
 import { farmForm } from "./layout/settlement.mjs";
-import { cityOutline, cityWater, placeCliff, cityGrowth, hillAt, wards, cityDistricts, cityGreens, wallsAndHarbor, outsideTheWalls } from "./city-steps/index.mjs";
+import { cityOutline, cityWater, placeCliff, cityGrowth, hillAt, wards, cityDistricts, cityGreens, wallsAndHarbor, harborWorks, outsideTheWalls } from "./city-steps/index.mjs";
 
 /**
  * Per size: the map in squares, the wall's mean radius, the wards wanted, pixels a square (so the image stays under
@@ -243,6 +243,7 @@ export function cityPlan(choices, seed, dirs = null, census = null) {
   cityDistricts(ctx);
   cityGreens(ctx);
   wallsAndHarbor(ctx);
+  harborWorks(ctx);
   return outsideTheWalls(ctx);
 }
 
@@ -456,7 +457,7 @@ const clearOfAll = (pts, polys) => pts.every((p) => !polys.some((q) => inside(p,
  * things worth a GM's notice and an avenue, farmsteads farther out, field systems in rings between the roads, and
  * woods. Plan features; report.landmarks gets countryside.mjs's landmarks() result.
  */
-export function countryside({ choices, counted = null, C, R, W, H, wallPoly, wall, roads, wet, inWater, rivers = [], sea = null, lake = null, terrain = null, cliff = null, r, report = {} }) {
+export function countryside({ choices, counted = null, C, R, W, H, wallPoly, wall, roads, wet, inWater, rivers = [], sea = null, lake = null, terrain = null, cliff = null, laid = [], r, report = {} }) {
   const out = [];
   const metro = choices.size === "metropolis";
   // Kept off: the city (its wall and what lies outside it, a ditch or moat and towers) and the water
@@ -520,7 +521,7 @@ export function countryside({ choices, counted = null, C, R, W, H, wallPoly, wal
   // windmills out among the fields
   const mills = [];
   {
-    const mr = r.fork("mills"), taken = [city, ...suburbs.map((p) => offset([p], 2)[0] ?? p), ...graves];
+    const mr = r.fork("mills"), taken = [city, ...suburbs.map((p) => offset([p], 2)[0] ?? p), ...graves, ...laid];
     const ok = (p, m) => onMap(p) && p[0] > 2 && p[1] > 2 && p[0] < W - 2 && p[1] < H - 2 && clearOfAll([p], taken) && taken.every((q) => distToRing(p, q) > m) && roads.every((rd) => distToPath(p, rd.path) > 0.6 + m + 3) && mills.every((c) => Math.hypot(c[0] - p[0], c[1] - p[1]) > 6);
     const wantWater = rivers.length && choices.mills !== false ? (metro ? 2 : 1) : 0;
     for (let k = 0, made = 0; k < wantWater * 2 && made < wantWater; k++) {
@@ -550,7 +551,7 @@ export function countryside({ choices, counted = null, C, R, W, H, wallPoly, wal
   {
     const mr = r.fork("marsh");
     if (terrain && (rivers.length || lake) && mr.chance(0.6)) {
-      const taken = [city, ...suburbs.map((p) => offset([p], 2)[0] ?? p), ...graves];
+      const taken = [city, ...suburbs.map((p) => offset([p], 2)[0] ?? p), ...graves, ...laid.map((p) => offset([p], 2)[0] ?? p)];
       const ok = (p) => onMap(p) && p[0] > 1 && p[1] > 1 && p[0] < W - 1 && p[1] < H - 1 && clearOfAll([p], taken) && taken.every((q) => distToRing(p, q) > 3) && roads.every((rd) => distToPath(p, rd.path) > 2) && mills.every((c) => Math.hypot(c[0] - p[0], c[1] - p[1]) > 6);
       const blob = marshOf({ terrain, water: waterOf([...rivers, ...(lake ? [{ type: "water", shape: lake }] : [])]), ok, r: mr, W, H });
       if (blob) { marshes.push(outline(blob)); out.push({ id: "marsh", type: "area", class: "marsh", name: "The Marsh", shape: marshes[0] }); }
@@ -564,7 +565,8 @@ export function countryside({ choices, counted = null, C, R, W, H, wallPoly, wal
     // (and the city's cliff, where it stands on one)
     const others = [...out, ...rivers, ...(cliff ? [cliff] : []), ...asRoads.map((rd) => ({ type: "road", path: rd.path, width: 30 }))];
     // (the sea or a lake kept well clear of; a river by its own width, as the hamlet across it stands near it)
-    const built = [city, ...suburbs, ...graves, ...[sea, lake].filter(Boolean)];
+    // (and a camp or a shipyard laid already)
+    const built = [city, ...suburbs, ...graves, ...[sea, lake].filter(Boolean), ...laid];
     const want = Array.isArray(choices.landmarks) ? choices.landmarks : choices.landmarks === "none" ? [] : null;
     const made = want && !want.length ? null : landmarks({ W, H, r: r.fork("landmarks"), features: others, roads: asRoads, built, place: [city, ...suburbs, ...graves], terrain, want, skip: choices.mills === false ? ["windmill-hill"] : [], surroundings: choices.surroundings });
     if (made) { out.push(...made.features); marked.push(...made.keep.map((p) => offset([p], 1.5)[0] ?? p)); report.landmarks = made; }

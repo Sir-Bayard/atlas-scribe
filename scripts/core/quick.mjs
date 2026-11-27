@@ -11,6 +11,8 @@ import { rng } from "./rng.mjs";
 import { PLAN_VERSION } from "./plan.mjs";
 import { cityPlan, RIVER_FORMS, CITY_SHAPES, SHAPE_WATER, shapeOf } from "./quick-city.mjs";
 import { DENSITIES, PEOPLE_RANGE, peopleText } from "./census.mjs";
+import { CAMPS, CAMP_LABELS } from "./camps.mjs";
+export { CAMPS, CAMP_LABELS };
 import { readChoices, roadsAndDistricts, shoreSide, riverFirst, townGrowth, wallsAndCenter, townForms, waterBeyond, millsAndCemetery, countryMarks, farmsAndFields, woodsAndCliffs, finishPlan, highGround } from "./quick-steps/index.mjs";
 
 /** The choices Quick Start offers, the first of each being the one shown first. */
@@ -325,7 +327,8 @@ export function cityQuick(choices, seed, options, census = null) {
   if (made.river) kept.river = made.river;
   else delete kept.river;
   const missed = made.missedLandmarks ?? [];
-  return { plan, choices: kept, ...(missed.length ? { stepNotes: missedNotes(missed) } : {}) };
+  const notes = [...(missed.length ? missedNotes(missed) : []), ...(made.campMissed ? [`No room was found beside a road just past the wall for ${CAMP_LABELS[choices.camp].toLowerCase()}, so there's none.`] : [])];
+  return { plan, choices: kept, ...(notes.length ? { stepNotes: notes } : {}) };
 }
 
 /** The notes for things asked for out in the country and not made (countryside.mjs landmarks()'s missed). */

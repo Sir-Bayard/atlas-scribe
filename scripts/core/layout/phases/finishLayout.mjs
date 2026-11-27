@@ -23,8 +23,9 @@ export function finishLayout(ctx) {
     ...dfeats.map((d) => ({ kind: "district", id: `${d.id}/outline`, from: d.id, profile: d.profile, character: characterOf(d), poly: dlist.find((x) => x.id === d.id).poly })));
 
   // A battle map's lights (its fires, candles, lanterns, torches and lamp posts) and the mist in its low places; a
-  // plan's own fires and lamps become lights there, and on a settlement map aren't drawn
-  const lit = items.filter((i) => i.kind === "prop" && LIGHT_PROPS.includes(i.class));
+  // plan's own fires and lamps become lights there. On a settlement map a campfire or brazier stays a small thing the
+  // style draws (a camp's or a fair's), and torches, lamp posts and fire pits aren't drawn
+  const lit = items.filter((i) => i.kind === "prop" && LIGHT_PROPS.includes(i.class) && (battle || (i.class !== "campfire" && i.class !== "brazier")));
   if (battle) {
     items.push(...lightsOf(items, plan.seed, { size: plan.size?.squares }));
     items.push(...mistOf(items, plan.seed, { fog: plan.output?.scene?.weather === "fog" }));
@@ -44,7 +45,7 @@ export function finishLayout(ctx) {
       const poly = shapeToPolygon(f.shape, f.rot ?? 0);
       if (poly.length >= 3) items.push({ kind: "zone", id: f.id, from: f.id, class: f.class, poly, name: f.name ?? null, note: f.note ?? "" });
     }
-  } else if (lit.length) notes.push({ level: "info", id: lit[0].from ?? lit[0].id, message: `Campfires, braziers, torches and lamp posts are drawn on battle maps only; ${lit.length === 1 ? "this one is" : `these ${lit.length} are`} left off.` });
+  } else if (lit.length) notes.push({ level: "info", id: lit[0].from ?? lit[0].id, message: `Torches, lamp posts and fire pits are drawn on battle maps only; ${lit.length === 1 ? "this one is" : `these ${lit.length} are`} left off.` });
   if (lit.length) for (let k = items.length - 1; k >= 0; k--) if (lit.includes(items[k])) items.splice(k, 1);
 
   // A battle map read as an encounter: where a walker and a Large creature can go, and its notes

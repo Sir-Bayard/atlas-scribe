@@ -13,6 +13,8 @@ import { paintRelief } from "../relief.mjs";
 import { hachureGround, shadeGround } from "../ground.mjs";
 import { paintRuin, paintGibbet } from "../ruin.mjs";
 import { paintRiverbed } from "../riverbed.mjs";
+import { paintHull } from "../hulls.mjs";
+import { CAMP_PROPS, paintCampProps } from "../camp-props.mjs";
 import { offset, union, difference, intersect, bands, shapes } from "../../core/lots/poly.mjs";
 import { wayDirectionAt, paintRows, tangentBand } from "./textured.mjs";
 
@@ -377,7 +379,7 @@ export function paint(ctx) {
     g.save(); g.translate(X(p.x), Y(p.y)); g.rotate(((p.rot ?? 0) * Math.PI) / 180);
     g.fillStyle = p.class === "cross" ? rgb(P.stone) : rgb([150, 116, 82]); g.strokeStyle = rgb(P.ink, 0.85); g.lineWidth = Math.max(1, pp * 0.025);
     if (p.class === "cross") { g.fillRect((-w / 2) * pp, (-w / 2) * pp, w * pp, w * pp); g.strokeRect((-w / 2) * pp, (-w / 2) * pp, w * pp, w * pp); }
-    else { g.beginPath(); g.ellipse(0, 0, (w / 2) * pp, (Lh / 2) * pp, 0, 0, 2 * Math.PI); g.fill(); g.stroke(); if (p.class === "ship") { g.fillStyle = rgb(P.paper); g.fillRect((-w * 0.62) * pp, (Lh * 0.04) * pp, w * 1.24 * pp, w * 0.18 * pp); } }
+    else paintHull(g, { w, L: Lh, pp, ship: p.class === "ship", look: { hull: rgb([150, 116, 82]), deck: rgb([196, 164, 120]), ink: rgb(P.ink, 0.85), sail: rgb(P.paper), line: rgb(P.ink, 0.25) } });
     g.restore();
   }
   g.lineCap = "round"; // (the streets' square ends done: round again for what follows)
@@ -519,6 +521,8 @@ export function paint(ctx) {
     dot(p.x, p.y, 0.09, rgb([150, 116, 82]));
   }
   for (const p of items("prop", "gibbet")) paintGibbet(g, p, { X, Y, pp, wood: rgb(mixA([120, 92, 64], P.ink, inked ? 0.6 : 0.15)), iron: rgb(P.ink, 0.9), shadow: rgb(P.ink, 0.18) });
+  // (a camp's tents, fires and horses, and a fair's braziers)
+  paintCampProps(g, items("prop").filter((p) => CAMP_PROPS.has(p.class)), { X, Y, pp, look: { ink: rgb(P.ink, 0.8), cloths: ["rgb(226,214,184)", "rgb(196,170,128)", "rgb(170,120,96)", "rgb(140,150,120)", "rgb(206,196,172)", "rgb(160,132,150)"], fire: "rgb(222,132,58)", stone: rgb(P.stone), iron: rgb(P.ink, 0.85), horse: "rgb(128,92,62)" } });
   for (const p of items("prop").filter((p) => SHOWN.has(p.class))) { dot(p.x, p.y, 0.16 * (p.scale ?? 1) + 0.04, rgb(P.ink, 0.8)); dot(p.x, p.y, 0.16 * (p.scale ?? 1), rgb(mixA(P.stone, P.paper, 0.2))); }
   // (a cleared wood's stumps, logs and woodpiles: specks of cut wood)
   for (const p of items("prop").filter((p) => p.felled)) dot(p.x, p.y, p.class === "stump" ? 0.05 : 0.08, rgb([128, 98, 66], 0.9));

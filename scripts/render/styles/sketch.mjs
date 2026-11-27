@@ -13,6 +13,8 @@ import { paintRiverbed } from "../riverbed.mjs";
 import { paintRuin, paintGibbet } from "../ruin.mjs";
 import { wayDirectionAt, paintRows, tangentBand } from "./textured.mjs";
 import { edgeSpan, shiftRight, resample } from "../../core/layout/terrain.mjs";
+import { paintHull } from "../hulls.mjs";
+import { CAMP_PROPS, paintCampProps } from "../camp-props.mjs";
 
 /** No blur, so no tile margin. */
 export const MAX_BLUR = 0;
@@ -387,11 +389,12 @@ export function paint(ctx) {
     g.save(); g.translate(X(p.x), Y(p.y)); g.rotate(((p.rot ?? 0) * Math.PI) / 180);
     g.fillStyle = p.class === "cross" ? "#a39d92" : "#6b4f36"; g.strokeStyle = "rgba(40,30,20,0.7)"; g.lineWidth = Math.max(1, pp * 0.02);
     if (p.class === "cross") { g.fillRect((-w / 2) * pp, (-w / 2) * pp, w * pp, w * pp); g.strokeRect((-w / 2) * pp, (-w / 2) * pp, w * pp, w * pp); }
-    else { g.beginPath(); g.ellipse(0, 0, (w / 2) * pp, (L / 2) * pp, 0, 0, 2 * Math.PI); g.fill(); g.stroke(); if (p.class === "ship") { g.fillStyle = "#e6dfcc"; g.fillRect((-w * 0.62) * pp, (L * 0.04) * pp, w * 1.24 * pp, w * 0.18 * pp); } }
+    else paintHull(g, { w, L, pp, ship: p.class === "ship", look: { hull: "#6b4f36", deck: "#9a7a58", ink: "rgba(40,30,20,0.7)", sail: "#e6dfcc", line: "rgba(40,30,20,0.25)" } });
     g.restore();
   }
   for (const p of items("prop", "gibbet")) paintGibbet(g, p, { X, Y, pp, wood: "rgb(104,78,54)", iron: "rgb(46,42,40)", shadow: "rgba(28,38,58,0.25)" });
-  for (const p of items("prop").filter((p) => !["bush", "fountain", "stall", "stall-long", "sails", "waterwheel", "boat", "ship", "cross", "gibbet"].includes(p.class))) dot(p.x, p.y, 0.18 * (p.scale ?? 1), col(`prop.${p.class}`));
+  paintCampProps(g, items("prop").filter((p) => CAMP_PROPS.has(p.class)), { X, Y, pp, look: { ink: "rgba(40,30,20,0.7)", cloths: ["#e6dfcc", "#c9b48e", "#a8795f", "#8e9a78"], fire: "#d9823a", stone: "#a39d92", iron: "#3a3530", horse: "#7c5a3e" } });
+  for (const p of items("prop").filter((p) => !CAMP_PROPS.has(p.class) && !["bush", "fountain", "stall", "stall-long", "sails", "waterwheel", "boat", "ship", "cross", "gibbet"].includes(p.class))) dot(p.x, p.y, 0.18 * (p.scale ?? 1), col(`prop.${p.class}`));
   // Leafy trees are crowns; a broadleaf tree is bare only in winter
   const crown = winter ? "rgb(88,104,84)" : col("tree"), leafy = winter ? crown : mix(col("tree"), [120, 150, 60], 0.25), bare = col("tree.bare");
   for (const t of [...items("tree")].sort((a, b) => a.y - b.y)) {

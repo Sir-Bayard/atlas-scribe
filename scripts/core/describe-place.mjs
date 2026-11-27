@@ -6,7 +6,7 @@
 import { GROUND_LABELS } from "./terrain.mjs";
 import { LANDMARKS, LANDMARK_LABELS } from "./countryside.mjs";
 import { sizeOf, peopleText, PEOPLE_RANGE } from "./census.mjs";
-import { QUICK_LABELS, QUARTERS, CENTERS, QUICK_HIGH_LABELS } from "./quick.mjs";
+import { QUICK_LABELS, QUARTERS, CENTERS, QUICK_HIGH_LABELS, CAMP_LABELS } from "./quick.mjs";
 
 /** Words for each choice (lowercase; a word's plural is matched too). */
 const WORDS = {
@@ -31,6 +31,7 @@ const LANDMARK_WORDS = {
   hamlet: ["hamlet across the river", "hamlet across a bridge", "hamlet over the bridge", "hamlet across the bridge", "second village", "second hamlet"],
 };
 const FORM_WORDS = { street: ["street village", "strung along", "along its street", "along one street", "one long street", "a single street"], green: ["green village", "around a green", "round a green", "around the green", "round the green", "village pond", "duck pond"], crossroads: ["crossroads village", "nucleated"], manor: ["manor", "manor house", "manor village", "church and manor", "lord's house"] };
+const CAMP_WORDS = { soldiers: ["army camp", "soldiers' camp", "military camp", "war camp", "siege camp", "besieging army", "encamped army"], fair: ["fairground", "fair day", "fair field", "market fair", "winter fair", "summer fair", "with a fair", "holding a fair", "a fair outside", "fair outside the"], pilgrims: ["pilgrims", "pilgrim camp", "pilgrims' field", "pilgrimage"] };
 const HIGH_WORDS = { hills: ["hills", "hillside", "foothills", "high ground"], mountains: ["mountains", "mountain", "mountainous", "peaks"] };
 /** A village's or town's buildings and places. */
 const HAS_WORDS = { temple: ["temple", "church", "chapel", "shrine"], inn: ["inn", "tavern", "pub", "alehouse"], smithy: ["smithy", "blacksmith", "forge", "smith"], cemetery: ["cemetery", "graveyard", "churchyard", "burial ground"], watermill: ["watermill", "water mill"], windmill: ["windmill", "wind mill"], walled: ["walled", "walls", "wall", "palisade", "stockade", "fortified", "fortifications"] };
@@ -58,7 +59,7 @@ const MAX_TEXT = 2000;
 
 /**
  * Reads a description. Returns { choices, chips, skipped, unknown }: choices, only what it found (size, season,
- * water, roads, surroundings, center, river, shape, high, form, name, has: { ... }, quarters: [...] when one is left out,
+ * water, roads, surroundings, center, river, shape, high, form, camp, name, has: { ... }, quarters: [...] when one is left out,
  * outside: { ... }); chips, what it understood, each { key, value, label }; skipped, what it read but couldn't use
  * for the size ({ label, why }); unknown, the words it didn't know. opts.size, a size chosen elsewhere (in the form),
  * is the size it reads for in place of the one it says; opts.water, the water chosen there, says what "a mill" is when
@@ -234,6 +235,13 @@ export function readPlace(text = "", opts = {}) {
     const v = hh.some((x) => !x.no && x.value === "mountains") ? "mountains" : hh.some((x) => !x.no) ? "hills" : hh.length ? "none" : null;
     if (v && city && v !== "none") skipped.push({ label: v, why: "High ground along an edge is a village's or town's" });
     else if (v && !city) { choices.high = v; chip("high", v, v === "none" ? "No high ground" : `${QUICK_HIGH_LABELS[v]} along an edge`); }
+  }
+
+  // Temporary ground outside a gate: the first said ("an army camp", "a fair", "pilgrims")
+  {
+    const camp = hits(CAMP_WORDS).filter((x) => !x.no && !inName(x)).sort((a, b) => a.at - b.at)[0]?.value;
+    mark(Object.values(CAMP_WORDS).flat());
+    if (camp) { choices.camp = camp; chip("camp", camp, CAMP_LABELS[camp]); }
   }
 
   // A village's form: the first said ("a street village", "around a green", "a manor house")

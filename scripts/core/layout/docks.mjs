@@ -1,8 +1,9 @@
 /**
- * Quays, wharves, piers and jetties. A quay (stone) or wharf (timber) runs along the water's edge: each point of its
+ * Quays, wharves, piers, jetties and moles. A quay (stone) or wharf (timber) runs along the water's edge: each point of its
  * line is moved onto the edge of the nearest stream, river, canal, lake or sea within SNAP squares (on the side of a
  * river most of it was drawn on), and it's paved landward from there, as wide as its width, so houses front it as
- * they would a street. A pier (stone) or jetty (timber) runs out into the water as drawn. Pure: runs anywhere.
+ * they would a street. A pier (stone), jetty (timber) or mole (a
+ * broad stone breakwater) runs out into the water as drawn. Pure: runs anywhere.
  * Numbers are in squares.
  */
 import { pointInPolygon } from "../geom.mjs";

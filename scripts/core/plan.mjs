@@ -124,10 +124,11 @@ export const TYPES = {
     // A quay or wharf runs along the water's edge (its line is moved onto the nearest edge, and houses front it); a
     // pier or jetty runs out into the water
     geometry: "path",
-    classes: ["quay", "wharf", "pier", "jetty"],
+    // A mole is a harbor's breakwater, a broad stone pier curving out around its basin
+    classes: ["quay", "wharf", "pier", "jetty", "mole"],
     fields: {
-      width: num(null, { unit: "ft", min: 3, max: 200, byClass: { quay: 15, wharf: 15, pier: 15, jetty: 6 } }),
-      material: { ...oneOf(["stone", "wood"], null), byClass: { quay: "stone", wharf: "wood", pier: "stone", jetty: "wood" } },
+      width: num(null, { unit: "ft", min: 3, max: 200, byClass: { quay: 15, wharf: 15, pier: 15, jetty: 6, mole: 35 } }),
+      material: { ...oneOf(["stone", "wood"], null), byClass: { quay: "stone", wharf: "wood", pier: "stone", jetty: "wood", mole: "stone" } },
     },
   },
   crossing: {

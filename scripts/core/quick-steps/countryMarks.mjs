@@ -2,6 +2,7 @@
 import { avenue, countryClear, landmarks } from "../countryside.mjs";
 import { densify, distToPoly, inside, missedNotes } from "../quick.mjs";
 import { rng } from "../rng.mjs";
+import { CAMP_LABELS, placeCamp } from "../camps.mjs";
 
 /**
  * Things worth a GM's notice out in the country (countryside.mjs): one to three by the seed, or those asked for, clear
@@ -14,6 +15,12 @@ export function countryMarks(ctx) {
   const others = () => [...features, ...asRoads.map((rd) => ({ type: "road", path: rd.path, width: rd.half * 50 })), ...(ctx.millKeep ?? []).filter((k) => k.path).map((k) => ({ type: "road", path: k.path, width: k.half * 50 }))];
   const place = [...cluster, ...(ctx.green ? [ctx.green] : []), ...(ctx.cemetery ? [ctx.cemetery] : [])];
   const built = () => [...place, ...(ctx.millKeep ?? []).filter((k) => k.poly).map((k) => k.poly)];
+  // (a camp, a fair or a pilgrims' field asked for, beside a road just past the place, before the rest out there)
+  if (choices.camp && choices.camp !== "none") {
+    const made = placeCamp({ kind: choices.camp, W, H, roads: asRoads, built: (p) => cluster.some((q) => inside(p, q)) || (!!ctx.green && inside(p, ctx.green)), clear: (p, m) => ctx.clearOf(p, m), r: rng(seed, "quick", "camp"), k: ctx.k ?? 1, season: choices.season });
+    if (made) { features.push(...made.features); for (const poly of made.keep) ctx.millKeep.push({ poly }); }
+    else (ctx.notes ??= []).push(`No room was found beside a road just past the place for ${CAMP_LABELS[choices.camp].toLowerCase()}, so there's none.`);
+  }
   const want = Array.isArray(choices.landmarks) ? choices.landmarks : choices.landmarks === "none" ? [] : null;
   if (!want || want.length) {
     // (no windmill on a hill when it's to have none)

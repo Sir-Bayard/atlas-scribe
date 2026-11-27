@@ -12,6 +12,7 @@ import { hachureGround, shadeGround } from "../ground.mjs";
 import { paintRuin, paintGibbet } from "../ruin.mjs";
 import { paintRiverbed } from "../riverbed.mjs";
 import { offsetLine as shiftLine } from "../../core/cliffs.mjs";
+import { CAMP_PROPS, paintCampProps } from "../camp-props.mjs";
 
 /** Roof materials whose winter art already has snow on it; every other roof gets the snow overlay in winter. */
 const SNOWY_IN_WINTER = new Set(["slate", "wood-shingle"]);
@@ -954,6 +955,8 @@ export function paint(ctx) {
     if (p.class === "cross" && !art("prop.cross", p.variant)) { cross(p.x, p.y, size * (p.scale ?? 1), p.rot); continue; }
     // (no art for a maypole or sundial: drawn plain)
     if ((p.class === "maypole" || p.class === "sundial") && !art(`prop.${p.class}`, p.variant)) { plainProp(p.class, p.x, p.y, size * (p.scale ?? 1), p.rot); continue; }
+    // (no art for a camp's tents, fires and horses: drawn plain)
+    if (CAMP_PROPS.has(p.class) && !art(`prop.${p.class}`, p.variant)) { if (near(p.x, p.y, size)) paintCampProps(g, [p], { X, Y, pp, look: { ink: "rgba(40,32,24,0.75)", cloths: ["rgb(226,214,184)", "rgb(196,170,128)", "rgb(170,120,96)", "rgb(140,150,120)"], fire: "rgb(222,132,58)", stone: "rgb(150,146,138)", iron: "rgb(52,48,46)", horse: "rgb(128,92,62)" } }); continue; }
     const shadow = { well: 0.1, cart: 0.08, wagon: 0.1 }[p.class] ?? 0.08;
     // (art longer than it's wide: a wheel 1 by 6, a crane 2 by 4, a wagon 3 by 6, a long stall 2 by 3)
     const long = { waterwheel: 6, crane: 4, wagon: 2, "stall-long": 1.5, firewood: 3, hay: 2 }[p.class] ?? 1;

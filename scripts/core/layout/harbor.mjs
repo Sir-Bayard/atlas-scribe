@@ -52,8 +52,9 @@ export function harborProps({ docks, waterAt, clear, forkOf }) {
           if (out.filter((x) => x.class === "crane").every((c) => Math.hypot(c.x - q[0], c.y - q[1]) > 4)) out.push({ class: "crane", x: q[0], y: q[1], rot: deg(away) - 90, variant });
         }
       }
-    } else if (Array.isArray(d.path) && d.path.length >= 2) {
-      // Along a pier or jetty: boats (ships at the sea) alongside its outer half, one side or both
+    } else if (Array.isArray(d.path) && d.path.length >= 2 && d.class !== "mole" && !/slipway/.test(d.id ?? "")) {
+      // Along a pier or jetty: boats (ships at the sea) alongside its outer half, one side or both (not a mole, a
+      // breakwater, curved; nor a shipyard's slipway, its hull on it)
       const a = d.path[0], b = d.path[d.path.length - 1], u = unit(b[0] - a[0], b[1] - a[1]), n = [-u[1], u[0]];
       const kinds = waterAt(b) === "sea" ? ["sea"] : ["sea", "lake", "river"];
       for (const side of [-1, 1]) {

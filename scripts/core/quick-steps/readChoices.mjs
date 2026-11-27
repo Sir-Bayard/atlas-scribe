@@ -6,6 +6,7 @@ import { readDirections } from "../directions.mjs";
 import { censusOf } from "../census.mjs";
 import { GROUNDS } from "../terrain.mjs";
 import { LANDMARKS } from "../countryside.mjs";
+import { CAMPS } from "../camps.mjs";
 
 /** The choices: each one asked for, else picked from the seed; a city or metropolis is handed to cityQuick here. */
 export function readChoices(ctx) {
@@ -35,6 +36,8 @@ export function readChoices(ctx) {
   if (marks === "none" || marks === false || (Array.isArray(marks) && !marks.length)) choices.landmarks = "none";
   else if (Array.isArray(marks) && LANDMARKS.some((k) => marks.includes(k))) choices.landmarks = LANDMARKS.filter((k) => marks.includes(k));
   const wantsHamlet = Array.isArray(choices.landmarks) && choices.landmarks.includes("hamlet") && !QUICK.water.includes(ctx.options.water);
+  // (temporary ground outside a gate: only when asked)
+  choices.camp = CAMPS.includes(ctx.options.camp) ? ctx.options.camp : "none";
   // (a center the size can't have: a well or a landmark's square becomes a square)
   if (!CENTERS[choices.size].includes(choices.center)) choices.center = "square";
   // A city's water left out is any a city can have, a stream is a river there; its land the one asked for when it

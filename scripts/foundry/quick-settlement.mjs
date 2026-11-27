@@ -7,7 +7,7 @@
  */
 import { GROUNDS, GROUND_LABELS } from "../core/terrain.mjs";
 import { LANDMARKS, LANDMARK_LABELS } from "../core/countryside.mjs";
-import { QUICK, QUICK_LABELS, QUICK_ANY, QUICK_HIGH, QUICK_HIGH_LABELS, QUICK_WALLS, HAS, QUARTERS, VILLAGE_FORMS, VILLAGE_FORM_LABELS, quickLacks } from "../core/quick.mjs";
+import { QUICK, QUICK_LABELS, QUICK_ANY, QUICK_HIGH, QUICK_HIGH_LABELS, QUICK_WALLS, HAS, QUARTERS, VILLAGE_FORMS, VILLAGE_FORM_LABELS, CAMPS, CAMP_LABELS, quickLacks } from "../core/quick.mjs";
 import { readPlace } from "../core/describe-place.mjs";
 import { PEOPLE, PEOPLE_RANGE, DENSITIES, WALL_RING, largerSize, sizeOf, peopleText } from "../core/census.mjs";
 import { titleCase } from "../core/titles.mjs";
@@ -56,6 +56,7 @@ export function settlementTabHTML(fill = null) {
     </div>
     <div class="as-qs-two">${select("ground", "Ground", GROUNDS, GROUND_LABELS, false).replace(ANY, "").replace("<select ", '<select data-tooltip-text="How the land rises and falls under it: shaded, its steep slopes hachured; its streets follow the slopes" ')}${select("landmarks", "Out in the Country", ["none", ...LANDMARKS], { none: "Nothing", ...LANDMARK_LABELS }, true).replace(ANY, `<option value="">Any (One to Three by the Seed)</option>`).replace("<select ", '<select data-tooltip-text="Something worth a visit out past its fields; Describe It can ask for several" ')}</div>
     <div class="as-qs-two" data-for="town">${select("high", "High Ground", QUICK_HIGH, QUICK_HIGH_LABELS, false).replace(ANY, "").replace("<select ", '<select data-tooltip-text="Along the edge with the most room; mountains come with hills before them" ')}${select("form", "Village Form", VILLAGE_FORMS, VILLAGE_FORM_LABELS, true).replace("<select ", '<select data-tooltip-text="How a village lies: strung along its street with crofts behind, around a green with a pond, clustered at a crossroads, or around its church and a manor house" ')}</div>
+    <div class="as-qs-two">${select("camp", "Outside a Gate", CAMPS, CAMP_LABELS, false).replace(ANY, "").replace("<select ", '<select data-tooltip-text="Temporary ground beside a road just past the place, only when asked: a soldiers\' camp in its palisade, a fair with its stalls and pavilions, or pilgrims\' tents around their fires" ')}</div>
     <div class="form-group" data-for="town"><label id="as-qs-has">It Has</label><div class="as-qs-features" role="group" aria-labelledby="as-qs-has">${HAS.map((k) => box(`s-h-${k}`, HAS_LABELS[k])).join("")}<button type="button" class="as-qs-reset" data-tooltip-text="Back to what its size has" hidden>Reset</button></div></div>
     <div class="form-group" data-for="city"><label id="as-qs-quarters">Quarters</label><div class="as-qs-features" role="group" aria-labelledby="as-qs-quarters">${QUARTERS.map((k) => box(`s-q-${k}`, QUARTER_LABELS[k])).join("")}</div></div>
     <div class="as-qs-two" data-for="city">${yesNo("citadel", "Citadel")}${select("walls", "Walls", QUICK_WALLS, WALL_LABELS, true).replace(ANY, `<option value="">Any (by Its People)</option>`).replace("<select ", '<select data-tooltip-text="A second ring from about 12,000 people and a third from about 36,000; a ring left unwalled keeps a ring street where its wall stood" ')}</div>
@@ -122,6 +123,7 @@ export function wireSettlementTab(root, fill = null) {
     for (const k of ["size", "season", "water", "roads", "surroundings", "center", "river", "shape"]) el(`s-${k}`).value = known(k) ? value(k) ?? "" : QUICK_ANY.includes(k) ? "" : QUICK[k][0];
     el("s-high").value = known("high") ? value("high") ?? "none" : "none";
     el("s-form").value = known("form") && VILLAGE_FORMS.includes(value("form")) ? value("form") : "";
+    el("s-camp").value = known("camp") && CAMPS.includes(value("camp")) ? value("camp") : "none";
     el("s-ground").value = known("ground") && GROUNDS.includes(value("ground")) ? value("ground") : "gentle";
     // (several asked for in the Describe box: shown as they were said)
     const marks = el("s-landmarks"), mv = known("landmarks") ? String(value("landmarks") ?? "") : "";
@@ -295,6 +297,7 @@ export function wireSettlementTab(root, fill = null) {
     if (Number.isFinite(people) && people > 0) { o.people = Math.max(PEOPLE_RANGE[0], Math.min(PEOPLE_RANGE[1], Math.round(people))); o.density = el("s-density").value || "usual"; if (floor) o.sizeFloor = floor; }
     const size = el("s-size").value;
     if (!CITIES.includes(size) && el("s-high").value !== "none") o.high = el("s-high").value;
+    if (CAMPS.includes(el("s-camp").value) && el("s-camp").value !== "none") o.camp = el("s-camp").value;
     if (GROUNDS.includes(el("s-ground").value) && el("s-ground").value !== "gentle") o.ground = el("s-ground").value;
     const mv = el("s-landmarks").value;
     if (mv === "none") o.landmarks = "none";
