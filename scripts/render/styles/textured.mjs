@@ -100,9 +100,11 @@ export function rolesFor(layout) {
     if (i.kind === "ditch") roles.add(`surface.dirt.${s}`);
     if (i.kind === "cliff") { const k = i.rock === "slate" ? ".slate" : ""; roles.add(`cliff.face${k}`).add(`cliff.top${k}`).add(`cliff.foot${k}`); }
     if (i.kind === "building") {
-      roles.add(`roof.${i.roof}.${s}`);
-      if (hasFlat(i)) roles.add(flatRole(i, s));
-      if (s === "winter" && (!SNOWY_IN_WINTER.has(i.roof) || hasFlat(i))) roles.add("overlay.snow");
+      // (a roof a warmth thaws in winter: its autumn art, no snow)
+      const rs = i.thaw && s === "winter" ? "autumn" : s;
+      roles.add(`roof.${i.roof}.${rs}`);
+      if (hasFlat(i)) roles.add(flatRole(i, rs));
+      if (rs === "winter" && (!SNOWY_IN_WINTER.has(i.roof) || hasFlat(i))) roles.add("overlay.snow");
       if (i.chimney) roles.add("chimney.stone");
     }
     if (i.kind === "field") roles.add(`field.${i.crop}.${s}`);
@@ -323,6 +325,8 @@ export function paint(ctx) {
     soft((k) => { poly(k, qg.poly); k.fill(); }, tex(`surface.${qg.surface}.${s}`, 2.5), 0.6, qg.alpha ?? 0.7, "source-over", box, qg.mud ? [["rgb(120,100,80)", s === "winter" ? 0.15 : 0.35, "multiply"]] : []);
   }
   for (const a of items("surface", "trodden")) soft((k) => { poly(k, a.poly); k.fill(); }, tex(`surface.trodden.${s}`, 3), 2, 0.5, "source-over", boxOf([a.poly]));
+  // (scorched ground around a ruin's burned houses)
+  for (const sc of items("scorch")) for (const ring of sc.rings ?? []) soft((k) => { poly(k, ring); k.fill(); }, "rgba(46,36,28,0.6)", 2, 0.5, "source-over", boxOf([ring]));
 
   // Fields: each crop's texture, a field a shade lighter or darker than the next, a worn margin around each, then the
   // rows (furrows, drills, the windrows of cut hay) and the grass balks between strips
@@ -1123,10 +1127,11 @@ export function paintRoof(g, b, { x, y, pp, art, season: s, texPx, chimney = 0.3
   const th = (b.rot * Math.PI) / 180, c = Math.cos(th), sn = Math.sin(th);
   const facets = roofFacets(b);
   g.save(); g.translate(x, y); g.rotate(th);
-  const role = `roof.${b.roof}.${s}`;
+  // (a roof a warmth thaws in winter: its autumn art, no snow laid on it)
+  const rs = b.thaw && s === "winter" ? "autumn" : s, role = `roof.${b.roof}.${rs}`;
   const im = art(role, b.variant);
-  const flatIm = hasFlat(b) ? art(flatRole(b, s), b.variant) : null;
-  const snow = s === "winter" ? art("overlay.snow", 0) : null;
+  const flatIm = hasFlat(b) ? art(flatRole(b, rs), b.variant) : null;
+  const snow = s === "winter" && !b.thaw ? art("overlay.snow", 0) : null;
   const P = ([x, y]) => [x * pp, y * pp];
   const shape = (pts) => { g.beginPath(); pts.forEach((q, k) => { const [x, y] = P(q); k ? g.lineTo(x, y) : g.moveTo(x, y); }); g.closePath(); };
   const line = (a2, b2) => { g.beginPath(); g.moveTo(...P(a2)); g.lineTo(...P(b2)); g.stroke(); };
@@ -1145,7 +1150,7 @@ export function paintRoof(g, b, { x, y, pp, art, season: s, texPx, chimney = 0.3
     if (!f.poly.length) continue; // a gable's verge: outline only
     // The texture's rows run along the facet's eave; flat pieces take the flat roof's paving
     shape(f.poly);
-    if (f.flat) fillTex(flatIm, 0, fallbackColor(flatRole(b, s)));
+    if (f.flat) fillTex(flatIm, 0, fallbackColor(flatRole(b, rs)));
     else fillTex(im, f.eaveAngle, fallbackColor(role));
     if (snow && (f.flat || !SNOWY_IN_WINTER.has(b.roof))) {
       const p = g.createPattern(snow, "repeat"); p.setTransform(new DOMMatrix().rotate(f.eaveAngle).scale((pp * 1.5) / snow.width));

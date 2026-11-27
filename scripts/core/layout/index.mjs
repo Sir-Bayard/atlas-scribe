@@ -15,7 +15,7 @@ import { LOOK, characterOf } from "../character.mjs";
 import { isBody, isRunning, bodyOf, widthsOf, mouthWidths, shoreOf, keepOf, wander } from "../water.mjs";
 import { layoutRegion } from "./region.mjs";
 import { layoutOverland, forgetLand } from "./overland.mjs";
-import { readPlan, fixedFeatures, battleHeights, millsAndPlacing, spaceGrids, quays, townWalls, squares, boatsAndCranes, parksAndFarms, fillDistricts, fieldSystems, countryLanes, fillParks, wildTracks, woodsAndRocks, tidyUp, finishLayout, underground, riverbeds } from "./phases/index.mjs";
+import { readPlan, fixedFeatures, battleHeights, millsAndPlacing, spaceGrids, quays, townWalls, squares, boatsAndCranes, parksAndFarms, fillDistricts, fieldSystems, countryLanes, fillParks, wildTracks, woodsAndRocks, gradients, tidyUp, finishLayout, underground, riverbeds } from "./phases/index.mjs";
 
 export const LAYOUT_VERSION = 9;
 
@@ -196,6 +196,8 @@ export function layoutPlan(rawPlan, { onProgress = null, cache = true } = {}) {
   wildTracks(ctx);
   woodsAndRocks(ctx);
   riverbeds(ctx);
+  // (a settlement's gradients, read by the houses around each point: wealth, warmth, ruin)
+  gradients(ctx);
   tidyUp(ctx);
   return finishLayout(ctx);
 }

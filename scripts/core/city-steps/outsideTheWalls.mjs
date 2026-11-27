@@ -2,6 +2,7 @@
 import { countryside, distToRing, inside, pt } from "../quick-city.mjs";
 import { offset, area } from "../lots/poly.mjs";
 import { placeCamp } from "../camps.mjs";
+import { gradientPoints } from "./gradientPoints.mjs";
 import { rng } from "../rng.mjs";
 
 /** A road's width in feet by its class (as quick.mjs has them; not imported from there, which imports this file's caller). */
@@ -46,6 +47,8 @@ export function outsideTheWalls(ctx) {
       ...districts,
       ...(ctx.greens ?? []),
       ...(ctx.compounds ?? []).flatMap((c) => c.features),
+      ...(ctx.precinct ? ctx.precinct.features : []),
+      ...gradientPoints({ seed, city: true, choices, districts: districts.filter((d) => !/^suburb/.test(d.id)), C, R, precinct: ctx.precinct?.at ?? null, baths: (() => { const b = (ctx.compounds ?? []).flatMap((c) => c.features).find((f) => f.use === "bathhouse"); return b ? [(b.shape.rect[0] + b.shape.rect[2]) / 2, (b.shape.rect[1] + b.shape.rect[3]) / 2] : null; })() }),
       ...(ctx.works ?? []).filter((f) => f.type !== "dock"),
       ...outside,
       ...(camp ? camp.features : []),

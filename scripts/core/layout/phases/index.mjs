@@ -16,6 +16,7 @@ export { fillParks } from "./fillParks.mjs";
 export { underground } from "./underground.mjs";
 export { wildTracks } from "./wildTracks.mjs";
 export { woodsAndRocks } from "./woodsAndRocks.mjs";
+export { gradients } from "./gradients.mjs";
 export { tidyUp } from "./tidyUp.mjs";
 export { riverbeds } from "./riverbeds.mjs";
 export { finishLayout } from "./finishLayout.mjs";

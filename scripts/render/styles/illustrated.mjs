@@ -241,6 +241,8 @@ export function paint(ctx) {
   };
   // Yards, farmyards and trodden ground: a shade darker than what's around them
   for (const a of items("surface", "trodden")) { g.globalAlpha = 0.35; fillPoly(a.poly, rgb(mixA(P.urban, P.edge, 0.25))); g.globalAlpha = 1; }
+  // (scorched ground around a ruin's burned houses)
+  for (const sc of items("scorch")) for (const ring of sc.rings ?? []) fillPoly(ring, "rgba(46,36,28,0.32)");
   for (const y of [...items("surface", "yard"), ...items("surface", "farmyard")]) {
     fillPoly(y.poly, rgb(mixA(P.urban, P.edge, 0.12)));
     inkPoly(y.poly, rgb(P.ink, 0.25), Math.max(1, pp * 0.02));
@@ -463,7 +465,7 @@ export function paint(ctx) {
       if (!f.poly.length) continue;
       const dy = f.down[0] * sn + f.down[1] * c; // facing south (down the map) is lit
       let fill = f.flat ? flat : roof;
-      if (winter) fill = mixA(fill, [238, 241, 245], f.flat ? 0.7 : 0.38); // (snow on the roofs, the colors still showing)
+      if (winter && !b.thaw) fill = mixA(fill, [238, 241, 245], f.flat ? 0.7 : 0.38); // (snow on the roofs, the colors still showing; none where a warmth thaws it)
       const lit = f.flat ? 0.3 : dy;
       g.fillStyle = rgb(lit >= 0 ? mixA(fill, P.paper, 0.22 * lit) : mixA(fill, [40, 30, 26], -0.22 * lit));
       shape(f.poly); g.fill();

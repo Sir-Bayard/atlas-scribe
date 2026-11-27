@@ -36,7 +36,8 @@ const NAMES = { exchange: "The Exchange", archive: "The Archive", college: "The 
 export function institutions(ctx) {
   const { choices, districts } = ctx;
   const asked = choices.institutions;
-  ctx.compounds = [];
+  // (a precinct laid before them stays, and they keep clear of it)
+  ctx.compounds = (ctx.compounds ?? []).filter((c) => c.use === "precinct");
   if (asked === "none" || !districts?.length) return;
   const r = rng(ctx.seed, "quick", "institutions");
   const people = ctx.census?.people ?? (choices.size === "metropolis" ? 21000 : 5700);
@@ -53,7 +54,7 @@ export function institutions(ctx) {
   const wanted = [...usual, ...extra.filter((k) => !usual.includes(k))];
   const rings = Math.max(1, ...districts.map((d) => d.ring ?? 1));
   const cw = ctx.citadel?.features?.find((f) => f.id === "citadel-wall"), citadel = cw ? cw.path[0] : null;
-  const given = new Map(), missed = [];
+  const given = new Map(ctx.compounds.map((c) => [c.ward, 1])), missed = [];
   const blocked = () => [...(ctx.greens ?? []).map((g) => shapeToPolygon(g.shape, g.rot ?? 0)), ...ctx.compounds.map((c) => c.ring), ...(ctx.features ?? []).filter((f) => f.type === "square" && f.shape).map((f) => shapeToPolygon(f.shape))];
   // (the roads, a citadel's gate road and its wall, and the inner walls, each kept clear of)
   const ways = [...ctx.roads, ...(ctx.features ?? []).filter((f) => f.type === "road"), ...(ctx.citadel?.features ?? []).filter((f) => (f.type === "road" || f.type === "wall") && Array.isArray(f.path)), ...(ctx.innerWalls ?? []).filter((f) => Array.isArray(f.path))];

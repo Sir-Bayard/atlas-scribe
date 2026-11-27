@@ -58,7 +58,7 @@ export function editableShape(f) {
 export function handlesOf(plan) {
   const out = [], points = [];
   for (const f of plan?.features ?? []) {
-    // (a place, or a painted peak, moves by its point; these go last, so they're drawn over road ends beside them)
+    // (a place, a painted peak or a gradient moves by its point; these go last, so they're drawn over road ends beside them)
     if (movablePoint(f)) { points.push({ id: f.id, kind: "point", i: 0, at: [f.at[0], f.at[1]], type: f.type, family: "point" }); continue; }
     const e = editableShape(f);
     if (!e) continue;
@@ -90,8 +90,8 @@ export function familyOf(f) {
   return f?.type === "water" ? "body" : f?.type === "height" ? "height" : f?.type === "region" ? "region" : "shape";
 }
 
-/** A feature moved by its point: a place, or a painted peak. */
-export const movablePoint = (f) => isObj(f) && (f.type === "place" || (f.type === "terrain" && f.class === "peak")) && Array.isArray(f.at) && f.at.length === 2 && f.at.every(Number.isFinite);
+/** A feature moved by its point: a place, a painted peak, or a gradient. */
+export const movablePoint = (f) => isObj(f) && (f.type === "place" || f.type === "gradient" || (f.type === "terrain" && f.class === "peak")) && Array.isArray(f.at) && f.at.length === 2 && f.at.every(Number.isFinite);
 
 /** The other shapes' corners at the same place as this corner (for a place, the ends of the roads at it): [{ id, i }]. */
 export function partnersOf(plan, id, i) {

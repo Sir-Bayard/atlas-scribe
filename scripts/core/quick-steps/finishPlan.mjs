@@ -5,6 +5,7 @@ import { placeGreen } from "../city-steps/cityGreens.mjs";
 import { pointInPolygon } from "../geom.mjs";
 import { area } from "../lots/poly.mjs";
 import { rng } from "../rng.mjs";
+import { gradientPoints } from "../city-steps/gradientPoints.mjs";
 
 /**
  * The name, above the districts and off the cross road
@@ -53,6 +54,8 @@ export function finishPlan(ctx) {
       ...(ctx.walled ? [ctx.walled] : []),
       ...features.filter((f) => f.type === "area" || f.type === "wall"),
       ...features.filter((f) => f.type === "building" || f.type === "prop"),
+      // (warmth or a scorched ruin asked for, among its districts)
+      ...gradientPoints({ seed, city: false, choices, districts: districts.map((d) => ({ id: d.id, shape: d.poly })), C, R: Math.max(8, ...cluster.flat().map((p) => Math.hypot(p[0] - C[0], p[1] - C[1]))) }),
       { id: "name", type: "label", text: name, at: pt(labelAt), show: "gm", size: "huge" },
     ],
     // (a place scaled by its people: its pixels a square kept so its image stays near 8,000 px a side, never under 20)

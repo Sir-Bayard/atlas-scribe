@@ -426,10 +426,10 @@ export class AtlasScribeApp extends Base {
     return street ? { kind: "street", item: street } : null;
   }
 
-  /** Bridges, fords and props: points that can be clicked, [{ id, type, at }]. A bridge is where it was drawn (moved onto its road). */
+  /** Bridges, fords, props, lights and gradients: points that can be clicked, [{ id, type, at }]. A bridge is where it was drawn (moved onto its road). */
   #points() {
     const drawn = new Map((this.#result?.crossings ?? []).map((c) => [c.id, c.at]));
-    return (this.#plan?.features ?? []).filter((f) => (f?.type === "crossing" || f?.type === "prop" || f?.type === "place" || f?.type === "light" || (f?.type === "terrain" && f.class === "peak")) && Array.isArray(f.at))
+    return (this.#plan?.features ?? []).filter((f) => (f?.type === "crossing" || f?.type === "prop" || f?.type === "place" || f?.type === "light" || f?.type === "gradient" || (f?.type === "terrain" && f.class === "peak")) && Array.isArray(f.at))
       .map((f) => ({ id: f.id, type: f.type, at: drawn.get(f.id) ?? f.at }));
   }
 

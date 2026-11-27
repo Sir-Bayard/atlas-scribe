@@ -78,6 +78,8 @@ export function paint(ctx) {
     g.globalAlpha = (qg.alpha ?? 0.7) * 0.8; fillPoly(qg.poly, qg.mud ? mix(col(`surface.dirt.${s}`), [90, 70, 50], 0.3) : col(`surface.${qg.surface}.${s}`)); g.globalAlpha = 1;
   }
   for (const a of items("surface", "trodden")) { g.globalAlpha = 0.5; fillPoly(a.poly, trodden); g.globalAlpha = 1; }
+  // (scorched ground around a ruin's burned houses)
+  for (const sc of items("scorch")) for (const ring of sc.rings ?? []) fillPoly(ring, "rgba(46,36,28,0.3)");
   // Fields: each in its crop's color, a shade lighter or darker, with its rows
   for (const f of items("field")) {
     const c = col(`field.${f.crop}.${s}`);
@@ -315,7 +317,7 @@ export function paint(ctx) {
       const dy = f.down[0] * sn + f.down[1] * c; // facing south (down the map) is lit
       const lit = f.flat ? 0.35 : dy;
       let fill = f.flat ? flat : roof;
-      if (winter) fill = mix(fill, [232, 237, 243], f.flat ? 0.85 : 0.55);
+      if (winter && !b.thaw) fill = mix(fill, [232, 237, 243], f.flat ? 0.85 : 0.55);
       g.fillStyle = lit >= 0 ? mix(fill, [255, 248, 236], 0.12 * lit) : mix(fill, [18, 28, 48], -0.3 * lit);
       shape(f.poly); g.fill();
     }

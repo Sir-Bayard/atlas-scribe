@@ -295,6 +295,14 @@ export const TYPES = {
       dark: bool(false),
     },
   },
+  gradient: {
+    // On a settlement map: a point the buildings around it read, strongest there and fading out to its reach. wealth:
+    // better roofs (slate and tile over thatch); warmth: no snow on the roofs in winter; ruin: houses burned out and
+    // roofless, the ground scorched. strength: how much at the point itself (1 the most)
+    geometry: "point",
+    classes: ["wealth", "warmth", "ruin"],
+    fields: { name: str(), reach: num(20, { min: 2, max: 400 }), strength: num(1, { min: 0, max: 1 }) },
+  },
   story: {
     // On a battle map: something that happened here (M3), told to the GM: a pin on the scene only the GM sees,
     // opening its line in a journal entry, and the line in the map's notes. name: a few words for the pin; note: the line

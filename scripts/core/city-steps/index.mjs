@@ -6,6 +6,7 @@ export { cityGrowth, hillAt } from "./cityGrowth.mjs";
 export { wards } from "./wards.mjs";
 export { cityDistricts } from "./cityDistricts.mjs";
 export { cityGreens } from "./cityGreens.mjs";
+export { precinct } from "./precinct.mjs";
 export { institutions } from "./institutions.mjs";
 export { wallsAndHarbor } from "./wallsAndHarbor.mjs";
 export { harborWorks } from "./harborWorks.mjs";

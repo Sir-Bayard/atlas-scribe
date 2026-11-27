@@ -12,6 +12,8 @@ import { PLAN_VERSION } from "./plan.mjs";
 import { cityPlan, RIVER_FORMS, CITY_SHAPES, SHAPE_WATER, shapeOf } from "./quick-city.mjs";
 import { DENSITIES, PEOPLE_RANGE, peopleText } from "./census.mjs";
 import { CAMPS, CAMP_LABELS } from "./camps.mjs";
+import { GRADIENTS } from "./city-steps/gradientPoints.mjs";
+import { PRECINCTS } from "./city-steps/precinct.mjs";
 export { CAMPS, CAMP_LABELS };
 import { readChoices, roadsAndDistricts, shoreSide, riverFirst, townGrowth, wallsAndCenter, townForms, waterBeyond, millsAndCemetery, countryMarks, farmsAndFields, woodsAndCliffs, finishPlan, highGround } from "./quick-steps/index.mjs";
 
@@ -248,6 +250,9 @@ export function quickPlan(options = {}) {
   if (options.high && options.high !== "none" && CITIES.includes(out.choices?.size)) notes.push("A city's own ground makes its high ground; the High Ground choice is for a village or town.");
   if (options.form && options.form !== "any" && !VILLAGE_FORMS.includes(options.form)) notes.push(`"${options.form}" isn't a village form Quick Start knows (${VILLAGE_FORMS.join(", ")}), so the seed picks one.`);
   else if (VILLAGE_FORMS.includes(options.form) && out.choices?.size && out.choices.size !== "village") notes.push(`Village Form is for a village, and this place is a ${out.choices.size}, so it's left out.`);
+  if (options.gradient && !GRADIENTS.includes(options.gradient)) notes.push(`"${options.gradient}" isn't a gradient Quick Start knows (${GRADIENTS.join(", ")}), so it has none${CITIES.includes(out.choices?.size) ? " besides its wealth" : ""}.`);
+  if (options.precinct && !PRECINCTS.includes(options.precinct)) notes.push(`"${options.precinct}" isn't a precinct Quick Start knows (${PRECINCTS.join(", ")}), so its size decides.`);
+  else if (options.precinct && options.precinct !== "none" && out.choices?.size && !CITIES.includes(out.choices.size)) notes.push(`A precinct is for a city, and this place is a ${out.choices.size}, so it has none.`);
   const markList = typeof options.landmarks === "string" && options.landmarks !== "none" ? options.landmarks.split(",").map((k) => k.trim()) : options.landmarks;
   const unknownMarks = Array.isArray(markList) ? markList.filter((k) => !LANDMARKS.includes(k)) : [];
   if (unknownMarks.length) notes.push(`${unknownMarks.map((k) => `"${k}"`).join(", ")} ${unknownMarks.length > 1 ? "aren't things" : "isn't a thing"} Quick Start puts out in the country (${LANDMARKS.join(", ")}), so ${unknownMarks.length > 1 ? "they're" : "it's"} left out${markList.some((k) => LANDMARKS.includes(k)) ? "" : " and the seed picks what stands there"}.`);

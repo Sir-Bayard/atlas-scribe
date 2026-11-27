@@ -32,8 +32,12 @@ const LANDMARK_WORDS = {
 };
 const FORM_WORDS = { street: ["street village", "strung along", "along its street", "along one street", "one long street", "a single street"], green: ["green village", "around a green", "round a green", "around the green", "round the green", "village pond", "duck pond"], crossroads: ["crossroads village", "nucleated"], manor: ["manor", "manor house", "manor village", "church and manor", "lord's house"] };
 const CAMP_WORDS = { soldiers: ["army camp", "soldiers' camp", "military camp", "war camp", "siege camp", "besieging army", "encamped army"], fair: ["fairground", "fair day", "fair field", "market fair", "winter fair", "summer fair", "with a fair", "holding a fair", "a fair outside", "fair outside the"], pilgrims: ["pilgrims", "pilgrim camp", "pilgrims' field", "pilgrimage"] };
-const INSTITUTION_WORDS = { hospital: ["hospital", "infirmary", "hospice"], bathhouse: ["bathhouse", "bath house", "public baths", "the baths"], archive: ["archive", "archives", "library", "hall of records"], arsenal: ["arsenal", "armory yard", "proofing yard"], exchange: ["exchange", "bourse", "merchants' exchange"], college: ["college", "university", "academy"], arena: ["arena", "amphitheater", "colosseum"], "great-inn": ["great inn", "coaching inn"], "mooring-mast": ["mooring mast", "airship mast", "skyport"] };
+const INSTITUTION_WORDS = { hospital: ["hospital", "infirmary", "hospice"], bathhouse: ["bathhouse", "bath house", "public baths", "the baths", "thermal baths"], archive: ["archive", "archives", "library", "hall of records"], arsenal: ["arsenal", "armory yard", "proofing yard"], exchange: ["exchange", "bourse", "merchants' exchange"], college: ["college", "university", "academy"], arena: ["arena", "amphitheater", "colosseum"], "great-inn": ["great inn", "coaching inn"], "mooring-mast": ["mooring mast", "airship mast", "skyport"] };
 const INSTITUTION_SAID = { hospital: "a hospital", bathhouse: "a bathhouse", archive: "an archive", arsenal: "an arsenal", exchange: "an exchange", college: "a college", arena: "an arena", "great-inn": "a great inn", "mooring-mast": "a mooring mast" };
+const PRECINCT_WORDS = { palace: ["palace precinct", "palace quarter", "walled palace", "palace compound", "royal precinct", "forbidden city"], sanctuary: ["sanctuary", "temple precinct", "temple complex", "cathedral close", "holy precinct", "sacred precinct", "temple close"] };
+const PRECINCT_LABELS = { palace: "A palace precinct", sanctuary: "A sanctuary precinct", none: "No precinct" };
+const GRADIENT_WORDS = { warmth: ["warm springs", "hot springs", "hot spring", "thermal springs", "thermal baths", "geothermal", "warm ground"], ruin: ["burned quarter", "burnt quarter", "burned district", "burnt district", "burned", "burnt", "scorched", "great fire", "after a fire", "fire-ravaged", "ruined quarter", "half ruined"] };
+const GRADIENT_LABELS = { warmth: "Warm springs", ruin: "A scorched ruin" };
 const HIGH_WORDS = { hills: ["hills", "hillside", "foothills", "high ground"], mountains: ["mountains", "mountain", "mountainous", "peaks"] };
 /** A village's or town's buildings and places. */
 const HAS_WORDS = { temple: ["temple", "church", "chapel", "shrine"], inn: ["inn", "tavern", "pub", "alehouse"], smithy: ["smithy", "blacksmith", "forge", "smith"], cemetery: ["cemetery", "graveyard", "churchyard", "burial ground"], watermill: ["watermill", "water mill"], windmill: ["windmill", "wind mill"], walled: ["walled", "walls", "wall", "palisade", "stockade", "fortified", "fortifications"] };
@@ -50,7 +54,7 @@ const NO_HAS = { walled: "No wall" };
 const QUARTER_LABELS = { docks: "docks", market: "market", temple: "temple", nobles: "nobles'", crafts: "crafts", poor: "poor", garrison: "garrison", merchants: "merchants'" };
 const CENTER_LABELS = { square: "A market square", green: "A green", well: "A well", cathedral: "A cathedral", palace: "A palace", none: "No center" };
 /** Words not worth reporting as not understood. */
-const STOP = new Set(`sprawling among amid i me my we our you your it its a an the and or but of in on at by to for from with into onto over under near beside along across around between through up down out off is are be been being was were has have had having do does did need needs want wants like would could should can will make made makes give gives map place settlement area some any all this that these those there here where which who what when while then than so very really just also plus please something somewhere lots lot sort kind type bit little more most much one ones side sides middle center centre edge top bottom left right north south east west inside outside near far nearby next close nice good cool big small large tiny huge old new quarter quarters ward wards district districts without not never nor no yes`.split(/\s+/)); // (read in British spelling too)
+const STOP = new Set(`sprawling among amid i me my we our you your it its a an the and or but of in on at by to for from with into onto over under near beside along across around between through after before up down out off is are be been being was were has have had having do does did need needs want wants like would could should can will make made makes give gives map place settlement area some any all this that these those there here where which who what when while then than so very really just also plus please something somewhere lots lot sort kind type bit little more most much one ones side sides middle center centre edge top bottom left right north south east west inside outside near far nearby next close nice good cool big small large tiny huge old new quarter quarters ward wards district districts without not never nor no yes`.split(/\s+/)); // (read in British spelling too)
 const CITIES = ["city", "metropolis"];
 
 const escRe = (w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -61,7 +65,7 @@ const MAX_TEXT = 2000;
 
 /**
  * Reads a description. Returns { choices, chips, skipped, unknown }: choices, only what it found (size, season,
- * water, roads, surroundings, center, river, shape, high, form, camp, institutions, name, has: { ... }, quarters: [...] when one is left out,
+ * water, roads, surroundings, center, river, shape, high, form, camp, institutions, precinct, gradient, name, has: { ... }, quarters: [...] when one is left out,
  * outside: { ... }); chips, what it understood, each { key, value, label }; skipped, what it read but couldn't use
  * for the size ({ label, why }); unknown, the words it didn't know. opts.size, a size chosen elsewhere (in the form),
  * is the size it reads for in place of the one it says; opts.water, the water chosen there, says what "a mill" is when
@@ -155,7 +159,11 @@ export function readPlace(text = "", opts = {}) {
   const asSize = QUICK_LABELS.size[opts.size] ? opts.size : sized;
   const city = CITIES.includes(asSize);
 
-  const season = first(WORDS.season);
+  // (not the spring of "hot springs": warmth, read below)
+  const springs = hits(GRADIENT_WORDS).filter((x) => x.value === "warmth");
+  const sh = hits(WORDS.season).filter((x) => !x.no && !inName(x) && !springs.some((g) => x.at < g.end && g.at < x.end)).sort((a, b) => a.at - b.at)[0];
+  mark(Object.values(WORDS.season).flat());
+  const season = sh?.value ?? null;
   if (season) { choices.season = season; chip("season", season, QUICK_LABELS.season[season]); }
 
   // Water: "no river" or "inland" says none
@@ -257,6 +265,24 @@ export function readPlace(text = "", opts = {}) {
     else if (none) { choices.institutions = "none"; chip("institutions", "none", "No institutions"); }
   }
 
+  // A city's precinct: a palace's or a sanctuary's ("a walled palace", "a temple precinct"); "no precinct" says none
+  {
+    mark(Object.values(PRECINCT_WORDS).flat());
+    const pr = hits(PRECINCT_WORDS).filter((x) => !x.no && !inName(x)).sort((a, b) => a.at - b.at)[0]?.value;
+    const none = find("no precinct").length > 0;
+    if (none) mark(["no precinct"]);
+    if (pr && asSize && !city) skipped.push({ label: PRECINCT_LABELS[pr].toLowerCase(), why: "A precinct is a city's" });
+    else if (pr) { choices.precinct = pr; chip("precinct", pr, PRECINCT_LABELS[pr]); }
+    else if (none) { choices.precinct = "none"; chip("precinct", "none", PRECINCT_LABELS.none); }
+  }
+
+  // Something felt across part of the place: warm springs, or a quarter burned out (the first said)
+  {
+    mark(Object.values(GRADIENT_WORDS).flat());
+    const g = hits(GRADIENT_WORDS).filter((x) => !x.no && !inName(x)).sort((a, b) => a.at - b.at)[0]?.value;
+    if (g) { choices.gradient = g; chip("gradient", g, GRADIENT_LABELS[g]); }
+  }
+
   // A village's form: the first said ("a street village", "around a green", "a manor house")
   {
     const fh = hits(FORM_WORDS).filter((x) => !x.no && !inName(x)).sort((a, b) => a.at - b.at);
@@ -292,8 +318,9 @@ export function readPlace(text = "", opts = {}) {
     mark(Object.values(WALLS_WORDS).flat());
     if (wh.length) { const n = Number(wh.at(-1).value); choices.walls = n; chip("walls", n, WALLS_LABELS[n]); }
     // (a village's buildings said of a city: its wards have them already)
-    // (not the temple of "temple quarter" or "temples")
-    const vh = hits({ temple: HAS_WORDS.temple, inn: HAS_WORDS.inn, smithy: HAS_WORDS.smithy }).filter((x) => !qh.some((q) => x.at < q.end && q.at < x.end));
+    // (not the temple of "temple quarter", "temples" or "a temple precinct", nor the inn of "a great inn")
+    const own = [...qh, ...hits(PRECINCT_WORDS), ...hits({ "great-inn": INSTITUTION_WORDS["great-inn"] })];
+    const vh = hits({ temple: HAS_WORDS.temple, inn: HAS_WORDS.inn, smithy: HAS_WORDS.smithy }).filter((x) => !own.some((q) => x.at < q.end && q.at < x.end));
     mark([...HAS_WORDS.temple, ...HAS_WORDS.inn, ...HAS_WORDS.smithy]);
     if (vh.length) skipped.push({ label: lower.slice(vh[0].at, vh[0].end), why: "A city's wards have their temples, inns and smiths already" });
   } else {
