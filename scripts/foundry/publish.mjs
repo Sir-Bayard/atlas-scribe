@@ -442,6 +442,9 @@ export async function publish({ plan, image, width, height, folder, layout = nul
       let placed = false;
       try {
         const data = battle ? make().map(onFloor).filter(Boolean) : [];
+        // (a maze shifted before keeps its shift: its shifting doors made as the scene had them)
+        const was = (g) => sceneById(sceneId).walls.contents.some((w) => w.flags?.[MOD]?.kind === "shifting-door" && w.flags[MOD].shift === g && w.ds === CONST.WALL_DOOR_STATES.LOCKED);
+        if (type === "Wall" && was("B") && !was("A")) for (const w of data) if (w.flags?.[MOD]?.kind === "shifting-door") w.ds = w.flags[MOD].shift === "B" ? CONST.WALL_DOOR_STATES.LOCKED : CONST.WALL_DOOR_STATES.OPEN;
         const old = mine(type === "Wall" ? sceneById(sceneId).walls : type === "AmbientLight" ? sceneById(sceneId).lights : sceneById(sceneId).regions, kinds);
         await createAll(sceneId, type, tagAll(data));
         count(data.length);
@@ -797,8 +800,11 @@ export function battleWalls(layout, sceneX, sceneY, pps, plan) {
   for (const w of layout.items.filter((i) => i.kind === "rockwall" && Array.isArray(i.path)))
     for (let k = 1; k < w.path.length; k++) out.push({ c: c(w.path[k - 1], w.path[k]), move: M.NORMAL, sight: S.NORMAL, light: S.NORMAL, sound: S.NORMAL, ...(w.floor ? { _floor: w.floor } : {}), flags: flags("rock-wall") });
   for (const d of layout.items.filter((i) => i.kind === "door" && Array.isArray(i.a) && Array.isArray(i.b)))
+    // (a maze's shifting door: a wall to players either way, shut while its group is shut, open while the other is; the
+    // A group starts shut. Shift the Maze swaps them)
+    if (d.shift) out.push({ c: c(d.a, d.b), move: M.NORMAL, sight: S.NORMAL, light: S.NORMAL, sound: S.NORMAL, ...(d.floor ? { _floor: d.floor } : {}), door: D.SECRET, ds: d.shift === "A" ? CONST.WALL_DOOR_STATES?.LOCKED ?? 2 : CONST.WALL_DOOR_STATES?.OPEN ?? 1, doorSound: "stoneRocky", flags: { [MOD]: { ...flags("shifting-door")[MOD], shift: d.shift } } });
     // (a graph dungeon's portcullis: locked, nothing passes it but it's seen through, its grille rising when opened)
-    if (d.portcullis) out.push({ ...fenceOnly, c: c(d.a, d.b), ...(d.floor ? { _floor: d.floor } : {}), door: D.DOOR, ds: CONST.WALL_DOOR_STATES?.LOCKED ?? 2, doorSound: "jailHeavy", animation: { type: "ascend", texture: CORE_PORTCULLIS, double: false, duration: 1500, direction: 1, flip: false, strength: 1 }, flags: flags("portcullis", doorGrid(0.3)) });
+    else if (d.portcullis) out.push({ ...fenceOnly, c: c(d.a, d.b), ...(d.floor ? { _floor: d.floor } : {}), door: D.DOOR, ds: CONST.WALL_DOOR_STATES?.LOCKED ?? 2, doorSound: "jailHeavy", animation: { type: "ascend", texture: CORE_PORTCULLIS, double: false, duration: 1500, direction: 1, flip: false, strength: 1 }, flags: flags("portcullis", doorGrid(0.3)) });
     // (a graph dungeon's locked door, and its secret door, which players see as rock wall: no door art, which would show)
     else out.push({ c: c(d.a, d.b), move: M.NORMAL, sight: S.NORMAL, light: S.NORMAL, sound: S.NORMAL, ...(d.floor ? { _floor: d.floor } : {}), door: d.secret ? D.SECRET : D.DOOR, ...(d.locked ? { ds: CONST.WALL_DOOR_STATES?.LOCKED ?? 2 } : {}), doorSound: d.secret ? "stoneBasic" : "woodHeavy", ...(d.secret ? {} : { animation: swing(CORE_DOORS[1]) }), flags: flags(d.secret ? "secret-door" : "door", doorGrid(0.3)) });
   for (const y of layout.items.filter((i) => i.kind === "surface" && i.class === "backyard")) {
@@ -936,10 +942,25 @@ export function battleRoofs(layout, sceneX, sceneY, pps, plan) {
 const CELLAR_DARK = 0.55;
 /** A floor's height in feet: a floor's level, its furniture's and its lights' elevation. */
 const FLOOR_FT = FLOORS.height;
-/** A floor's level's name. */
-// (counted as American floors are: the ground floor is the first)
+/**
+ * A maze's shifting doors swapped: the group that was shut opened and the open one shut (walls flagged
+ * "shifting-door", each with its group). walls: Wall documents or data ({ _id or id, ds, flags }). Returns the
+ * updates ([{ _id, ds }]) and the group now shut ("A", "B", or null when there are none).
+ */
+export function shiftUpdates(walls) {
+  const LOCKED = globalThis.CONST?.WALL_DOOR_STATES?.LOCKED ?? 2, OPEN = globalThis.CONST?.WALL_DOOR_STATES?.OPEN ?? 1;
+  const ours = walls.filter((w) => w.flags?.[MOD]?.kind === "shifting-door" && (w.flags[MOD].shift === "A" || w.flags[MOD].shift === "B"));
+  if (!ours.length) return { updates: [], shut: null };
+  // (the group shut now: A's doors locked; if A's are open, B is shut)
+  const aShut = ours.some((w) => w.flags[MOD].shift === "A" && w.ds === LOCKED);
+  const shut = aShut ? "B" : "A";
+  return { updates: ours.map((w) => ({ _id: w._id ?? w.id, ds: w.flags[MOD].shift === shut ? LOCKED : OPEN })), shut };
+}
+
 /** A floor's image file beside the map: a cellar's, a dungeon's deeper level's (level-2 and down), a floor above's. */
 export const levelFile = (floor) => `${floor === -1 ? "cellar" : floor < 0 ? `level-${1 - floor}` : `floor-${floor}`}.webp`;
+/** A floor's level's name. */
+// (counted as American floors are: the ground floor is the first)
 const FLOOR_NAMES = { "-1": "Cellar", 1: "Second Floor", 2: "Third Floor", 3: "Fourth Floor" };
 
 /**

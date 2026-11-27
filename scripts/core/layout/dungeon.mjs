@@ -157,10 +157,12 @@ export function missionGraph(r, n = 6, { sides: few = null } = {}) {
  * theme, notes, roomNotes: { [room id]: notes about it }, missing: loops that couldn't be laid }, or null when it doesn't fit (its rooms, or a corridor of its open or locked ways). outside: a Set of
  * squares ("x,y") off the area, kept clear (an area that isn't a plain box). below: a level with one above it, its
  * entrance the foot of the stair down (arrival); above: a level with one below it, its goal the head of that stair
- * (descent). anchor: a point [x, y] the entrance room must hold (the foot of the stair from above): its cell is the one
+ * (descent). secrets: "none" (no secret passage), "some", "many" (each side room's door secret too). anchor: a point [x, y] the entrance room must hold (the foot of the stair from above): its cell is the one
  * holding it, the grid not spread.
  */
-export function layDungeon(graph, box, r, { theme, wide = false, outside = null, below = false, above = false, anchor = null } = {}) {
+export function layDungeon(graph, box, r, { theme, wide = false, outside = null, below = false, above = false, anchor = null, secrets = "some" } = {}) {
+  // (Secrets: none takes the secret passage out; many hides each side room behind a secret door too)
+  if (secrets === "none") graph = { ...graph, edges: graph.edges.filter((e) => e.kind !== "secret") };
   const [bx0, by0, bx1, by1] = box.map(Math.round);
   const W = bx1 - bx0, H = by1 - by0;
   const n = graph.nodes.length;
@@ -349,7 +351,7 @@ export function layDungeon(graph, box, r, { theme, wide = false, outside = null,
     exitsUsed.get(A.id).push(path.startSq); exitsUsed.get(B.id).push(path.endSq);
     // (the locked door at the goal's end, a prison's or a vault's a portcullis, seen through; a secret passage hidden
     // at both ends)
-    const at = (end, room) => (e.kind === "secret" ? "secret" : e.kind === "locked" && room === e.b ? "locked" : "door");
+    const at = (end, room) => (e.kind === "secret" ? "secret" : e.kind === "locked" && room === e.b ? "locked" : secrets === "many" && room === e.b && SIDE_ROLES.has(B.role) ? "secret" : "door");
     for (const end of [path.startDoor, path.endDoor]) {
       const kind = at(end, end.room);
       doors.push({ ...end, kind, ...(kind === "locked" && PORTCULLIS.has(theme) ? { portcullis: true } : {}) });
@@ -386,6 +388,9 @@ export function layDungeon(graph, box, r, { theme, wide = false, outside = null,
   if (sec && corridors.some((c) => c.kind === "secret")) say(`A secret door in ${the(roomById.get(sec.a).name)} opens on a hidden passage back to ${the(roomById.get(sec.b).name)}.`, sec.a, sec.b);
   return { rooms, corridors, doors, zones, rubble, theme, notes, roomNotes, missing };
 }
+
+/** The side rooms' roles: off the way, behind a secret door when a dungeon's Secrets are many. */
+const SIDE_ROLES = new Set(["shrine", "store", "cells", "quarters"]);
 
 /** The eight ways a wing can lie from the hub, east first and turning clockwise on the map (y down). */
 const COMPASS = ["East", "Southeast", "South", "Southwest", "West", "Northwest", "North", "Northeast"];

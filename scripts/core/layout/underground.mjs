@@ -11,6 +11,7 @@ import { union, difference, signedArea } from "../lots/poly.mjs";
 import { simplify } from "./battle.mjs";
 import { THEMES, SCALES, DEEPER, missionGraph, wingGraph, layDungeon, furnitureFor, roleKind, nameOf, the } from "./dungeon.mjs";
 import { alongWalls } from "./castle.mjs";
+import { layMaze } from "./maze.mjs";
 
 /** The wear a floor square can have, how often, and which may lie beside which (every kind beside clean ground). */
 export const WEAR = {
@@ -240,10 +241,31 @@ export function layUnderground(f, r, given = null) {
   const cave = f.class === "cave";
   // (a graph dungeon of levels, or of a size other than Complex: laid level by level, each carved below)
   if (!cave && f.design === "graph" && !given && (levelsOf(f) > 1 || (f.scale && f.scale !== "complex"))) return layLevels(f, r, poly);
+  // (a dungeon split into rooms from its ground has no levels, theme or secrets: said when they were asked for)
+  if (!cave && f.design === "rooms" && !given) {
+    const left = [Number.isFinite(f.levels) && f.levels > 1 && "levels", THEMES.includes(f.theme) && "theme", f.secrets && f.secrets !== "some" && "secrets"].filter(Boolean);
+    if (left.length) {
+      const made = layUnderground(f, r, {});
+      const list = left.length > 1 ? `${left.slice(0, -1).join(", ")} and ${left.at(-1)}` : left[0];
+      return { ...made, notes: [...(made.notes ?? []), `"${f.name ?? f.id}" is split into rooms from its ground, so its ${list} ${left.length > 1 ? "are" : "is"} left out (Layout Graph has ${left.length > 1 ? "them" : "it"}).`] };
+    }
+  }
+  // (a labyrinth: one level, a maze around its heart)
+  if (!cave && f.design === "maze" && !given) {
+    let [x0, y0, x1, y1] = bbox(poly);
+    const isBox = poly.length === 4 && poly.every(([x, y]) => (x === x0 || x === x1) && (y === y0 || y === y1));
+    if (!isBox) [x0, y0, x1, y1] = innerBox(poly, [x0, y0, x1, y1]);
+    const theme = THEMES.includes(f.theme) ? f.theme : THEMES[r.fork("theme").int(THEMES.length)];
+    const maze = layMaze([x0 + 1, y0 + 1, x1 - 1, y1 - 1], r.fork("maze"), { theme, size: f.scale ?? "complex", wide: f.corridors === "wide", secrets: f.secrets ?? "some" });
+    const name = f.name ?? f.id;
+    if (!maze) { const alt = layUnderground({ ...f, design: "rooms" }, r); return { ...alt, notes: [`"${name}" has no room for a maze${f.corridors === "wide" ? " with passages two squares wide" : ""}, so it's split into rooms.`, ...(alt.notes ?? [])] }; }
+    const made = layUnderground(f, r, { laid: maze });
+    return { ...made, notes: [`"${name}" is ${/^[aeiou]/.test(theme) ? "an" : "a"} ${theme} laid out as a maze: ${maze.rooms.length} rooms.`, ...(levelsOf(f) > 1 ? ["A maze is one level, so it has none below."] : []), ...made.notes] };
+  }
   let rings = [], doors = [];
   const extra = [];
   let laid = null, hidden = [], said = [];
-  if (!cave && f.design === "graph" && given) laid = given.laid;
+  if (!cave && (f.design === "graph" || f.design === "maze") && given) laid = given.laid;
   else if (!cave && f.design === "graph") {
     // A dungeon from a graph (dungeon.mjs): what it's for first, then rooms laid out to fit
     const theme = THEMES.includes(f.theme) ? f.theme : THEMES[r.fork("theme").int(THEMES.length)];
@@ -259,7 +281,7 @@ export function layUnderground(f, r, given = null) {
     // smaller graph)
     let first = null;
     for (let n = fit; n >= 3 && !laid && !first; n--) for (let t = 0; t < 24 && !laid; t++) {
-      const one = layDungeon(missionGraph(r.fork("graph", n, t), n, { sides }), inner, r.fork("lay", n, t), { theme, wide: f.corridors === "wide", outside });
+      const one = layDungeon(missionGraph(r.fork("graph", n, t), n, { sides }), inner, r.fork("lay", n, t), { theme, wide: f.corridors === "wide", outside, secrets: f.secrets ?? "some" });
       if (one && !one.missing) laid = one;
       else first ??= one;
     }
@@ -280,7 +302,25 @@ export function layUnderground(f, r, given = null) {
     const main = rings.find((ring) => entrance && pointInPolygon([(entrance.rect[0] + entrance.rect[2]) / 2 + 0.01, (entrance.rect[1] + entrance.rect[3]) / 2 + 0.01], ring)) ?? rings[0];
     rings = rings.filter((ring) => ring === main || pointInPolygon(ring[0], main));
     // (a secret passage painted as rock, so the picture keeps the secret: its walls stand all the same)
-    hidden = union(laid.corridors.filter((c) => c.kind === "secret").flatMap((c) => c.cells.map((cell) => cellSq(cell, c.wide)))).filter((ring) => ring.length >= 3);
+    // (and a room's secret door off an open way, the square outside it painted as rock, so the room's wall runs on
+    // across the door and the way stops short of it; only a square no other way uses)
+    const used = new Map();
+    for (const c of laid.corridors) for (const [x, y] of c.cells) for (let dy = 0; dy < c.wide; dy++) for (let dx = 0; dx < c.wide; dx++) used.set(`${x + dx},${y + dy}`, (used.get(`${x + dx},${y + dy}`) ?? 0) + 1);
+    const secretSq = new Set(laid.corridors.filter((c) => c.kind === "secret").flatMap((c) => c.cells.flatMap(([x, y]) => [`${x},${y}`])));
+    const shut = [];
+    for (const d of laid.doors.filter((d) => d.kind === "secret")) {
+      const v = d.a[0] === d.b[0], lo = Math.min(v ? d.a[1] : d.a[0], v ? d.b[1] : d.b[0]), hi = Math.max(v ? d.a[1] : d.a[0], v ? d.b[1] : d.b[0]);
+      const inRoom = ([x, y]) => laid.rooms.some((q) => x >= q.rect[0] && x < q.rect[2] && y >= q.rect[1] && y < q.rect[3] && pointInPolygon([x + 0.5, y + 0.5], q.poly));
+      const out = [];
+      for (let t = lo; t < hi; t++) {
+        const [s1, s2] = v ? [[d.a[0] - 1, t], [d.a[0], t]] : [[t, d.a[1] - 1], [t, d.a[1]]];
+        const o = inRoom(s1) && !inRoom(s2) ? s2 : inRoom(s2) && !inRoom(s1) ? s1 : null;
+        if (!o || secretSq.has(`${o}`) || (used.get(`${o}`) ?? 1) > 1) { out.length = 0; break; }
+        out.push(o);
+      }
+      shut.push(...out.map((c) => cellSq(c, 1)));
+    }
+    hidden = union([...laid.corridors.filter((c) => c.kind === "secret").flatMap((c) => c.cells.map((cell) => cellSq(cell, c.wide))), ...shut]).filter((ring) => ring.length >= 3);
     const kept = (p) => pointInPolygon(p, main) || distanceToPath(p, [...main, main[0]]) < 0.05;
     // Doors: locked and secret always; the rest as the dungeon's Doors setting has them
     const pick = r.fork("doors");
@@ -288,7 +328,7 @@ export function layUnderground(f, r, given = null) {
       const m = [(d.a[0] + d.b[0]) / 2, (d.a[1] + d.b[1]) / 2];
       if (!kept(m)) continue;
       if (d.kind === "door" && !(pick.next() < (f.doors === "none" ? 0 : f.doors === "all" ? 1 : 0.6))) continue;
-      extra.push({ kind: "door", id: `${f.id}/door${extra.filter((x) => x.kind === "door").length + 1}`, from: f.id, a: d.a, b: d.b, ...(d.kind === "locked" ? { locked: true } : {}), ...(d.kind === "secret" ? { secret: true } : {}), ...(d.portcullis ? { portcullis: true } : {}) });
+      extra.push({ kind: "door", id: `${f.id}/door${extra.filter((x) => x.kind === "door").length + 1}`, from: f.id, a: d.a, b: d.b, ...(d.kind === "locked" ? { locked: true } : {}), ...(d.kind === "secret" ? { secret: true } : {}), ...(d.portcullis ? { portcullis: true } : {}), ...(d.shift ? { shift: d.shift } : {}) });
     }
     // Each room furnished by its role and the theme, its name and what it's for on a GM pin
     for (const q of laid.rooms) {
@@ -297,7 +337,7 @@ export function layUnderground(f, r, given = null) {
       const keep = [...(given?.avoid ?? []).filter((b) => pointInPolygon([(b[0][0] + b[2][0]) / 2, (b[0][1] + b[2][1]) / 2], q.poly)).map((b) => [[b[0][0] - 0.6, b[0][1] - 0.6], [b[2][0] + 0.6, b[0][1] - 0.6], [b[2][0] + 0.6, b[2][1] + 0.6], [b[0][0] - 0.6, b[2][1] + 0.6]]), ...(q.pit ? [[[q.pit[0] - 1.3, q.pit[1] - 1.3], [q.pit[0] + 1.3, q.pit[1] - 1.3], [q.pit[0] + 1.3, q.pit[1] + 1.3], [q.pit[0] - 1.3, q.pit[1] + 1.3]]] : []), ...(q.pillars ?? []).map((p) => cellSq([p[0] - 0.5, p[1] - 0.5], 2))];
       const furniture = alongWalls(q.poly, furnitureFor(q.as ?? q.role, theme), { keep, doors: doorsIn, r: r.fork("furnish", q.id) });
       extra.push({ kind: "interior", id: `${f.id}/room-${q.id}`, from: f.id, group: `${f.id}/room-${q.id}`, use: "dungeon", rooms: [{ kind: roleKind(q.role), poly: q.poly, floor: "rock", private: false }], walls: [], thickness: 0.3, material: "masonry", furniture });
-      extra.push({ kind: "story", id: `${f.id}/pin-${q.id}`, from: f.id, at: pinAt(q, given?.avoid), name: q.name, note: [ROLE_NOTE[q.role === "hall" && q.wing != null ? "wingHall" : q.as ?? q.role] ?? "", ...(laid.roomNotes?.[q.id] ?? [])].filter(Boolean).join(" ") });
+      extra.push({ kind: "story", id: `${f.id}/pin-${q.id}`, from: f.id, at: pinAt(q, given?.avoid), name: q.name, note: [ROLE_NOTE[laid.maze && q.role === "goal" ? "heart" : q.role === "hall" && q.wing != null ? "wingHall" : q.as ?? q.role] ?? "", ...(laid.roomNotes?.[q.id] ?? [])].filter(Boolean).join(" ") });
     }
     // (a fallen roof's rubble: loose rock on each of its squares, Difficult Terrain as the outdoors' rubble is)
     const fall = r.fork("rubble");
@@ -393,7 +433,7 @@ function pickLevel(f, r, inner, theme, scale, { below = false, above = false, ac
     for (const n of sizes) {
       for (let t = 0; t < 24 && !laid; t++) {
         const g = S.wings ? wingGraph(r.fork(tag, "wings", ...n, t), { wings: n[0], m: n[1], sides }) : missionGraph(r.fork(tag, "graph", n, t), n, { sides });
-        const one = layDungeon(g, inner, r.fork(tag, "lay", n, t), { theme, wide, below, above, anchor });
+        const one = layDungeon(g, inner, r.fork(tag, "lay", n, t), { theme, wide, below, above, anchor, secrets: f.secrets ?? "some" });
         if (!one || (accept && !accept(one))) continue;
         if (!one.missing) laid = one;
         else if (!first || one.missing < first.missing) first = one;
@@ -564,5 +604,5 @@ const ROLE_NOTE = {
   goal: "The end of the main way, behind a locked door: what the dungeon holds.", hall: "On the main way.", shrine: "A side room: a shrine.",
   store: "A side room: stores.", cells: "A side room: cells.", quarters: "A side room: quarters.",
   lair: "A wing's end, behind its own locked door: something worth guarding.", descent: "The end of the level's main way, behind a locked door: the stair down.",
-  arrival: "The way in from the level above.", wingHall: "On a wing's way.",
+  arrival: "The way in from the level above.", wingHall: "On a wing's way.", heart: "The heart of the maze: what it holds.",
 };

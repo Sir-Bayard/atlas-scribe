@@ -96,6 +96,7 @@ export class AtlasScribeApp extends Base {
       asExport: AtlasScribeApp.#onExport,
       asScene: AtlasScribeApp.#onScene,
       asView: AtlasScribeApp.#onView,
+      asShift: AtlasScribeApp.#onShift,
       asReroll: AtlasScribeApp.#onReroll,
       asRerollAll: AtlasScribeApp.#onRerollAll,
       asLock: AtlasScribeApp.#onLock,
@@ -561,6 +562,7 @@ export class AtlasScribeApp extends Base {
           <button type="button" data-action="asScene" class="as-primary" ${this.#working ? "disabled" : ""} data-tooltip-text="${scene ? "Draw the map and update the scene made from this plan (backed up as the Scene Backups setting says)" : "Draw the map and make it a scene"}"><i class="fa-solid fa-image"></i> ${this.#publishing ? "Painting..." : scene ? "Update Scene" : "Make Scene"}</button>
           ${this.#publishing ? `<button type="button" data-action="asCancel" data-tooltip-text="Stop painting (no scene is made or changed)"><i class="fa-solid fa-xmark"></i> Cancel</button>` : ""}
           ${scene && !this.#publishing ? `<button type="button" data-action="asView" data-tooltip-text="Go to the scene"><i class="fa-solid fa-eye"></i></button>` : ""}
+          ${scene && !this.#publishing && scene.walls.some((w) => w.flags?.[MOD]?.kind === "shifting-door") ? `<button type="button" data-action="asShift" data-tooltip-text="Swap the maze's shifting doors on its scene: the shut group opens, the other shuts"><i class="fa-solid fa-shuffle"></i> Shift the Maze</button>` : ""}
         </div>
         <p class="as-pv-hint">${esc(this.#hint())}</p>
       </aside>`;
@@ -2269,6 +2271,17 @@ export class AtlasScribeApp extends Base {
   /** Goes to the scene made from this plan. */
   static #onView() {
     this.#sceneFor()?.view();
+  }
+
+  /** Shift the Maze: the scene's shifting doors swapped (api.shiftMaze). */
+  static async #onShift() {
+    const scene = this.#sceneFor();
+    if (!scene) return;
+    try {
+      const done = await game.modules.get(MOD)?.api?.shiftMaze(scene);
+      if (done) note.info(`AtlasScribe: the maze has shifted; its ${done.shut} doors are shut and the others open.`);
+      else note.warn("AtlasScribe: this scene has no shifting doors.");
+    } catch (e) { note.error(e.message); }
   }
 
   static async #onCopy() {

@@ -24,6 +24,8 @@ const WORDS = {
 /** Words that name the site: a wilderness, a camp, a street, a castle, a cave or a dungeon. */
 /** Words for what's underground that can also be part of a building or a castle. */
 const UNDER_PARTS = ["vault", "crypt", "undercroft", "lair", "grotto"];
+/** A maze's words: a dungeon laid out as a maze, where nothing else said makes the site another. */
+const MAZE_WORDS = ["labyrinth", "labyrinthine", "maze"];
 const SITE_WORDS = { wilderness: ["wilderness", "wild", "wilds"], camp: ["camp", "encampment", "bivouac", "tents", "tent"], street: ["street", "streets", "quarter", "square"], castle: ["castle", "fort", "fortress", "stronghold", "citadel", "bailey", "curtain wall", "ramparts", "rampart"], cave: ["cave", "caves", "cavern", "caverns", "grotto", "lair"], dungeon: ["megadungeon", "mega-dungeon", "dungeon", "dungeons", "crypt", "catacomb", "catacombs", "vault", "undercroft"] };
 /** A castle's size from its own word, when no size is said: a fort small, a fortress or great castle large. */
 const CASTLE_SIZE_WORDS = { small: ["fort", "small castle"], large: ["fortress", "great castle", "great fortress", "citadel"] };
@@ -129,7 +131,11 @@ export function readDescription(text = "") {
   // (a cave or dungeon is underground: its words win, as a castle's do; but a vault, a crypt, an undercroft or a lair
   // can be part of a building or castle said, "an inn with a wine vault", so those make one only on their own)
   const below = (words) => mentions(words.filter((w) => !UNDER_PARTS.includes(w))) || (!use && !castle && mentions(words.filter((w) => UNDER_PARTS.includes(w))));
-  if (below(SITE_WORDS.dungeon)) { brief.site = "dungeon"; mark(SITE_WORDS.dungeon); }
+  // (a maze or labyrinth is a dungeon's only on its own: not "a castle with a hedge maze", "a maze of canyons" or "a
+  // wilderness, a maze of trails"; "a maze of tunnels" is)
+  const mazes = MAZE_WORDS.flatMap((w) => find(w)).filter((m) => !/hedge\s+$|corn\s+$/.test(lower.slice(Math.max(0, m.at - 8), m.at)) && !/^\s+of\s+(?!(?:twisting\s+|winding\s+|dark\s+)?(?:passages|tunnels|corridors|halls|chambers|rooms|cells)\b)/.test(lower.slice(m.end, m.end + 40)));
+  const maze = mazes.length > 0 && !castle && !camp && !streetWords && !mentions(SITE_WORDS.wilderness) && !mentions(SITE_WORDS.cave);
+  if (below(SITE_WORDS.dungeon) || maze) { brief.site = "dungeon"; mark(SITE_WORDS.dungeon); }
   else if (below(SITE_WORDS.cave)) { brief.site = "cave"; mark(SITE_WORDS.cave); }
   else if (castle) { brief.site = "castle"; mark(SITE_WORDS.castle); }
   else if (camp) { brief.site = "camp"; mark(SITE_WORDS.camp); }
@@ -177,6 +183,14 @@ export function readDescription(text = "") {
     const own = find("megadungeon").length || find("mega-dungeon").length ? "huge" : size;
     if (own) { brief.size = own; chip("size", own, BRIEF_LABELS.dungeonSize[own].replace(/ \(.*$/, "")); }
     // (a number before levels, floors or stories, "three levels deep", "a two-story dungeon"; not "two deep pools")
+    // (a maze or labyrinth; a theme by its words; secrets said: "no secret doors", "full of secrets")
+    if (maze || (brief.site === "dungeon" && mazes.length)) { mark(MAZE_WORDS); brief.underground = { ...(brief.underground ?? {}), layout: "maze" }; chip("underground.layout", "maze", "Maze"); }
+    const THEME_WORDS = { crypt: ["crypt", "crypts", "catacomb", "catacombs", "tomb", "tombs", "ossuary"], prison: ["prison", "jail", "gaol", "cells", "oubliette"], temple: ["temple", "sanctum", "sanctuary"], sewer: ["sewer", "sewers", "drains", "cistern"], mine: ["a mine", "the mine", "old mine", "abandoned mine", "mines", "mineshaft", "diggings"], vault: ["vault", "vaults", "treasury", "strongroom"] };
+    let th = null, at = Infinity;
+    for (const [k, words] of Object.entries(THEME_WORDS)) for (const w of words) for (const m of find(w)) if (m.at < at) { th = k; at = m.at; }
+    if (th) { brief.underground = { ...(brief.underground ?? {}), theme: th }; mark(Object.values(THEME_WORDS).flat()); chip("underground.theme", th, BRIEF_LABELS.theme[th]); }
+    const sec = /(?<!\bnot\s)\b(?:no|without)\s+(?:any\s+)?secret/.test(lower) ? "none" : /\b(?:full of|lots of|many|riddled with|plenty of)\s+(?:hidden\s+|secret\s+)?(?:secrets|secret doors|hidden doors|secret passages)\b/.test(lower) ? "many" : null;
+    if (sec) { brief.underground = { ...(brief.underground ?? {}), secrets: sec }; chip("underground.secrets", sec, sec === "none" ? "No secrets" : "Many secrets"); }
     const lv = lower.match(/\b(one|two|three|four|five|[1-5])[\s-]+(?:levels?|floors?|stor(?:y|ey|ies|eys))\b/);
     if (lv) { const n = { one: 1, two: 2, three: 3, four: 4, five: 5 }[lv[1]] ?? Number(lv[1]); brief.underground = { ...(brief.underground ?? {}), levels: String(n) }; used.push([lv.index, lv.index + lv[0].length]); chip("underground.levels", String(n), `${BRIEF_LABELS.levels[n]} level${n > 1 ? "s" : ""}`); }
   }

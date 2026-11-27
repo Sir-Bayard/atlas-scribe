@@ -21,7 +21,7 @@ import { nameSetsWindow, storedNameSets, saveNameSets, setUseHere, refreshNameSe
 import { parseNameSet, sampleNames } from "./core/land/namesets.mjs";
 import { namer } from "./core/land/names.mjs";
 import { withNameSet } from "./core/edit.mjs";
-import { publish, stamp, levelFile } from "./foundry/publish.mjs";
+import { publish, stamp, levelFile, shiftUpdates } from "./foundry/publish.mjs";
 import { AtlasScribeApp } from "./foundry/preview.mjs";
 import { filesWindow } from "./foundry/files-view.mjs";
 import { listPlans, loadPlan, savePlan, planExists, fileFor } from "./foundry/plans.mjs";
@@ -339,6 +339,20 @@ const api = {
       if (marked(sc) || Object.keys(documents).length) out.push({ id: sc.id, name: sc.name, scene: marked(sc), documents });
     }
     return out;
+  },
+
+  /**
+   * Shift the Maze: a maze scene's shifting doors swapped, the shut group opened and the other shut (scene: a scene or
+   * its id, the scene viewed if not given). Returns { shut: "A" or "B", doors } or null when it has none. GM only.
+   */
+  async shiftMaze(scene = null) {
+    requireGM();
+    const s = typeof scene === "string" ? game.scenes.get(scene) : scene ?? canvas.scene;
+    if (!s) throw new Error("AtlasScribe: there's no scene to shift");
+    const { updates, shut } = shiftUpdates(s.walls.contents);
+    if (!updates.length) return null;
+    await s.updateEmbeddedDocuments("Wall", updates);
+    return { shut, doors: updates.length };
   },
 
   /** Opens the Files window (GM only): each saved plan's maps and backups, their sizes, and which a scene uses. */

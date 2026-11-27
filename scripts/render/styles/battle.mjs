@@ -1316,10 +1316,10 @@ function undergroundPass(brush) {
     }
   }
   // A door's sill across its opening
-  for (const d of items("door").filter((d) => !d.secret && !d.portcullis && meets([d.a[0], d.a[1], d.b[0], d.b[1]], 1))) fill((k) => stroke(k, [d.a, d.b], 0.3, "butt"), "rgb(70,60,52)");
+  for (const d of items("door").filter((d) => !d.secret && !d.portcullis && !d.shift && meets([d.a[0], d.a[1], d.b[0], d.b[1]], 1))) fill((k) => stroke(k, [d.a, d.b], 0.3, "butt"), "rgb(70,60,52)");
   // (a portcullis: only the slot its grille drops into, cut across the opening; the grille is Foundry's door art,
-  // which rises when it's opened)
-  for (const d of items("door").filter((d) => d.portcullis && meets([d.a[0], d.a[1], d.b[0], d.b[1]], 1))) fill((k) => stroke(k, [d.a, d.b], 0.1, "butt"), "rgb(30,30,34)");
+  // which rises when it's opened; a maze's shifting door the same slot, its stone a wall that comes and goes)
+  for (const d of items("door").filter((d) => (d.portcullis || d.shift) && meets([d.a[0], d.a[1], d.b[0], d.b[1]], 1))) fill((k) => stroke(k, [d.a, d.b], 0.1, "butt"), "rgb(30,30,34)");
   // (a secret door has no sill: the passage behind it is left out of the painted floor, so the wall runs on across it)
 }
 
