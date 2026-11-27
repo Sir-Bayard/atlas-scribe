@@ -7,8 +7,10 @@
  * are the plan's; pure: runs anywhere.
  */
 import { bbox, distanceToPath, pointInPolygon, shapeToPolygon } from "../geom.mjs";
-import { union, signedArea } from "../lots/poly.mjs";
+import { union, difference, signedArea } from "../lots/poly.mjs";
 import { simplify } from "./battle.mjs";
+import { THEMES, missionGraph, layDungeon, furnitureFor, roleKind } from "./dungeon.mjs";
+import { alongWalls } from "./castle.mjs";
 
 /** The wear a floor square can have, how often, and which may lie beside which (every kind beside clean ground). */
 export const WEAR = {
@@ -237,7 +239,69 @@ export function layUnderground(f, r) {
   if (poly.length < 3) return { items, floor: [] };
   const cave = f.class === "cave";
   let rings = [], doors = [];
-  if (cave) {
+  const extra = [];
+  let laid = null, hidden = [], said = [];
+  if (!cave && f.design === "graph") {
+    // A dungeon from a graph (dungeon.mjs): what it's for first, then rooms laid out to fit
+    const theme = THEMES.includes(f.theme) ? f.theme : THEMES[r.fork("theme").int(THEMES.length)];
+    let [x0, y0, x1, y1] = bbox(poly);
+    // (an area that isn't a plain box: laid out in the biggest box of whole squares inside it)
+    const isBox = poly.length === 4 && poly.every(([x, y]) => (x === x0 || x === x1) && (y === y0 || y === y1));
+    if (!isBox) [x0, y0, x1, y1] = innerBox(poly, [x0, y0, x1, y1]);
+    const inner = [x0 + 1, y0 + 1, x1 - 1, y1 - 1], outside = null;
+    const fit = Math.max(4, Math.min(9, Math.round(Math.sqrt(((x1 - x0) * (y1 - y0)) / 200)) + 2));
+    // (a small map's dungeon has one side room, so its rooms are big enough to fight in)
+    const sides = (x1 - x0) * (y1 - y0) < 1000 ? 1 : null;
+    // (twenty-four tries at each size of graph, the first with every loop laid kept, else the first that fits at all; then a
+    // smaller graph)
+    let first = null;
+    for (let n = fit; n >= 3 && !laid && !first; n--) for (let t = 0; t < 24 && !laid; t++) {
+      const one = layDungeon(missionGraph(r.fork("graph", n, t), n, { sides }), inner, r.fork("lay", n, t), { theme, wide: f.corridors === "wide", outside });
+      if (one && !one.missing) laid = one;
+      else first ??= one;
+    }
+    laid ??= first;
+    // (no graph fits, as on a small map with wide corridors or an odd shape: split into rooms, as a dungeon not designed
+    // from a graph is)
+    if (!laid) said = [`"${f.name ?? f.id}" has no room to lay out its graph${isBox ? (f.corridors === "wide" ? " with corridors two squares wide" : "") : " in its shape"}, so it's split into rooms.`];
+  }
+  if (laid) {
+    const theme = laid.theme;
+    const cellSq = (c, w) => [[c[0], c[1]], [c[0] + w, c[1]], [c[0] + w, c[1] + w], [c[0], c[1] + w]];
+    rings = union([...laid.rooms.map((q) => q.poly), ...laid.corridors.flatMap((c) => c.cells.map((cell) => cellSq(cell, c.wide)))]);
+    // (a pillared hall's pillars: rock left standing, holes in the floor with rock walls of their own)
+    const pillars = laid.rooms.flatMap((q) => (q.pillars ?? []).map((p) => cellSq(p, 1)));
+    if (pillars.length) rings = difference(rings, pillars);
+    // (only what joins the entrance: a room cut off by a corridor that couldn't be laid is left rock)
+    const entrance = laid.rooms.find((q) => q.role === "entrance");
+    const main = rings.find((ring) => entrance && pointInPolygon([(entrance.rect[0] + entrance.rect[2]) / 2 + 0.01, (entrance.rect[1] + entrance.rect[3]) / 2 + 0.01], ring)) ?? rings[0];
+    rings = rings.filter((ring) => ring === main || pointInPolygon(ring[0], main));
+    // (a secret passage painted as rock, so the picture keeps the secret: its walls stand all the same)
+    hidden = union(laid.corridors.filter((c) => c.kind === "secret").flatMap((c) => c.cells.map((cell) => cellSq(cell, c.wide)))).filter((ring) => ring.length >= 3);
+    const kept = (p) => pointInPolygon(p, main) || distanceToPath(p, [...main, main[0]]) < 0.05;
+    // Doors: locked and secret always; the rest as the dungeon's Doors setting has them
+    const pick = r.fork("doors");
+    for (const d of laid.doors) {
+      const m = [(d.a[0] + d.b[0]) / 2, (d.a[1] + d.b[1]) / 2];
+      if (!kept(m)) continue;
+      if (d.kind === "door" && !(pick.next() < (f.doors === "none" ? 0 : f.doors === "all" ? 1 : 0.6))) continue;
+      extra.push({ kind: "door", id: `${f.id}/door${extra.filter((x) => x.kind === "door").length + 1}`, from: f.id, a: d.a, b: d.b, ...(d.kind === "locked" ? { locked: true } : {}), ...(d.kind === "secret" ? { secret: true } : {}), ...(d.portcullis ? { portcullis: true } : {}) });
+    }
+    // Each room furnished by its role and the theme, its name and what it's for on a GM pin
+    for (const q of laid.rooms) {
+      if (!kept([(q.rect[0] + q.rect[2]) / 2, (q.rect[1] + q.rect[3]) / 2])) continue;
+      const doorsIn = laid.doors.filter((d) => d.room === q.id).map((d) => [(d.a[0] + d.b[0]) / 2, (d.a[1] + d.b[1]) / 2]);
+      const keep = [...(q.pit ? [[[q.pit[0] - 1.3, q.pit[1] - 1.3], [q.pit[0] + 1.3, q.pit[1] - 1.3], [q.pit[0] + 1.3, q.pit[1] + 1.3], [q.pit[0] - 1.3, q.pit[1] + 1.3]]] : []), ...(q.pillars ?? []).map((p) => cellSq([p[0] - 0.5, p[1] - 0.5], 2))];
+      const furniture = alongWalls(q.poly, furnitureFor(q.role, theme), { keep, doors: doorsIn, r: r.fork("furnish", q.id) });
+      extra.push({ kind: "interior", id: `${f.id}/room-${q.id}`, from: f.id, group: `${f.id}/room-${q.id}`, use: "dungeon", rooms: [{ kind: roleKind(q.role), poly: q.poly, floor: "rock", private: false }], walls: [], thickness: 0.3, material: "masonry", furniture });
+      extra.push({ kind: "story", id: `${f.id}/pin-${q.id}`, from: f.id, at: pinAt(q), name: q.name, note: [ROLE_NOTE[q.role] ?? "", ...(laid.roomNotes?.[q.id] ?? [])].filter(Boolean).join(" ") });
+    }
+    // (a fallen roof's rubble: loose rock on each of its squares, Difficult Terrain as the outdoors' rubble is)
+    const fall = r.fork("rubble");
+    laid.rubble.forEach(([x, y], i) => { if (kept([x + 0.5, y + 0.5])) for (let k = 0; k < 3; k++) extra.push({ kind: "prop", id: `${f.id}/rubble${i * 3 + k + 1}`, from: f.id, class: "rock", x: x + 0.2 + fall.next() * 0.6, y: y + 0.2 + fall.next() * 0.6, rot: fall.int(360), variant: fall.int(8), scale: 0.35 + fall.next() * 0.3 }); });
+    for (const z of laid.zones) if (kept(z.poly[0]) || z.poly.some(kept)) extra.push({ kind: "zone", id: `${f.id}/zone${extra.filter((x) => x.kind === "zone").length + 1}`, from: f.id, class: z.class, poly: z.poly, name: z.name, note: z.note });
+    said = [`"${f.name ?? f.id}" is ${/^[aeiou]/.test(theme) ? "an" : "a"} ${theme} laid out from its graph: ${laid.rooms.length} rooms.`, ...laid.notes];
+  } else if (cave) {
     const { open, x0, y0, cell } = caveCells(poly, r.fork("cells"), { fill: f.openness === "tight" ? 0.5 : f.openness === "open" ? 0.42 : 0.46 });
     rings = cellsToRings(open, x0, y0, cell).map((ring) => simplifyRing(rounded(ring), 0.15));
   } else {
@@ -268,10 +332,14 @@ export function layUnderground(f, r) {
   }
   rings = rings.filter((ring) => ring.length >= 3 && Math.abs(signedArea(ring)) > 0.5);
   if (!rings.length) return { items, floor: [] };
-  items.push({ kind: "rock", id: `${f.id}/rock`, from: f.id, ring: poly, holes: rings, style: cave ? "cave" : "dungeon" });
+  // (the rock's holes are the floor as painted: a secret passage left out, so the picture shows rock there and the
+  // room's wall straight across its secret door; its walls and floor stand all the same)
+  const shown = hidden.length ? difference(rings, hidden).filter((ring) => ring.length >= 3 && Math.abs(signedArea(ring)) > 0.01) : rings;
+  items.push({ kind: "rock", id: `${f.id}/rock`, from: f.id, ring: poly, holes: shown, style: cave ? "cave" : "dungeon", ...(hidden.length ? { hidden } : {}) });
   items.push({ kind: "surface", id: `${f.id}/floor`, from: f.id, class: cave ? "cavefloor" : "dungeonfloor", rings });
   rings.forEach((ring, k) => items.push({ kind: "rockwall", id: `${f.id}/wall${k + 1}`, from: f.id, path: [...ring, ring[0]], closed: true }));
   doors.forEach(([a, b], k) => items.push({ kind: "door", id: `${f.id}/door${k + 1}`, from: f.id, a, b }));
+  items.push(...extra);
   // The wear, a square at a time over the floor
   const [x0, y0, x1, y1] = bbox(rings.flat());
   // (a square's middle on the floor: inside an odd number of rings, found a row at a time where the rings cross it)
@@ -289,8 +357,56 @@ export function layUnderground(f, r) {
   }
   if (f.wear !== "none") for (const [i, j, kind] of wearOf(cells, r.fork("wear"))) {
     const x = Math.floor(x0) + i + 0.5, y = Math.floor(y0) + j + 0.5, wr = r.fork("worn", i, j);
+    // (none on a secret passage, which is painted as rock)
+    if (hidden.length && hidden.some((ring) => pointInPolygon([x, y], ring))) continue;
     if (kind === "rubble") items.push({ kind: "prop", id: `${f.id}/rubble-${i}-${j}`, from: f.id, class: "rock", x: x + (wr.next() - 0.5) * 0.4, y: y + (wr.next() - 0.5) * 0.4, rot: wr.next() * 360, variant: wr.int(8), scale: 0.35 + wr.next() * 0.2 });
     else items.push({ kind: "wear", id: `${f.id}/${kind}-${i}-${j}`, from: f.id, class: kind, x, y, rot: wr.next() * 360, s: 0.7 + wr.next() * 0.5 });
   }
-  return { items, floor: rings };
+  return { items, floor: rings, notes: said };
 }
+
+/**
+ * The biggest box of whole squares inside a polygon (each square's four corners in it or on its edge): [x0, y0, x1, y1],
+ * by the largest rectangle under each row's run of inside squares.
+ */
+export function innerBox(poly, [bx0, by0, bx1, by1]) {
+  const X0 = Math.ceil(bx0), Y0 = Math.ceil(by0), W = Math.floor(bx1) - X0, H = Math.floor(by1) - Y0;
+  if (W <= 0 || H <= 0) return [0, 0, 0, 0];
+  const ring = [...poly, poly[0]];
+  const inside = (x, y) => pointInPolygon([x, y], poly) || distanceToPath([x, y], ring) < 1e-6;
+  const corner = new Map(), at = (x, y) => { const k = `${x},${y}`; if (!corner.has(k)) corner.set(k, inside(X0 + x, Y0 + y)); return corner.get(k); };
+  const run = new Array(W).fill(0);
+  let best = [0, 0, 0, 0], most = 0;
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) run[x] = at(x, y) && at(x + 1, y) && at(x, y + 1) && at(x + 1, y + 1) ? run[x] + 1 : 0;
+    // (the largest rectangle in the histogram of runs, by a stack of rising heights)
+    const st = [];
+    for (let x = 0; x <= W; x++) {
+      const hgt = x < W ? run[x] : 0;
+      let from = x;
+      while (st.length && st[st.length - 1][1] >= hgt) {
+        const [sx, sh] = st.pop();
+        if (sh * (x - sx) > most) { most = sh * (x - sx); best = [X0 + sx, Y0 + y + 1 - sh, X0 + x, Y0 + y + 1]; }
+        from = sx;
+      }
+      st.push([from, hgt]);
+    }
+  }
+  return best;
+}
+
+/** Where a graph dungeon room's pin goes: the floor square nearest its middle, clear of its pillars and its pit. */
+function pinAt(q) {
+  const [a, b, c, d] = q.rect, mid = [(a + c) / 2, (b + d) / 2], pts = [];
+  for (let y = b; y < d; y++) for (let x = a; x < c; x++) pts.push([x + 0.5, y + 0.5]);
+  pts.sort((p, s2) => (p[0] - mid[0]) ** 2 + (p[1] - mid[1]) ** 2 - ((s2[0] - mid[0]) ** 2 + (s2[1] - mid[1]) ** 2) || p[1] - s2[1] || p[0] - s2[0]);
+  const clear = (p) => pointInPolygon(p, q.poly) && !(q.pillars ?? []).some(([x, y]) => Math.abs(p[0] - x - 0.5) < 1 && Math.abs(p[1] - y - 0.5) < 1) && !(q.pit && Math.abs(p[0] - q.pit[0]) < 1.6 && Math.abs(p[1] - q.pit[1]) < 1.6);
+  return pts.find(clear) ?? mid;
+}
+
+/** What a room of each role is, for its GM pin. */
+const ROLE_NOTE = {
+  entrance: "The way in.", guard: "The first room past the entrance: its guards.", key: "Off the main way: the key to the locked door is here.",
+  goal: "The end of the main way, behind a locked door: what the dungeon holds.", hall: "On the main way.", shrine: "A side room: a shrine.",
+  store: "A side room: stores.", cells: "A side room: cells.", quarters: "A side room: quarters.",
+};

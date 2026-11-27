@@ -17,7 +17,8 @@ export function underground(ctx) {
   }
   progress(0.08, "Caves and dungeons");
   for (const f of areas) {
-    const { items: made, floor } = layUnderground(f, streamFor(f.id));
+    const { items: made, floor, notes: said = [] } = layUnderground(f, streamFor(f.id));
+    for (const message of said) notes.push({ level: "info", id: f.id, message });
     if (!floor.length) { notes.push({ level: "warning", id: f.id, message: `"${f.name ?? f.id}" is too small to carve a ${f.class} in.` }); continue; }
     items.push(...made);
     const poly = shapeToPolygon(f.shape, f.rot ?? 0);

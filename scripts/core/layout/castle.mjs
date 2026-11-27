@@ -138,7 +138,7 @@ function boxAt(c, u, w, d) {
  * clear of the openings, the stairs and what's placed, its back to the wall. room: the floor polygon (inside the walls);
  * keep: polygons to stay off; doors: points to keep 1.1 squares from. Returns pieces { f, x, y, rot, variant }.
  */
-function alongWalls(room, want, { keep = [], doors = [], r }) {
+export function alongWalls(room, want, { keep = [], doors = [], r }) {
   const placed = [];
   const mid = room.reduce((a, p) => [a[0] + p[0] / room.length, a[1] + p[1] / room.length], [0, 0]);
   const P = sides(room).at(-1).s1;

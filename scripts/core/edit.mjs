@@ -132,6 +132,8 @@ export const FIELD_TEXT = {
   "area.openness": { label: "Open ground", names: { tight: "tight passages", medium: "passages and chambers", open: "wide caverns" }, help: "How much of the cave is open ground" },
   "area.corridors": { label: "Corridors", names: { narrow: "one square", wide: "two squares" } },
   "area.doors": { label: "Doors", names: { none: "none", some: "some", all: "every one" }, help: "Where corridors meet rooms" },
+  "area.design": { label: "Design", names: { rooms: "rooms split from the ground", graph: "from what it's for" }, help: "From what it's for: an entrance, a goal behind a locked door and its key, a trapped short way, a secret passage and a pit, then rooms laid out to fit" },
+  "area.theme": { label: "Theme", names: { crypt: "crypt", prison: "prison", temple: "temple", sewer: "sewer", mine: "mine", vault: "vault" }, help: "What a dungeon designed from what it's for was built as: its rooms' names, shapes and furniture", auto: "by seed" },
   "area.wear": { label: "Wear", names: { some: "cracks, rubble, moss, puddles", none: "none" } },
   "place.name": { label: "Name" },
   "place.seed": { label: "Its map's seed", help: "The seed Make This Town gives the place's own map; else one from the region's", more: true },

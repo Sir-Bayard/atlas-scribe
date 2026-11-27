@@ -636,7 +636,7 @@ export function rolesFor(layout) {
     if (i.kind === "wall" && i.curtain) roles.add("surface.flagstone");
     if (i.kind === "interior") {
       if (i.material !== "masonry") roles.add(`wall.${i.material}`);
-      for (const r of i.rooms) roles.add(ROOM_FLOOR[r.floor] ?? "floor.wood");
+      for (const r of i.rooms) if (r.floor !== "rock") roles.add(ROOM_FLOOR[r.floor] ?? "floor.wood");
       for (const f of i.furniture) if (!FURNITURE[f.f]?.drawn) roles.add(`furn.${f.f}`);
     }
     if (i.kind === "light" && i.prop && FURNITURE[i.prop.f]) roles.add(`furn.${i.prop.f}`);
@@ -1299,7 +1299,11 @@ function undergroundPass(brush) {
     }
   }
   // A door's sill across its opening
-  for (const d of items("door").filter((d) => meets([d.a[0], d.a[1], d.b[0], d.b[1]], 1))) fill((k) => stroke(k, [d.a, d.b], 0.3, "butt"), "rgb(70,60,52)");
+  for (const d of items("door").filter((d) => !d.secret && !d.portcullis && meets([d.a[0], d.a[1], d.b[0], d.b[1]], 1))) fill((k) => stroke(k, [d.a, d.b], 0.3, "butt"), "rgb(70,60,52)");
+  // (a portcullis: only the slot its grille drops into, cut across the opening; the grille is Foundry's door art,
+  // which rises when it's opened)
+  for (const d of items("door").filter((d) => d.portcullis && meets([d.a[0], d.a[1], d.b[0], d.b[1]], 1))) fill((k) => stroke(k, [d.a, d.b], 0.1, "butt"), "rgb(30,30,34)");
+  // (a secret door has no sill: the passage behind it is left out of the painted floor, so the wall runs on across it)
 }
 
 /**
@@ -2513,6 +2517,8 @@ function buildingsPass(brush) {
     return { it, b, rot: b?.rot ?? 0, woodV: b ? Math.round(b.cx * 3 + b.cy) : 0 };
   });
   for (const { it, b, rot, woodV } of interiors) for (const r of it.rooms) {
+    // (a dungeon's room keeps the rock's own floor, with its shadow along the walls)
+    if (r.floor === "rock") continue;
     const role = ROOM_FLOOR[r.floor] ?? "floor.wood";
     if (b && role === floorRole(b)) continue;
     fill((k) => { poly(k, r.poly); k.fill(); }, tex(role, role === "floor.wood" ? woodV : 0, rot));

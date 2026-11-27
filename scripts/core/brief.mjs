@@ -248,7 +248,7 @@ export function briefPlan(input = {}, opts = {}) {
   // its door or its mouth left to the GM
   if (b.site === "cave" || b.site === "dungeon") {
     const u = b.underground;
-    features.push({ id: b.site, type: "area", class: b.site, shape: { rect: [0, 0, W, H] }, ...(b.site === "cave" ? { openness: u.openness } : { corridors: u.corridors, doors: u.doors }) });
+    features.push({ id: b.site, type: "area", class: b.site, shape: { rect: [0, 0, W, H] }, ...(b.site === "cave" ? { openness: u.openness } : { corridors: u.corridors, doors: u.doors, design: "graph" }) });
     return finish(b, features, notes, W, H, null, opts);
   }
   const taken = []; // (places kept clear of scatter, woods and each other: { at, r } circles, or { path, half } bands)

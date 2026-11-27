@@ -711,6 +711,8 @@ function localPath(src) {
  */
 const CORE_DOORS = ["canvas/doors/small/Door_Wood_Walnut_F_1x1.webp", "canvas/doors/small/Door_Wood_Dark_H_1x1.webp", "canvas/doors/small/Door_Wood_Ashen_A_1x1.webp", "canvas/doors/small/Door_Wood_Light_B_1x1.webp"];
 const CORE_GATE = "canvas/doors/small/Door_Wood_Light_G_1x1.webp";
+/** A portcullis's grille, from Foundry's own door art. */
+const CORE_PORTCULLIS = "canvas/doors/small/Door_Metal_Gray_E1_1x1.webp";
 /**
  * How thick a door's art is drawn: Foundry scales it by the scene's grid over flags.core.textureGridSize. The door is
  * a 26 px band across the middle of its 200 px art, so a smaller grid size thickens it to its wall (or a gate to its
@@ -790,7 +792,10 @@ export function battleWalls(layout, sceneX, sceneY, pps, plan) {
   for (const w of layout.items.filter((i) => i.kind === "rockwall" && Array.isArray(i.path)))
     for (let k = 1; k < w.path.length; k++) out.push({ c: c(w.path[k - 1], w.path[k]), move: M.NORMAL, sight: S.NORMAL, light: S.NORMAL, sound: S.NORMAL, flags: flags("rock-wall") });
   for (const d of layout.items.filter((i) => i.kind === "door" && Array.isArray(i.a) && Array.isArray(i.b)))
-    out.push({ c: c(d.a, d.b), move: M.NORMAL, sight: S.NORMAL, light: S.NORMAL, sound: S.NORMAL, door: D.DOOR, doorSound: "woodHeavy", animation: swing(CORE_DOORS[1]), flags: flags("door", doorGrid(0.3)) });
+    // (a graph dungeon's portcullis: locked, nothing passes it but it's seen through, its grille rising when opened)
+    if (d.portcullis) out.push({ ...fenceOnly, c: c(d.a, d.b), door: D.DOOR, ds: CONST.WALL_DOOR_STATES?.LOCKED ?? 2, doorSound: "jailHeavy", animation: { type: "ascend", texture: CORE_PORTCULLIS, double: false, duration: 1500, direction: 1, flip: false, strength: 1 }, flags: flags("portcullis", doorGrid(0.3)) });
+    // (a graph dungeon's locked door, and its secret door, which players see as rock wall: no door art, which would show)
+    else out.push({ c: c(d.a, d.b), move: M.NORMAL, sight: S.NORMAL, light: S.NORMAL, sound: S.NORMAL, door: d.secret ? D.SECRET : D.DOOR, ...(d.locked ? { ds: CONST.WALL_DOOR_STATES?.LOCKED ?? 2 } : {}), doorSound: d.secret ? "stoneBasic" : "woodHeavy", ...(d.secret ? {} : { animation: swing(CORE_DOORS[1]) }), flags: flags(d.secret ? "secret-door" : "door", doorGrid(0.3)) });
   for (const y of layout.items.filter((i) => i.kind === "surface" && i.class === "backyard")) {
     const f3 = layout.items.find((i) => i.id === y.id + "-f3"), f4 = layout.items.find((i) => i.id === y.id + "-f4");
     if (f3 && f4) out.push({ ...fenceOnly, c: c(f3.path.at(-1), f4.path[0]), door: D.DOOR, doorSound: "woodBasic",

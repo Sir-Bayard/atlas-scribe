@@ -8,6 +8,7 @@
  */
 
 import { CHARACTERS } from "./character.mjs";
+import { THEMES as DUNGEON_THEMES } from "./layout/dungeon.mjs";
 import { USES, TRADES, INSTITUTIONS } from "./uses.mjs";
 import { TERRAIN_CLASSES, normalizeLand } from "./land/schema.mjs";
 
@@ -240,6 +241,8 @@ export const TYPES = {
       openness: { ...oneOf(["tight", "medium", "open"], "medium"), only: ["cave"] }, // how much of a cave is open ground
       corridors: { ...oneOf(["narrow", "wide"], "narrow"), only: ["dungeon"] }, // a dungeon's corridors: one square wide or two
       doors: { ...oneOf(["none", "some", "all"], "some"), only: ["dungeon"] }, // doors where corridors meet rooms
+      design: { ...oneOf(["rooms", "graph"], "rooms"), only: ["dungeon"] }, // rooms: split the area and join its parts' rooms; graph: what it's for first (an entrance, a goal, a locked door and its key, a trapped short way, a secret passage, a pit), then rooms to fit (layout/dungeon.mjs)
+      theme: { ...oneOf(DUNGEON_THEMES, null), only: ["dungeon"], fallback: "its seed picks one" }, // a graph dungeon's: crypt, prison, temple, sewer, mine or vault
       wear: { ...oneOf(["some", "none"], "some"), only: ["cave", "dungeon"] }, // cracks, rubble, moss and puddles on the floor
       system: { ...oneOf(["patchwork", "strips"], null), only: ["fields"] }, // a fields area's: enclosed fields or open strips; else picked from its seed
       fieldSize: num(null, { unit: "ft", min: 50, max: 5000, only: ["fields"] }), // a fields area's: about how big a field (patchwork) or furlong (strips) is

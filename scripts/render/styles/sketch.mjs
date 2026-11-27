@@ -64,8 +64,9 @@ export function paint(ctx) {
     g.beginPath(); for (const h of rk.holes ?? []) { ringPath(h); g.closePath(); }
     g.fillStyle = rk.style === "dungeon" ? "rgb(150,146,138)" : "rgb(132,112,86)"; g.fill("evenodd");
   }
-  for (const w of items("rockwall")) { g.beginPath(); ringPath(w.path); g.strokeStyle = "rgb(30,28,26)"; g.lineWidth = Math.max(1, pp * 0.06); g.stroke(); }
-  for (const d of items("door")) { g.beginPath(); g.moveTo(X(d.a[0]), Y(d.a[1])); g.lineTo(X(d.b[0]), Y(d.b[1])); g.strokeStyle = "rgb(120,82,48)"; g.lineWidth = Math.max(2, pp * 0.18); g.stroke(); }
+  // (the walls along the floor as painted, so a secret passage left out of it stays hidden; a secret door not drawn)
+  for (const rk of items("rock")) for (const h of rk.holes ?? []) { g.beginPath(); ringPath([...h, h[0]]); g.strokeStyle = "rgb(30,28,26)"; g.lineWidth = Math.max(1, pp * 0.06); g.stroke(); }
+  for (const d of items("door").filter((x) => !x.secret)) { g.beginPath(); g.moveTo(X(d.a[0]), Y(d.a[1])); g.lineTo(X(d.b[0]), Y(d.b[1])); g.strokeStyle = "rgb(120,82,48)"; g.lineWidth = Math.max(2, pp * 0.18); g.stroke(); }
   for (const w of items("wear")) dot(w.x, w.y, 0.08 * (w.s ?? 1), w.class === "moss" ? "rgb(86,112,62)" : w.class === "puddle" ? "rgb(70,90,104)" : "rgb(70,62,54)");
 
   // Surfaces: trodden ground, fields, yards, crofts, gardens, parks

@@ -357,9 +357,16 @@ Two of the Battle Map tab's sites, and two Draw tools for areas on any battle ma
 
 - **A cave:** rock carved out by cellular automata. **Open Ground** sets how much is open, from tight twisting passages to wide caverns.
 - **A dungeon:** rooms in solid rock joined by corridors, with doors where they meet. **Corridors** (narrow or wide) and **Doors** (none, some or all) set it.
+  - **Design** decides how it's laid out. The Battle Map tab's dungeon is designed **from what it's for**. It has an entrance and a goal at the two ends of a main way. The goal is behind a locked door, and its key lies in a room off the way that you reach first.
+  - On a medium or large map it also has a trapped short way between two rooms beside the long safe one, and a secret door on a hidden passage that cuts back toward the entrance. Each is laid only where it's truly the shorter way and stays clear of the other ways; the map's notes say when one isn't there. A small map's main way is too short for them.
+  - A pit in a side room drops one way to a room further on. There are two or three side rooms (one on a small map).
+  - Rooms are then laid out to fit. Each is named and furnished by what it's for and by the dungeon's **Theme**: Crypt, Prison, Temple, Sewer, Mine or Vault, by the seed unless you pick one. A shrine may have an apse or be round, the goal may be a cross or have alcoves, and some big halls are held up by pillars of rock. The goal is the biggest room.
+  - A prison's or vault's locked way is a portcullis. A mine's, crypt's or sewer's may have a passage where the roof has fallen in (rubble, Difficult Terrain).
+  - Each room has a GM map note saying what it is. The pit and the trapped passage are marked as zones, and the map's notes say where the key is and where the secret door leads.
+  - A dungeon drawn with the Draw tool, or made before, is split into rooms from its ground, as it always was, unless you set its Design. One designed from what it's for in an area that isn't a plain box is laid out in the biggest box inside it. Where no design fits (a small map with wide corridors, a narrow shape), it's split into rooms, with a note.
 - **Wear** on both (some or none): cracks, rubble, moss and puddles across the floor.
 
-Their rock walls become Foundry walls that block movement and sight, and a dungeon's doors are Foundry doors. Underground, no road, stream, pond, cliff or weather is drawn. The Describe box knows "a damp cave", "a dungeon with narrow corridors" and the like.
+Their rock walls become Foundry walls that block movement and sight, and a dungeon's doors are Foundry doors: a locked door is locked, a secret door is a Foundry secret door that players see as wall (the passage behind it is drawn as rock in the picture), and a portcullis stops movement but not sight, rising when it's opened. Underground, no road, stream, pond, cliff or weather is drawn. The Describe box knows "a damp cave", "a dungeon with narrow corridors" and the like.
 
 ## Imports and exports
 
