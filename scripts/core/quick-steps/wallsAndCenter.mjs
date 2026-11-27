@@ -16,7 +16,11 @@ export function wallsAndCenter(ctx) {
   if (has.walled) {
     // (towers wider apart than a city's: a village's palisade has a few, not dozens)
     const wall = { type: "wall", class: choices.size === "town" ? "town" : "palisade", straight: true, towerSpacing: choices.size === "town" ? 200 : 260 };
-    const ring = offset(union(cluster), wallReach(wall, 25) + 0.4).reduce((a, b) => (!a || polyArea(b) > polyArea(a) ? b : a), null);
+    // (a grown town's wall goes around more than is built: its growth gone on a little further, the ground between kept
+    // as gardens, orchards and paddocks, townForms.mjs)
+    const within = choices.size === "town" && ctx.grownOn ? ctx.grownOn(1.35) : [];
+    ctx.within = within.length ? within : null;
+    const ring = offset(union([...cluster, ...within]), wallReach(wall, 25) + 0.4).reduce((a, b) => (!a || polyArea(b) > polyArea(a) ? b : a), null);
     if (ring && ring.length >= 3) {
       // (two corners of the offset close enough to round to one point, or a bend too slight to see, made one)
       const path = tidyWall(clipToMap(ring.map(pt), W, H, 1.5));
@@ -51,9 +55,10 @@ export function wallsAndCenter(ctx) {
     // (the widest gap first, then the others, widest to narrowest: a river laid across the middle may fill one)
     const gaps = angles.map((a, i) => { const b = i + 1 < angles.length ? angles[i + 1] : angles[0] + 2 * Math.PI; return { gap: b - a, best: (a + b) / 2 }; }).sort((x, y) => y.gap - x.gap);
     if (!gaps.length) gaps.push({ gap: 2 * Math.PI, best: 0 });
-    const [gw, gd] = S.green;
-    for (const { gap, best } of gaps) {
+    // (a green village's green the heart of it, bigger than another's where there's room)
+    for (const grow of choices.form === "green" ? [1.4, 1] : [1]) for (const { gap, best } of gaps) {
     if (ctx.green) break;
+    const [gw, gd] = S.green.map((v) => v * grow);
     const D = [Math.cos(best), Math.sin(best)];
     // Pushed out from the center until it's clear of every road (they wander a little once past the center)
     for (let push = 0; push < 6 && !ctx.green; push++) {
@@ -64,10 +69,12 @@ export function wallsAndCenter(ctx) {
       // (and off a sea or lake beside the place)
       // (and off a river laid with the land)
       const offRiver = !ctx.water || [...g, ...edge].every((p) => distToPath(p, ctx.water.path) > ctx.water.width / 25 / 2 + 1.5);
-      if (g.length >= 3 && offRiver && roads.every((rd) => edge.every((p) => distToPath(p, rd.path) > roadHalf(rd) + 0.4) && rd.path.every((p) => !inside(p, g))) && !(ctx.shore && [...g, ...edge].some((p) => ctx.inShore(p, 1)))) ctx.green = g;
+      // (and inside a palisade or wall, clear of it)
+      const inWall = !ctx.walled || [...g, ...edge].every((p) => inside(p, ctx.walled.path) && distToPath(p, ctx.walled.path) > wallReach(ctx.walled, 25) + 0.3);
+      if (g.length >= 3 && offRiver && inWall && roads.every((rd) => edge.every((p) => distToPath(p, rd.path) > roadHalf(rd) + 0.4) && rd.path.every((p) => !inside(p, g))) && !(ctx.shore && [...g, ...edge].some((p) => ctx.inShore(p, 1)))) ctx.green = g;
     }
     }
-    if (ctx.green) features.push({ id: "green", type: "area", class: "park", style: "green", shape: ctx.green });
+    if (ctx.green) features.push({ id: "green", type: "area", class: "park", style: "green", ...(choices.form === "green" ? { name: "The Green", feature: "pond" } : {}), shape: ctx.green });
     else (ctx.notes ??= []).push("No room was found for the green at the middle, clear of the roads and the water, so there's none.");
   }
 }

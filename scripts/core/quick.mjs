@@ -11,7 +11,7 @@ import { rng } from "./rng.mjs";
 import { PLAN_VERSION } from "./plan.mjs";
 import { cityPlan, RIVER_FORMS, CITY_SHAPES, SHAPE_WATER, shapeOf } from "./quick-city.mjs";
 import { DENSITIES, PEOPLE_RANGE, peopleText } from "./census.mjs";
-import { readChoices, roadsAndDistricts, shoreSide, riverFirst, townGrowth, wallsAndCenter, waterBeyond, millsAndCemetery, countryMarks, farmsAndFields, woodsAndCliffs, finishPlan, highGround } from "./quick-steps/index.mjs";
+import { readChoices, roadsAndDistricts, shoreSide, riverFirst, townGrowth, wallsAndCenter, townForms, waterBeyond, millsAndCemetery, countryMarks, farmsAndFields, woodsAndCliffs, finishPlan, highGround } from "./quick-steps/index.mjs";
 
 /** The choices Quick Start offers, the first of each being the one shown first. */
 export const QUICK = {
@@ -28,6 +28,13 @@ export const QUICK = {
 /** High ground along an edge of a village's or town's map: none unless asked (so older seeds make the same places). */
 export const QUICK_HIGH = ["none", "hills", "mountains"];
 export const QUICK_HIGH_LABELS = { none: "None", hills: "Hills", mountains: "Mountains" };
+
+/**
+ * A village's form, when asked for (left out, its seed and its land pick one): strung along its street with crofts
+ * behind its houses, around a green with a pond, clustered at a crossroads, or around its church and a manor house.
+ */
+export const VILLAGE_FORMS = ["street", "green", "crossroads", "manor"];
+export const VILLAGE_FORM_LABELS = { street: "Along Its Street", green: "Around a Green", crossroads: "At a Crossroads", manor: "By Its Church and Manor" };
 
 /** A city's walls, when asked for (left out, its rings decide: rings.mjs). */
 export const QUICK_WALLS = [1, 2, 3];
@@ -67,6 +74,7 @@ export function quickLacks(size) {
   if (!city) (lacks.water ??= {}).estuary = "A city's (a village or town by the sea is on its coast)";
   if (city) (lacks.water ??= {}).stream = "A city's water is a river at least";
   if (!city) { lacks.river = "A city's"; lacks.shape = "A city's"; lacks.walls = "A city's"; }
+  if (size !== "village") lacks.form = "A village's";
   return lacks;
 }
 
@@ -236,6 +244,8 @@ export function quickPlan(options = {}) {
   if (options.ground !== undefined && options.ground !== null && options.ground !== "" && !GROUNDS.includes(options.ground)) notes.push(`"${options.ground}" isn't ground Quick Start knows (${GROUNDS.join(", ")}), so it's gentle.`);
   if (options.high && options.high !== "none" && !QUICK_HIGH.includes(options.high)) notes.push(`"${options.high}" isn't high ground Quick Start knows (${QUICK_HIGH.join(", ")}), so the map has none.`);
   if (options.high && options.high !== "none" && CITIES.includes(out.choices?.size)) notes.push("A city's own ground makes its high ground; the High Ground choice is for a village or town.");
+  if (options.form && options.form !== "any" && !VILLAGE_FORMS.includes(options.form)) notes.push(`"${options.form}" isn't a village form Quick Start knows (${VILLAGE_FORMS.join(", ")}), so the seed picks one.`);
+  else if (VILLAGE_FORMS.includes(options.form) && out.choices?.size && out.choices.size !== "village") notes.push(`Village Form is for a village, and this place is a ${out.choices.size}, so it's left out.`);
   const markList = typeof options.landmarks === "string" && options.landmarks !== "none" ? options.landmarks.split(",").map((k) => k.trim()) : options.landmarks;
   const unknownMarks = Array.isArray(markList) ? markList.filter((k) => !LANDMARKS.includes(k)) : [];
   if (unknownMarks.length) notes.push(`${unknownMarks.map((k) => `"${k}"`).join(", ")} ${unknownMarks.length > 1 ? "aren't things" : "isn't a thing"} Quick Start puts out in the country (${LANDMARKS.join(", ")}), so ${unknownMarks.length > 1 ? "they're" : "it's"} left out${markList.some((k) => LANDMARKS.includes(k)) ? "" : " and the seed picks what stands there"}.`);
@@ -268,6 +278,8 @@ function quickPlanOf(options) {
   riverFirst(ctx);
   townGrowth(ctx);
   wallsAndCenter(ctx);
+  // (what a village's form or a walled town adds: crofts, a manor, gardens and paddocks inside the wall, a postern, suburbs)
+  townForms(ctx);
   waterBeyond(ctx);
   millsAndCemetery(ctx);
   countryMarks(ctx);

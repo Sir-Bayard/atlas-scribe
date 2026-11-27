@@ -81,6 +81,8 @@ export function fieldKeepOut(plan, self, memo = null) {
     for (const { f, polys } of each) {
       if (f === self) { before = false; continue; }
       if (f.type === "area" && f.class === "fields" && !before) continue;
+      // (a system with its own margin, a village's crofts, comes that close to the districts)
+      if (f.type === "district" && Number.isFinite(self?.margin)) { out.push(...((memo.tight ??= new Map()).get(`${f.id}/${self.margin}`) ?? tightMargin(memo, plan, f, self.margin))); continue; }
       out.push(...polys);
     }
     return out;
@@ -128,7 +130,7 @@ function keepOutParts(plan, self = undefined) {
         else if (Array.isArray(f.path)) paths.push({ path: f.path, half: KEEP.wall + (isTownWall(f) ? Math.max(wallReach(f, plan.size.ftPerSquare), wallReachOut(f, plan.size.ftPerSquare)) : 0) });
         break;
       case "district":
-        polys.push(...marginRound(plan, f));
+        polys.push(...(Number.isFinite(self?.margin) ? grownMargin(plan, f, self.margin) : marginRound(plan, f)));
         break;
       case "square":
         polys.push(...grown(shapeToPolygon(f.shape), KEEP.square));
@@ -154,6 +156,18 @@ function keepOutParts(plan, self = undefined) {
   // A farm's (or a yard's, park's or square's) lane out to the road
   for (const lane of accessLanes(plan)) paths.push({ path: lane.path, half: lane.width / 2 + KEEP.lane });
   return { bandsOut: bands(paths), each };
+}
+
+/** A district grown by a field system's own margin (feet), in Clipper's winding. */
+function grownMargin(plan, district, feet) {
+  const poly = shapeToPolygon(district.shape, district.rot ?? 0);
+  if (poly.length < 3) return [];
+  return feet > 0 ? offset([poly], feet / plan.size.ftPerSquare) : union([poly]);
+}
+function tightMargin(memo, plan, district, feet) {
+  const out = grownMargin(plan, district, feet);
+  memo.tight.set(`${district.id}/${feet}`, out);
+  return out;
 }
 
 /**

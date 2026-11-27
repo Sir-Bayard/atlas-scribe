@@ -30,6 +30,7 @@ const LANDMARK_WORDS = {
   gallows: ["gallows", "gibbet", "gallows hill"],
   hamlet: ["hamlet across the river", "hamlet across a bridge", "hamlet over the bridge", "hamlet across the bridge", "second village", "second hamlet"],
 };
+const FORM_WORDS = { street: ["street village", "strung along", "along its street", "along one street", "one long street", "a single street"], green: ["green village", "around a green", "round a green", "around the green", "round the green", "village pond", "duck pond"], crossroads: ["crossroads village", "nucleated"], manor: ["manor", "manor house", "manor village", "church and manor", "lord's house"] };
 const HIGH_WORDS = { hills: ["hills", "hillside", "foothills", "high ground"], mountains: ["mountains", "mountain", "mountainous", "peaks"] };
 /** A village's or town's buildings and places. */
 const HAS_WORDS = { temple: ["temple", "church", "chapel", "shrine"], inn: ["inn", "tavern", "pub", "alehouse"], smithy: ["smithy", "blacksmith", "forge", "smith"], cemetery: ["cemetery", "graveyard", "churchyard", "burial ground"], watermill: ["watermill", "water mill"], windmill: ["windmill", "wind mill"], walled: ["walled", "walls", "wall", "palisade", "stockade", "fortified", "fortifications"] };
@@ -57,7 +58,7 @@ const MAX_TEXT = 2000;
 
 /**
  * Reads a description. Returns { choices, chips, skipped, unknown }: choices, only what it found (size, season,
- * water, roads, surroundings, center, river, shape, high, name, has: { ... }, quarters: [...] when one is left out,
+ * water, roads, surroundings, center, river, shape, high, form, name, has: { ... }, quarters: [...] when one is left out,
  * outside: { ... }); chips, what it understood, each { key, value, label }; skipped, what it read but couldn't use
  * for the size ({ label, why }); unknown, the words it didn't know. opts.size, a size chosen elsewhere (in the form),
  * is the size it reads for in place of the one it says; opts.water, the water chosen there, says what "a mill" is when
@@ -233,6 +234,16 @@ export function readPlace(text = "", opts = {}) {
     const v = hh.some((x) => !x.no && x.value === "mountains") ? "mountains" : hh.some((x) => !x.no) ? "hills" : hh.length ? "none" : null;
     if (v && city && v !== "none") skipped.push({ label: v, why: "High ground along an edge is a village's or town's" });
     else if (v && !city) { choices.high = v; chip("high", v, v === "none" ? "No high ground" : `${QUICK_HIGH_LABELS[v]} along an edge`); }
+  }
+
+  // A village's form: the first said ("a street village", "around a green", "a manor house")
+  {
+    const fh = hits(FORM_WORDS).filter((x) => !x.no && !inName(x)).sort((a, b) => a.at - b.at);
+    mark(Object.values(FORM_WORDS).flat());
+    const v = fh[0]?.value;
+    const said = { street: "a street village", green: "a green village", crossroads: "a crossroads village", manor: "a church-and-manor village" }[v];
+    if (v && asSize && asSize !== "village") skipped.push({ label: said, why: "A village's form is for a village" });
+    else if (v) { choices.form = v; chip("form", v, said[0].toUpperCase() + said.slice(1)); }
   }
 
   if (city) {

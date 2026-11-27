@@ -68,7 +68,8 @@ export function townGrowth(ctx) {
   const wall = ctx.options.has?.walled === true ? { type: "wall", class: town ? "town" : "palisade" } : null;
   const dryHalf = ctx.water && wall ? half + wallReach(wall, 25) + 0.4 + 0.6 : half;
   const roadHalf = (rd) => ctx.roadHalf(rd);
-  const pull = town ? 0.8 : 0.55;
+  // (a street village strings out along its road most of all, a green village and a crossroads village keep close)
+  const pull = town ? 0.8 : { street: 0.3, green: 0.85, crossroads: 0.75 }[choices.form] ?? 0.55;
   const step = (x, y) => {
     const p = [x, y], edge = Math.min(x, y, W - x, H - y);
     if (edge < 3 || (ctx.shore && ctx.inShore(p, 0.5))) return Infinity;
@@ -139,5 +140,7 @@ export function townGrowth(ctx) {
     if (k >= 0) o.poly.splice(k + 1, 0, [p[0], p[1]]);
   }
   districts.length = 0; districts.push(...next);
+  // (for a walled town's wall: the growth gone on past what's built, its own bank, off its water)
+  ctx.grownOn = (share) => { const w = ringAt(share); return w ? land(intersect([w], map)).filter((q) => inside(C, q) || area(q) > want * 0.1) : []; };
   ctx.cluster.length = 0; ctx.cluster.push(...districts.map((d) => d.poly));
 }

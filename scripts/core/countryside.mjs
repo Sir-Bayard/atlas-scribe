@@ -343,11 +343,19 @@ const MAKERS = {
         }
       }
     }
-    for (const { rv, half, p, road, u } of r.shuffle(spots).slice(0, 300)) {
-      const n = [-u[1], u[0]];
-      const side = Math.sign((road.q[0] - p[0]) * n[0] + (road.q[1] - p[1]) * n[1]) || 1;
-      const nearBank = add(p, mul(n, side * (half + 1))), farBank = add(p, mul(n, -side * (half + 1)));
+    // (the roads' points a square apart, for a road on the other bank)
+    const roadPts = roads.flatMap((rd) => rd.path.flatMap((b, i) => { if (!i) return []; const a = rd.path[i - 1], l = Math.max(1, Math.ceil(dist(a, b))); return Array.from({ length: l }, (_, k) => add(a, mul([b[0] - a[0], b[1] - a[1]], (k + 1) / l))); }));
+    for (const spot of r.shuffle(spots).slice(0, 300)) {
+      const { rv, half, p, u } = spot, n = [-u[1], u[0]];
+      const side0 = Math.sign((spot.road.q[0] - p[0]) * n[0] + (spot.road.q[1] - p[1]) * n[1]) || 1;
+      // (the road on its nearest bank first, the hamlet across from it; failing that, a road on the other bank, the
+      // hamlet then on this one: by a river running across the place's road, the road on the place's own bank)
+      const other = roadPts.filter((q) => Math.sign((q[0] - p[0]) * n[0] + (q[1] - p[1]) * n[1]) === -side0 && !crossesPath(q, p, rv.path.filter((x) => dist(x, p) > half + 0.5)))
+        .reduce((a, q) => { const d = dist(p, q); return d >= half + 4 && d <= half + 18.5 && (!a || d < a.d) ? { d, q } : a; }, null);
+      // (its size drawn once for the spot, so a second bank tried takes nothing from the stream)
       const hw = r.range(5, 6.5), hd = r.range(3.5, 4.5);
+      for (const [side, road] of [[side0, spot.road], ...(other ? [[-side0, other]] : [])]) {
+      const nearBank = add(p, mul(n, side * (half + 1))), farBank = add(p, mul(n, -side * (half + 1)));
       // (its ground: a box across the lane, square to the river, cut off by the map's edge so long as most of it is left;
       // clear of all but its river, and that by a square past its bank, set back a little where the river bends toward it)
       const clearOf = clearBut.get(rv) ?? clearBut.set(rv, countryClear({ features: features.filter((f) => f !== rv), built: ctx.built, W, H, sq: ctx.sq })).get(rv);
@@ -381,6 +389,29 @@ const MAKERS = {
         { id: "hamlet-bridge", type: "crossing", class: "bridge", at: pt(p) },
         { id: "far-hamlet", type: "district", profile: "hamlet", name, shape: box.map(pt) },
       ], keep: [box, ...bands([{ path: lane, half: 1 }])] }; // (its lane kept clear too)
+      }
+    }
+    // Failing those, a few houses along a road just past its bridge, on the far bank from the place (a village or town
+    // built on one bank, its road running on across)
+    const clearOfAll = countryClear({ features: features.filter((f) => f.type !== "road" && !rivers.includes(f)), built: ctx.built, W, H, sq: ctx.sq });
+    for (const rv of rivers) {
+      const half = Math.max(rv.width ?? 10, rv.endWidth ?? 0) / (ctx.sq ?? 25) / 2;
+      for (const rd of roads) for (let i = 1; i < rd.path.length; i++) for (let j = 1; j < rv.path.length; j++) {
+        const a = rd.path[i - 1], b = rd.path[i], x = meet(a, b, rv.path[j - 1], rv.path[j]);
+        if (!x) continue;
+        const l = dist(a, b) || 1, t = [(b[0] - a[0]) / l, (b[1] - a[1]) / l], n = [-t[1], t[0]];
+        for (const dir of [1, -1]) {
+          const hw = r.range(5, 6.5), hd = r.range(3.5, 4.5), c = add(x, mul(t, dir * (half + 2.5 + hw)));
+          const whole = [[-hw, -hd], [hw, -hd], [hw, hd], [-hw, hd]].map(([u, v]) => add(c, add(mul(t, u), mul(n, v))));
+          const box = intersect([whole], [[[1, 1], [W - 1, 1], [W - 1, H - 1], [1, H - 1]]]).sort((p, q) => area(q) - area(p))[0];
+          if (!box || area(box) < area(whole) * 0.65 || !inside(c, 3) || !across(c, rv)) continue;
+          if (!box.every((q) => clearOfAll(q, 0.2)) || nearPoly(rv.path, box, half + 1)) continue;
+          if (rivers.some((w) => w !== rv && nearPoly(w.path, box, Math.max(w.width ?? 10, w.endWidth ?? 0) / (ctx.sq ?? 25) / 2 + 1))) continue;
+          if (features.some((f) => Array.isArray(f.path) && f.path.length >= 2 && f.type !== "water" && f.path !== rd.path && pathInto(f.path, box)) || roads.some((o) => o !== rd && pathInto(o.path, box))) continue;
+          const name = `${r.pick(["Ash", "Elm", "Oak", "Thorn", "Mill", "Stone", "Fen", "Holt", "Lark", "Wren", "Alder", "Heath", "Sedge"])}${r.pick(["bridge", "ford", "wick", "cote", "end"])}`;
+          return { features: [{ id: "far-hamlet", type: "district", profile: "hamlet", name, shape: box.map(pt) }], keep: [box] };
+        }
+      }
     }
     return null;
   },
@@ -413,4 +444,12 @@ export function avenue({ path, half, from, len, clear, r, id = "avenue" }) {
     run += l;
   }
   return out;
+}
+
+/** Where segment a-b crosses segment c-d, or null. */
+function meet(a, b, c, d) {
+  const r = [b[0] - a[0], b[1] - a[1]], s = [d[0] - c[0], d[1] - c[1]], den = r[0] * s[1] - r[1] * s[0];
+  if (Math.abs(den) < 1e-12) return null;
+  const t = ((c[0] - a[0]) * s[1] - (c[1] - a[1]) * s[0]) / den, u = ((c[0] - a[0]) * r[1] - (c[1] - a[1]) * r[0]) / den;
+  return t >= 0 && t <= 1 && u >= 0 && u <= 1 ? [a[0] + r[0] * t, a[1] + r[1] * t] : null;
 }

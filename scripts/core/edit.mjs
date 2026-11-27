@@ -176,6 +176,7 @@ export const FIELD_TEXT = {
   "area.system": { label: "Field system", names: { patchwork: "hedged patchwork", strips: "open strips" }, help: "Else picked from its seed", auto: "by seed" },
   "area.fieldSize": { label: "Field size", help: "About how big a field (or a furlong of strips) is, in feet", auto: "by system" },
   "area.border": { label: "Border", help: "What bounds its fields, or a cemetery: a hedge, a drystone wall or nothing", auto: "by seed" },
+  "area.margin": { label: "Margin", help: "The grass it keeps between itself and the houses, in feet", auto: "75 to 200" },
   "area.coverage": { label: "Cultivated", help: "The share of its fields that are farmed; the rest is grass (0 to 1)", auto: "0.65" },
   "area.form": { label: "Farmstead form", names: { ell: "house and barn at a right angle", row: "house and byre end to end", court: "around a yard", pair: "facing across a yard" }, help: "How its house and barns stand", auto: "house and barn at a right angle" },
 

@@ -1,5 +1,5 @@
 // One step of making a plan from Quick Start's choices (quick.mjs, quickPlan): ctx holds what the steps share.
-import { CENTERS, CITIES, PICK, QUICK, QUICK_ANY, QUICK_WALLS, SHORES, SIZES, cityQuick, placeName } from "../quick.mjs";
+import { CENTERS, CITIES, PICK, QUICK, QUICK_ANY, QUICK_WALLS, SHORES, SIZES, VILLAGE_FORMS, cityQuick, placeName } from "../quick.mjs";
 import { CITY_SHAPES, CITY_WATER, RIVER_FORMS, SHAPE_FORMS, SHAPE_WATER, shapeOf } from "../quick-city.mjs";
 import { rng } from "../rng.mjs";
 import { readDirections } from "../directions.mjs";
@@ -58,6 +58,7 @@ export function readChoices(ctx) {
   if (wantsHamlet && choices.water !== "river" && choices.water !== "stream") choices.water = "river";
   delete choices.river; // (a city's)
   delete choices.shape;
+  villageForm(ctx);
   // (a size scaled by its people: its map and districts by the side's scale, its square a little, its farms by count)
   // (a hamlet of a few people no smaller than about half its ground: its handful of houses and its fields need room)
   const k = ctx.census ? Math.max(0.7, Math.min(2.4, ctx.census.scale)) : 1; ctx.k = k;
@@ -68,4 +69,47 @@ export function readChoices(ctx) {
   const name = String(ctx.options.name ?? "").trim() || placeName(rng(seed, "quick", "name"), choices.water); ctx.name = name;
   const winter = choices.season === "winter"; ctx.winter = winter;
   const features = []; ctx.features = features;
+}
+
+/**
+ * A village's form: the one asked for, else one its seed picks (from a stream of its own), weighed by its water and by
+ * the roads and center asked for: along its street most by a shore, at a crossroads least, never a green when another
+ * center is asked for. Its roads and center, when left to the seed, then follow it: a street village's road runs
+ * through (or now and then forks) with a well, a square or nothing where it meets, a green village's middle is its
+ * green, a crossroads village has a crossroads with a square or a well, and a church-and-manor village has its temple.
+ */
+function villageForm(ctx) {
+  const { choices, options } = ctx;
+  delete choices.form;
+  if (choices.size !== "village") return;
+  const fr = rng(ctx.seed, "quick", "village-form");
+  const roadsAsked = QUICK.roads.includes(options.roads), centerAsked = QUICK.center.includes(options.center);
+  let form = VILLAGE_FORMS.includes(options.form) ? options.form : null;
+  if (!form) {
+    const shore = choices.water === "coast" || choices.water === "lake", wet = choices.water === "river" || choices.water === "stream";
+    const w = shore ? { street: 5, green: 2, crossroads: 1, manor: 2 } : wet ? { street: 3.5, green: 3, crossroads: 1.5, manor: 2 } : { street: 2.5, green: 3, crossroads: 3, manor: 1.5 };
+    if (roadsAsked && options.roads !== "crossroads") w.crossroads = 0;
+    if (roadsAsked && options.roads === "crossroads") w.crossroads *= 2;
+    if (centerAsked && choices.center === "green") w.green *= 3;
+    else if (centerAsked) w.green = 0;
+    const total = Object.values(w).reduce((a, b) => a + b, 0);
+    let roll = fr.next() * total;
+    form = VILLAGE_FORMS.find((k) => (roll -= w[k]) < 0) ?? "street";
+  }
+  choices.form = form;
+  // (a form asked for beside a center or roads that go against it: those asked for stand, and a note says so)
+  if (VILLAGE_FORMS.includes(options.form)) {
+    if (form === "green" && centerAsked && choices.center !== "green") (ctx.notes ??= []).push(`A green village's middle is its green, and Center asks for ${choices.center === "none" ? "neither a square nor a green" : `a ${choices.center}`}, so it has no green.`);
+    if (form === "crossroads" && roadsAsked && options.roads !== "crossroads") (ctx.notes ??= []).push(`A crossroads village stands where two roads cross, and Roads asks for ${options.roads === "fork" ? "a fork" : "a road through"}, so it clusters where its roads meet.`);
+  }
+  const pick = fr.fork("follow");
+  if (form === "street") {
+    if (!roadsAsked) choices.roads = pick.chance(0.25) ? "fork" : "through";
+    if (!centerAsked) choices.center = pick.pick(["none", "well", "well", "square"]);
+  } else if (form === "green") {
+    if (!centerAsked) choices.center = "green";
+  } else if (form === "crossroads") {
+    if (!roadsAsked) choices.roads = "crossroads";
+    if (!centerAsked) choices.center = pick.chance(0.6) ? "square" : "well";
+  } else if (form === "manor" && options.has?.temple === undefined) ctx.options = { ...options, has: { ...(options.has ?? {}), temple: true } };
 }

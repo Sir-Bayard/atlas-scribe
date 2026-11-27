@@ -324,10 +324,14 @@ export function fillPark({ area, r, roads = [], ftPerSquare }) {
     const roll = fr.next(), what = GREEN_FEATURES.includes(area.feature) ? area.feature : (roll < 0.15 ? "pond" : roll < 0.3 ? "well" : roll < 0.45 ? "maypole" : roll < 0.6 ? "cross" : "none");
     out.design = { feature: what };
     if (what === "pond") {
-      const rad = Math.min(bx1 - bx0, by1 - by0) * fr.range(0.1, 0.16);
-      for (let t = 0; t < 30; t++) {
+      // (a pond asked for is sized by the green's area, not its box, which a turned green makes too big, and given more
+      // tries, so it finds room beside the paths)
+      const asked = area.feature === "pond";
+      let rad = asked ? Math.sqrt(polyArea(poly) / Math.PI) * fr.range(0.22, 0.3) : Math.min(bx1 - bx0, by1 - by0) * fr.range(0.1, 0.16);
+      for (let t = 0; t < (asked ? 80 : 30); t++) {
+        if (asked && t) rad *= 0.99; // (smaller as it looks, to half its size at most)
         const p = [bx0 + fr.next() * (bx1 - bx0), by0 + fr.next() * (by1 - by0)];
-        if (!inside(p) || edgeDist(p) < rad + 0.8 || nearPath(p, rad + 0.3)) continue;
+        if (!inside(p) || edgeDist(p) < rad + (asked ? 0.6 : 0.8) || nearPath(p, rad + 0.3)) continue;
         out.surface.basin = { at: p, radius: rad, rim: false };
         break;
       }
