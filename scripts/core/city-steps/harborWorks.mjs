@@ -74,6 +74,8 @@ function customsHouse(ctx, shore, quay) {
     const ward = ctx.districts.find((d) => inside(c, d.shape ?? d.poly));
     if (!ward || inside(c, shore) || !ring.every((q) => inside(q, ward.shape ?? ward.poly) && distToRing(q, ward.shape ?? ward.poly) > 0.4)) continue;
     if (ways.some((rd) => [c, ...ring].some((q) => distToPath(q, rd.path) < 1.2))) continue;
+    // (and off an institution's compound, laid already)
+    if ((ctx.compounds ?? []).some((cp) => [c, ...ring].some((q) => inside(q, cp.ring) || distToRing(q, cp.ring) < 0.5) || cp.ring.some((q) => inside(q, ring)))) continue;
     const rot = Math.round((((Math.atan2(u[1], u[0]) * 180) / Math.PI) % 180 + 180) % 180);
     return customsAt(ctx, c, len, dep, rot);
     }

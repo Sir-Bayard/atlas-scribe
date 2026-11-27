@@ -45,11 +45,13 @@ export function outsideTheWalls(ctx) {
       ...(citadel ? citadel.features : []),
       ...districts,
       ...(ctx.greens ?? []),
+      ...(ctx.compounds ?? []).flatMap((c) => c.features),
       ...(ctx.works ?? []).filter((f) => f.type !== "dock"),
       ...outside,
       ...(camp ? camp.features : []),
     ],
     campMissed: !!choices.camp && choices.camp !== "none" && !camp,
+    stepNotes: ctx.notes ?? [],
     label,
     landmarks: report.landmarks?.made ?? [], missedLandmarks: report.landmarks?.missed ?? [],
   };

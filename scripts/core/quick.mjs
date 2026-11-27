@@ -327,7 +327,7 @@ export function cityQuick(choices, seed, options, census = null) {
   if (made.river) kept.river = made.river;
   else delete kept.river;
   const missed = made.missedLandmarks ?? [];
-  const notes = [...(missed.length ? missedNotes(missed) : []), ...(made.campMissed ? [`No room was found beside a road just past the wall for ${CAMP_LABELS[choices.camp].toLowerCase()}, so there's none.`] : [])];
+  const notes = [...(made.stepNotes ?? []), ...(missed.length ? missedNotes(missed) : []), ...(made.campMissed ? [`No room was found beside a road just past the wall for ${CAMP_LABELS[choices.camp].toLowerCase()}, so there's none.`] : [])];
   return { plan, choices: kept, ...(notes.length ? { stepNotes: notes } : {}) };
 }
 

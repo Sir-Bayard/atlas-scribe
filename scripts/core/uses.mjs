@@ -17,8 +17,16 @@ export const TRADES = [
   "bakery", "brewery", "butcher", "alchemist", "magic-shop", "laboratory", "gunsmith", "inventor",
 ];
 
+/** The institutions besides a guildhall (each a building kind of its own). */
+export const INSTITUTION_USES = ["hospital", "bathhouse", "archive", "arsenal", "exchange", "college", "arena", "great-inn", "mooring-mast"];
 /** Every use a building can have. */
-export const USES = ["house", "shop", "inn", "temple", "mansion", "warehouse", "barracks", "stable", "armory", "workshop", "shed", "store", "guildhall", "customs", "keep", "palace", "market-hall", "shrine", "watch", "chapel", "tomb", "windmill", "watermill", ...TRADES];
+export const USES = ["house", "shop", "inn", "temple", "mansion", "warehouse", "barracks", "stable", "armory", "workshop", "shed", "store", "guildhall", "customs", "keep", "palace", "market-hall", "shrine", "watch", "chapel", "tomb", "windmill", "watermill", ...INSTITUTION_USES, ...TRADES];
+
+/**
+ * A city's institutions, each a building kind of its own (a guildhall is one too): what Quick Start sites by ward and
+ * ring (city-steps/institutions.mjs), and a list a district can be given more from (its institutions).
+ */
+export const INSTITUTIONS = ["guildhall", ...INSTITUTION_USES];
 
 /**
  * Per use: label (what labels and the window call it), form (a building of its own, lots/forms.mjs), notable (a
@@ -41,6 +49,15 @@ export const USE_INFO = {
   shed: { label: "Shed" },
   store: { label: "Storehouse" },
   guildhall: { label: "Guildhall", notable: true },
+  hospital: { label: "Hospital", form: "court", notable: true, site: { quiet: 2, edge: 2, water: 1, spread: 2 }, join: 6, minFt: 110, deepFt: 110 },
+  bathhouse: { label: "Bathhouse", form: "hall", notable: true, site: { water: 3, square: 1, spread: 1 }, join: 5, minFt: 160, deepFt: 80 },
+  archive: { label: "Archive", form: "hall", notable: true, site: { center: 3, quiet: 1 }, join: 3, minFt: 55, deepFt: 70 },
+  arsenal: { label: "Arsenal", form: "court", notable: true, site: { gate: 2, edge: 2, spread: 1 }, join: 6, minFt: 110, deepFt: 120, yard: ["cart", "crate", "barrel"] },
+  exchange: { label: "Exchange", form: "court", notable: true, site: { square: 3, main: 3, water: 1 }, join: 6, minFt: 100, deepFt: 100 },
+  college: { label: "College", form: "court", notable: true, site: { quiet: 3, center: 1, spread: 1 }, join: 7, minFt: 120, deepFt: 120 },
+  arena: { label: "Arena", form: "arena", notable: true, site: { edge: 3, road: 2, spread: 2 }, join: 10, minFt: 140, deepFt: 140 },
+  "great-inn": { label: "Great inn", form: "court", notable: true, site: { road: 4, gate: 3, spread: 2 }, join: 6, minFt: 100, deepFt: 100, yard: ["cart", "hay", "barrel"] },
+  "mooring-mast": { label: "Mooring mast", form: "mast", notable: true, site: { edge: 4, spread: 1 }, join: 6, minFt: 70, deepFt: 70 },
   customs: { label: "Customs house", notable: true },
   keep: { label: "Keep", notable: true },
   palace: { label: "Palace", notable: true },
@@ -172,6 +189,8 @@ export function notablesFor({ dlist, squares = [], roads = [], gates: wallGates 
         if (d) want.get(d.id).push(use);
       }
     }
+    // (a district's institutions: each a building of its own there, Quick Start's or the GM's)
+    for (const d of g) for (const use of Array.isArray(d.feature.institutions) ? d.feature.institutions : []) if (INSTITUTIONS.includes(use) && !want.get(d.id).includes(use)) want.get(d.id).push(use);
     for (const d of g) out.set(d.id, { want: want.get(d.id), ctx });
   }
   return out;

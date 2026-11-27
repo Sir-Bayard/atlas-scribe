@@ -8,6 +8,7 @@
 import { GROUNDS, GROUND_LABELS } from "../core/terrain.mjs";
 import { LANDMARKS, LANDMARK_LABELS } from "../core/countryside.mjs";
 import { QUICK, QUICK_LABELS, QUICK_ANY, QUICK_HIGH, QUICK_HIGH_LABELS, QUICK_WALLS, HAS, QUARTERS, VILLAGE_FORMS, VILLAGE_FORM_LABELS, CAMPS, CAMP_LABELS, quickLacks } from "../core/quick.mjs";
+import { COMPOUND_INSTITUTIONS } from "../core/city-steps/institutions.mjs";
 import { readPlace } from "../core/describe-place.mjs";
 import { PEOPLE, PEOPLE_RANGE, DENSITIES, WALL_RING, largerSize, sizeOf, peopleText } from "../core/census.mjs";
 import { titleCase } from "../core/titles.mjs";
@@ -60,6 +61,7 @@ export function settlementTabHTML(fill = null) {
     <div class="form-group" data-for="town"><label id="as-qs-has">It Has</label><div class="as-qs-features" role="group" aria-labelledby="as-qs-has">${HAS.map((k) => box(`s-h-${k}`, HAS_LABELS[k])).join("")}<button type="button" class="as-qs-reset" data-tooltip-text="Back to what its size has" hidden>Reset</button></div></div>
     <div class="form-group" data-for="city"><label id="as-qs-quarters">Quarters</label><div class="as-qs-features" role="group" aria-labelledby="as-qs-quarters">${QUARTERS.map((k) => box(`s-q-${k}`, QUARTER_LABELS[k])).join("")}</div></div>
     <div class="as-qs-two" data-for="city">${yesNo("citadel", "Citadel")}${select("walls", "Walls", QUICK_WALLS, WALL_LABELS, true).replace(ANY, `<option value="">Any (by Its People)</option>`).replace("<select ", '<select data-tooltip-text="A second ring from about 12,000 people and a third from about 36,000; a ring left unwalled keeps a ring street where its wall stood" ')}</div>
+    <div class="as-qs-two" data-for="city">${select("institutions", "Institutions", ["none", "all"], { none: "None", all: "All of Them" }, true).replace(ANY, `<option value="">Any (by Its People)</option>`).replace("<select ", '<select data-tooltip-text="A hospital, a bathhouse, a great inn, an arsenal, an exchange, a college, an arena, an archive or a mooring mast, each a compound in the ward that suits it; Describe It can ask for some" ')}</div>
     <div class="form-group" data-for="city"><label id="as-qs-outside">Also</label><div class="as-qs-features" role="group" aria-labelledby="as-qs-outside">${box("s-o-suburbs", "Suburbs")}${box("s-o-cemetery", "Cemeteries")}${box("s-o-mills", "Mills")}</div></div>
   </section>`;
 }
@@ -124,6 +126,11 @@ export function wireSettlementTab(root, fill = null) {
     el("s-high").value = known("high") ? value("high") ?? "none" : "none";
     el("s-form").value = known("form") && VILLAGE_FORMS.includes(value("form")) ? value("form") : "";
     el("s-camp").value = known("camp") && CAMPS.includes(value("camp")) ? value("camp") : "none";
+    // (some asked for in the Describe box: shown as said)
+    const inst = el("s-institutions"), iv = known("institutions") ? String(value("institutions") ?? "") : "";
+    inst.querySelector("option[data-said]")?.remove();
+    if (iv && iv !== "none" && iv !== "all") inst.insertAdjacentHTML("beforeend", `<option value="${esc(iv)}" data-said>${esc(titleCase(chipFor("institutions")?.label ?? "As Described"))}</option>`);
+    inst.value = iv;
     el("s-ground").value = known("ground") && GROUNDS.includes(value("ground")) ? value("ground") : "gentle";
     // (several asked for in the Describe box: shown as they were said)
     const marks = el("s-landmarks"), mv = known("landmarks") ? String(value("landmarks") ?? "") : "";
@@ -310,6 +317,10 @@ export function wireSettlementTab(root, fill = null) {
       for (const k of ["suburbs", "cemetery", "mills"]) if (!el(`s-o-${k}`).checked && !el(`s-o-${k}`).disabled) out[k] = false;
       if (QUICK_WALLS.includes(Number(el("s-walls").value))) o.walls = Number(el("s-walls").value);
       else if (known("outside.oldWall")) out.oldWall = !!value("outside.oldWall");
+      const iv = el("s-institutions").value;
+      if (iv === "none") o.institutions = "none";
+      else if (iv === "all") o.institutions = [...COMPOUND_INSTITUTIONS];
+      else if (iv) o.institutions = iv.split(",").filter((k) => COMPOUND_INSTITUTIONS.includes(k));
       if (Object.keys(out).length) o.outside = out;
     } else {
       const has = {};

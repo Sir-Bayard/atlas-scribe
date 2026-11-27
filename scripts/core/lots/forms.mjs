@@ -208,6 +208,92 @@ export function layForm({ form, lot, use, fits, sq, r, roof, safeRoof = roof, st
     return out;
   }
 
+  // An institution's hall (an archive, a bathhouse): one tall hall set back behind a paved forecourt, a
+  // bathhouse's with a lower wing each side
+  if (form === "hall") {
+    const big = use === "bathhouse" ? 0.9 : 0.75;
+    const Wh = Math.min(F * 0.8, sq((90 + r.next() * 30) * big)), Dh = Math.min(D * 0.5, sq((44 + r.next() * 10) * big));
+    if (Wh < sq(45) || Dh < sq(28)) return null;
+    for (const fore of [sq(22), sq(14), sq(8)]) {
+      const [cx, cy] = at(0, fore + Dh / 2);
+      const main = { cx, cy, len: Wh, dep: Dh, rot: angU };
+      const ww = Dh * 0.7, wl = sq(26);
+      const wings = use === "bathhouse" ? [-1, 1].map((sd) => { const [x, y] = at(sd * (Wh / 2 + wl / 2 - 0.05), fore + Dh / 2); return { cx: x, cy: y, len: wl, dep: ww, rot: angU, s: sd }; }) : [];
+      if (fore + Dh > D * 0.95 || !ok([main, ...wings])) continue;
+      add(main, "hall", { roofStyle: use === "bathhouse" ? "pyramid" : style === "flat" ? "hip" : plainStyle(style), height: 36, roof: roof === "thatch" ? safeRoof : roof });
+      for (const w of wings) add(w, w.s > 0 ? "wing1" : "wing2", { roofStyle: "hip", height: 24, chimney: false, roof: roof === "thatch" ? safeRoof : roof, join: w.s > 0 ? { start: true, inset: 0.05 } : { end: true, inset: 0.05 } });
+      out.surfaces.push({ class: "yard", poly: band(Wh + (wings.length ? 2 * wl : 0), 0.05, fore - 0.05), surface: "flagstone" });
+      return out;
+    }
+    return null;
+  }
+
+  // A compound around a court (a hospital, a college, an exchange, a great inn, an arsenal): ranges on four sides, the
+  // front one opened by a gatehouse, the court by its use (a college's or hospital's a garden, an exchange's paved, an
+  // inn's or arsenal's trodden); behind it, where there's room, a garden, a stable or a drill yard
+  if (form === "court") {
+    const cap = { exchange: [130, 110], college: [150, 130], hospital: [150, 120], "great-inn": [120, 110], arsenal: [160, 140] }[use] ?? [130, 120];
+    const W = Math.min(F * 0.92, sq(cap[0])), Dd = Math.min(D * 0.7, sq(cap[1])), t = sq(use === "exchange" ? 22 : 26), gw = sq(20);
+    if (Dd < t * 3.2 || W < t * 3.2) return null;
+    const sb = sq(3), pieces = [];
+    const fl = (W - gw) / 2;
+    for (const sd of [-1, 1]) { const [x, y] = at(sd * (gw / 2 + fl / 2), sb + t / 2); pieces.push({ key: sd < 0 ? "front1" : "front2", q: { cx: x, cy: y, len: fl, dep: t, rot: angU } }); }
+    // (the gatehouse deeper than the range, its front on the range's front)
+    { const [x, y] = at(0, sb + (t * 1.3) / 2); pieces.push({ key: "gate", q: { cx: x, cy: y, len: gw - 0.1, dep: t * 1.3, rot: angU }, gate: true }); }
+    { const [x, y] = at(0, sb + Dd - t / 2); pieces.push({ key: "back", q: { cx: x, cy: y, len: W, dep: t, rot: angU } }); }
+    for (const sd of [-1, 1]) { const [x, y] = at(sd * (W / 2 - t / 2), sb + Dd / 2); pieces.push({ key: sd < 0 ? "side1" : "side2", q: { cx: x, cy: y, len: Dd - 2 * t + 0.1, dep: t, rot: angU + 90, wing: true } }); }
+    if (!ok(pieces.map((p) => p.q))) return null;
+    const rs = style === "flat" ? "gable" : plainStyle(style), safe = roof === "thatch" ? safeRoof : roof;
+    for (const { key, q, gate } of pieces) add(q, key, { roofStyle: gate ? "hip" : rs, height: gate ? 34 : 26, roof: safe, ...(q.wing ? { chimney: false, join: { start: true, end: true, inset: 0.05 } } : {}) });
+    const court = band(W - 2 * t, sb + t, sb + Dd - t), [ccx, ccy] = at(0, sb + Dd / 2);
+    if (use === "college" || use === "hospital") out.gardens.push({ cx: ccx, cy: ccy, w: (W - 2 * t) * 0.85, d: (Dd - 2 * t) * 0.85, rot: angU });
+    else out.surfaces.push({ class: "yard", poly: court, surface: use === "exchange" ? "flagstone" : "trodden" });
+    // (behind it: a college's or hospital's garden, an inn's stable, an arsenal's drill yard)
+    const behind = D * 0.95 - (sb + Dd);
+    if (behind > sq(30)) {
+      const d2 = Math.min(behind - sq(4), sq(70)), [bx, by] = at(0, sb + Dd + sq(3) + d2 / 2);
+      if (use === "college" || use === "hospital") out.gardens.push({ cx: bx, cy: by, w: W * 0.85, d: d2, rot: angU });
+      else if (use === "great-inn") { const st = { cx: bx, cy: by, len: W * 0.7, dep: Math.min(d2, sq(22)), rot: angU }; if (ok([st])) add(st, "stable", { roofStyle: "gable", height: 16, chimney: false }, "stable"); }
+      else if (use === "arsenal") out.surfaces.push({ class: "yard", poly: band(W * 0.9, sb + Dd + sq(3), sb + Dd + sq(3) + d2), surface: "trodden" });
+    }
+    out.yard = use === "great-inn" || use === "arsenal" ? { at, from: sb + t + sq(4), to: sb + Dd - t - sq(4), width: W - 2 * t - sq(8), ...(use === "great-inn" ? { inn: true } : {}) } : null;
+    return out;
+  }
+
+  // An arena: an oval of seating ranges around a sanded floor, as round as the plots allow
+  if (form === "arena") {
+    const A = Math.min(F * 0.46, sq(105)), B = Math.min(D * 0.42, sq(85)), t = sq(30);
+    if (B < sq(55) || A < sq(60)) return null;
+    for (const sb of [sq(4), sq(10)]) {
+      const [ox, oy] = at(0, sb + B), n = 18, ranges = [];
+      for (let k = 0; k < n; k++) {
+        const a0 = (k / n) * 2 * Math.PI, a1 = ((k + 1) / n) * 2 * Math.PI, am = (a0 + a1) / 2;
+        const pAt = (a, rr) => { const u = Math.cos(a) * (A - t / 2) * rr, v = Math.sin(a) * (B - t / 2) * rr; return [ox + ux * u + nx * v, oy + uy * u + ny * v]; };
+        // (short of its neighbors by what their turn takes at the inside, the gaps the ways in)
+        const p0 = pAt(a0, 1), p1 = pAt(a1, 1), m = pAt(am, 1), len = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]) - 2 * t * Math.tan(Math.PI / n) - 0.1;
+        ranges.push({ cx: m[0], cy: m[1], len, dep: t, rot: Math.atan2(p1[1] - p0[1], p1[0] - p0[0]) / DEG });
+      }
+      if (!ok(ranges)) continue;
+      ranges.forEach((q, k) => add(q, k ? `range${k}` : "main", { roofStyle: "flat", height: 30, chimney: false, roof: roof === "thatch" ? safeRoof : roof }));
+      const floor = Array.from({ length: 24 }, (_, k) => { const a = (k / 24) * 2 * Math.PI, u = Math.cos(a) * (A - t) * 0.98, v = Math.sin(a) * (B - t) * 0.98; return [ox + ux * u + nx * v, oy + uy * u + ny * v]; });
+      out.surfaces.push({ class: "yard", poly: floor, surface: "trodden" });
+      return out;
+    }
+    return null;
+  }
+
+  // A mooring mast: a tall tower in an open yard, room around it for what moors there
+  if (form === "mast") {
+    const Y = Math.min(F * 0.85, D * 0.85, sq(120));
+    if (Y < sq(60)) return null;
+    const [cx, cy] = at(0, sq(4) + Y / 2), tw = sq(30);
+    const tower = { cx, cy, len: tw, dep: tw, rot: angU };
+    if (!ok([tower])) return null;
+    add(tower, "mast", { roofStyle: "flat", height: 140, tower: true, chimney: false, roof: roof === "thatch" ? safeRoof : roof });
+    out.surfaces.push({ class: "yard", poly: band(Y, sq(4), sq(4) + Y), surface: "trodden" });
+    return out;
+  }
+
   if (form === "inn") {
     const Wi = Math.min(F * 0.9, sq(75)), Di = sq(30 + r.next() * 8);
     const yd = Math.min(sq(45), D - Di - sq(30));

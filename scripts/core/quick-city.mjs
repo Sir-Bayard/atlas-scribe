@@ -13,7 +13,7 @@ import { watermill, windmill } from "./mills.mjs";
 import { marshOf, terrainOf, waterOf } from "./terrain.mjs";
 import { avenue, bandAround, countryClear, landmarks, ringFields } from "./countryside.mjs";
 import { farmForm } from "./layout/settlement.mjs";
-import { cityOutline, cityWater, placeCliff, cityGrowth, hillAt, wards, cityDistricts, cityGreens, wallsAndHarbor, harborWorks, outsideTheWalls } from "./city-steps/index.mjs";
+import { cityOutline, cityWater, placeCliff, cityGrowth, hillAt, wards, cityDistricts, cityGreens, institutions, wallsAndHarbor, harborWorks, outsideTheWalls } from "./city-steps/index.mjs";
 
 /**
  * Per size: the map in squares, the wall's mean radius, the wards wanted, pixels a square (so the image stays under
@@ -242,6 +242,7 @@ export function cityPlan(choices, seed, dirs = null, census = null) {
   wards(ctx);
   cityDistricts(ctx);
   cityGreens(ctx);
+  institutions(ctx);
   wallsAndHarbor(ctx);
   harborWorks(ctx);
   return outsideTheWalls(ctx);

@@ -8,7 +8,7 @@
  */
 
 import { CHARACTERS } from "./character.mjs";
-import { USES, TRADES } from "./uses.mjs";
+import { USES, TRADES, INSTITUTIONS } from "./uses.mjs";
 import { TERRAIN_CLASSES, normalizeLand } from "./land/schema.mjs";
 
 /** Where in its district a centerpiece may stand (a district's anchorAt; left out, the plan's seed picks). */
@@ -195,6 +195,7 @@ export const TYPES = {
       anchorAt: { ...oneOf(ANCHOR_PLACES, null), fallback: "its place is picked from the map's seed" }, // where it stands: in the middle, off to one side, at the edge; else picked from the plan's seed
       anchorToward: { kind: "data", default: null }, // [x, y]: the point its landmark is placed toward (a city's central square)
       gardens: num(null, { min: 0, max: 1 }), // the share of houses with a tended garden, else its character's (true and false still read)
+      institutions: listOf(INSTITUTIONS, null), // a city ward's institutions, each a building of its own there (a guildhall, a hospital, a college...)
       ring: num(null, { min: 1, max: 9 }), // a city ward's ring, 1 the oldest (its streets closer and more crooked, its houses narrower and taller)
       rings: num(null, { min: 1, max: 9 }), // how many rings its city has (ring of rings: how far out it lies)
       density: num(1, { min: 0, max: 1 }),

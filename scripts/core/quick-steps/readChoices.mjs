@@ -7,6 +7,7 @@ import { censusOf } from "../census.mjs";
 import { GROUNDS } from "../terrain.mjs";
 import { LANDMARKS } from "../countryside.mjs";
 import { CAMPS } from "../camps.mjs";
+import { INSTITUTIONS } from "../uses.mjs";
 
 /** The choices: each one asked for, else picked from the seed; a city or metropolis is handed to cityQuick here. */
 export function readChoices(ctx) {
@@ -53,6 +54,10 @@ export function readChoices(ctx) {
     choices.shape = asked && fits.includes(asked) ? asked : rng(seed, "quick", "city-shape-pick").pick(fits);
     // (its walls, when asked for: else by its rings, rings.mjs)
     if (QUICK_WALLS.includes(Number(ctx.options.walls))) choices.walls = Number(ctx.options.walls);
+    // (its institutions: none, a list asked for, else by its size and people, city-steps/institutions.mjs)
+    const inst = typeof ctx.options.institutions === "string" && ctx.options.institutions !== "none" ? ctx.options.institutions.split(",").map((k) => k.trim()) : ctx.options.institutions;
+    if (inst === "none" || (Array.isArray(inst) && !inst.length)) choices.institutions = "none";
+    else if (Array.isArray(inst) && inst.some((k) => INSTITUTIONS.includes(k))) choices.institutions = INSTITUTIONS.filter((k) => inst.includes(k));
     return cityQuick(choices, seed, ctx.options, ctx.census);
   }
   // (a village or town by the sea or a lake has its shore; a river mouth is a city's, so one asked for there is a

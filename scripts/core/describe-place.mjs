@@ -32,6 +32,8 @@ const LANDMARK_WORDS = {
 };
 const FORM_WORDS = { street: ["street village", "strung along", "along its street", "along one street", "one long street", "a single street"], green: ["green village", "around a green", "round a green", "around the green", "round the green", "village pond", "duck pond"], crossroads: ["crossroads village", "nucleated"], manor: ["manor", "manor house", "manor village", "church and manor", "lord's house"] };
 const CAMP_WORDS = { soldiers: ["army camp", "soldiers' camp", "military camp", "war camp", "siege camp", "besieging army", "encamped army"], fair: ["fairground", "fair day", "fair field", "market fair", "winter fair", "summer fair", "with a fair", "holding a fair", "a fair outside", "fair outside the"], pilgrims: ["pilgrims", "pilgrim camp", "pilgrims' field", "pilgrimage"] };
+const INSTITUTION_WORDS = { hospital: ["hospital", "infirmary", "hospice"], bathhouse: ["bathhouse", "bath house", "public baths", "the baths"], archive: ["archive", "archives", "library", "hall of records"], arsenal: ["arsenal", "armory yard", "proofing yard"], exchange: ["exchange", "bourse", "merchants' exchange"], college: ["college", "university", "academy"], arena: ["arena", "amphitheater", "colosseum"], "great-inn": ["great inn", "coaching inn"], "mooring-mast": ["mooring mast", "airship mast", "skyport"] };
+const INSTITUTION_SAID = { hospital: "a hospital", bathhouse: "a bathhouse", archive: "an archive", arsenal: "an arsenal", exchange: "an exchange", college: "a college", arena: "an arena", "great-inn": "a great inn", "mooring-mast": "a mooring mast" };
 const HIGH_WORDS = { hills: ["hills", "hillside", "foothills", "high ground"], mountains: ["mountains", "mountain", "mountainous", "peaks"] };
 /** A village's or town's buildings and places. */
 const HAS_WORDS = { temple: ["temple", "church", "chapel", "shrine"], inn: ["inn", "tavern", "pub", "alehouse"], smithy: ["smithy", "blacksmith", "forge", "smith"], cemetery: ["cemetery", "graveyard", "churchyard", "burial ground"], watermill: ["watermill", "water mill"], windmill: ["windmill", "wind mill"], walled: ["walled", "walls", "wall", "palisade", "stockade", "fortified", "fortifications"] };
@@ -59,7 +61,7 @@ const MAX_TEXT = 2000;
 
 /**
  * Reads a description. Returns { choices, chips, skipped, unknown }: choices, only what it found (size, season,
- * water, roads, surroundings, center, river, shape, high, form, camp, name, has: { ... }, quarters: [...] when one is left out,
+ * water, roads, surroundings, center, river, shape, high, form, camp, institutions, name, has: { ... }, quarters: [...] when one is left out,
  * outside: { ... }); chips, what it understood, each { key, value, label }; skipped, what it read but couldn't use
  * for the size ({ label, why }); unknown, the words it didn't know. opts.size, a size chosen elsewhere (in the form),
  * is the size it reads for in place of the one it says; opts.water, the water chosen there, says what "a mill" is when
@@ -244,6 +246,17 @@ export function readPlace(text = "", opts = {}) {
     if (camp) { choices.camp = camp; chip("camp", camp, CAMP_LABELS[camp]); }
   }
 
+  // A city's institutions: those said ("a college and an arena"); "no institutions" says none
+  {
+    mark(Object.values(INSTITUTION_WORDS).flat());
+    const said = Object.keys(INSTITUTION_WORDS).filter((k) => hits({ [k]: INSTITUTION_WORDS[k] }).some((x) => !x.no && !inName(x)));
+    const none = find("no institutions").length > 0;
+    if (none) mark(["no institutions"]);
+    if (said.length && asSize && !city) skipped.push({ label: said.map((k) => INSTITUTION_SAID[k]).join(", "), why: "Institutions are a city's choice" });
+    else if (said.length) { choices.institutions = said; const words = said.map((k) => INSTITUTION_SAID[k]).join(", "); chip("institutions", said.join(","), words[0].toUpperCase() + words.slice(1)); }
+    else if (none) { choices.institutions = "none"; chip("institutions", "none", "No institutions"); }
+  }
+
   // A village's form: the first said ("a street village", "around a green", "a manor house")
   {
     const fh = hits(FORM_WORDS).filter((x) => !x.no && !inName(x)).sort((a, b) => a.at - b.at);
@@ -285,7 +298,9 @@ export function readPlace(text = "", opts = {}) {
     if (vh.length) skipped.push({ label: lower.slice(vh[0].at, vh[0].end), why: "A city's wards have their temples, inns and smiths already" });
   } else {
     // A village's or town's buildings and places: said, or said with "no"
-    const hh = hits(HAS_WORDS).filter((x) => !inName(x));
+    // (not the inn of "a great inn" or "a coaching inn": a city's institution, read below)
+    const inst = hits({ "great-inn": INSTITUTION_WORDS["great-inn"] });
+    const hh = hits(HAS_WORDS).filter((x) => !inName(x) && !inst.some((g) => g.at <= x.at && g.end >= x.end));
     mark(Object.values(HAS_WORDS).flat());
     for (const m of [...find("unwalled"), ...find("unfortified")].filter((m) => !inName(m))) hh.push({ value: "walled", no: true, at: m.at, end: m.end });
     mark(["unwalled", "unfortified"]);
