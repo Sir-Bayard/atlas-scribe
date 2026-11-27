@@ -321,7 +321,7 @@ export function cityQuick(choices, seed, options, census = null) {
     ground: winter ? "snow" : "grass",
     terrain: { ground: choices.ground, ...(made.hill ? { hill: made.hill } : {}) },
     features: [...made.features, { id: "name", type: "label", text: name, at: made.label.at, show: "gm", size: "huge" }],
-    output: { pxPerSquare: made.px, dressing: true, scene: { name, weather: winter ? "snow" : null } }, // (a city's map dressed: frame, compass, scale)
+    output: { pxPerSquare: made.px, dressing: true, scene: { name, weather: winter ? "snow" : null } }, // (dressed: frame, compass, scale, its name and key)
   };
   const has = (id) => made.features.some((f) => f.id === id || f.id?.startsWith?.(`${id}-`));
   // (the quarters made, inside the walls)

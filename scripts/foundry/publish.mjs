@@ -8,7 +8,7 @@ import { upload, freeName } from "./files.mjs";
 import { LABEL_SIZES, isObj } from "../core/plan.mjs";
 import { labelsOf, useLabelsOf } from "../core/labels.mjs";
 import { sceneLabelsOf, rescaleLabels } from "../core/scene-labels.mjs";
-import { titleBox, paintTitle } from "../render/styles/title.mjs";
+import { titleBox, paintTitle, notableKey, paintNotableKey } from "../render/styles/title.mjs";
 import { layers as overlandLayers } from "../render/styles/overland.mjs";
 import { footprint, roofHeight, ROOF_HEIGHT } from "../core/layout/battle.mjs";
 import { union, shapes } from "../core/lots/poly.mjs";
@@ -31,7 +31,7 @@ const FONT = { min: 8, max: 256 };
  * plan: a normalized plan. image: the rendered map's path, width, height and thumb (a Blob). folder: the output
  * folder. layout: the map's layout (none: no notable-building labels or battle documents). sceneId: a scene to update
  * (one AtlasScribe didn't make is refused unless force). check(): throws once the job is canceled; called before
- * anything is written. Returns { sceneId, created, backup, thumb, labels, title, overheads, layers, furniture, props, animals, mist,
+ * anything is written. Returns { sceneId, created, backup, thumb, labels, title, notables (the key's entries), overheads, layers, furniture, props, animals, mist,
  * walls, roofs, heights, lights, stairs, zones, stories, levels, rules, ruled, warnings }, counts of what was placed.
  */
 /** Scenes backed up this session (for the backup setting's "first update of a session"). */
@@ -238,6 +238,21 @@ export async function publish({ plan, image, width, height, folder, layout = nul
       warnings.push(`The map's name couldn't be made into a tile (${e.message}).`);
     }
   }
+  // The key to a settlement's notable buildings: a tile of its own, hidden, as the title is (the GM labels on the map
+  // carry its numbers)
+  const oldKeys = sceneById(sceneId).tiles.filter((t) => isObj(t.flags?.[MOD]) && "notableKey" in t.flags[MOD]).map((t) => t.id);
+  const keyWanted = (plan.style === "illustrated" || plan.style === "ink") && plan.output.dressing === true && plan.kind !== "battle" && !layout?.overland;
+  let notables = 0;
+  if (keyWanted && !layout) warnings.push("The key to the map's notable buildings wasn't made into a tile (the map couldn't be laid out again); the scene keeps the one it had.");
+  else {
+    try {
+      const data = keyWanted ? await keyTile(plan, layout, sceneById(sceneId), sceneId, folder) : null;
+      if (data) { await sceneById(sceneId).createEmbeddedDocuments("Tile", tagAll([data.tile])); notables = data.count; }
+      if ((notables || !data) && oldKeys.length) await sceneById(sceneId).deleteEmbeddedDocuments("Tile", oldKeys);
+    } catch (e) {
+      warnings.push(`The key to the map's notable buildings couldn't be made into a tile (${e.message}).`);
+    }
+  }
 
   // A map saved in parts: each a tile on the ground, under everything, new ones in before the old ones come out
   const oldParts = sceneById(sceneId).tiles.filter((t) => t.flags?.[MOD]?.kind === "part").map((t) => t.id);
@@ -442,7 +457,7 @@ export async function publish({ plan, image, width, height, folder, layout = nul
   }
 
   onProgress(1, "Published");
-  return { sceneId, created, backup, thumb, labels: labels.length, title, parts, overheads, layers, furniture, props, animals, mist, walls, roofs, heights, lights, stairs, zones, stories, levels: levelOf ? levelOf.size : 1, rules: R.id, ruled, warnings };
+  return { sceneId, created, backup, thumb, labels: labels.length, title, notables, parts, overheads, layers, furniture, props, animals, mist, walls, roofs, heights, lights, stairs, zones, stories, levels: levelOf ? levelOf.size : 1, rules: R.id, ruled, warnings };
 }
 
 /**
@@ -1114,6 +1129,27 @@ async function titleTile(plan, layout, scene, sceneId, folder) {
     // (over the places and dressing layers, when the GM shows it)
     sort: 200,
     flags: { [MOD]: { title: plan.id ?? null } },
+  };
+}
+
+/**
+ * The key to a dressed settlement's notable buildings as Tile data, hidden, in the corner kept for it (saved in
+ * <output>/keys as <scene id>.webp): { tile, count }, or null when the map has none to list.
+ */
+async function keyTile(plan, layout, scene, sceneId, folder) {
+  const pps = plan.output.pxPerSquare;
+  const m = new OffscreenCanvas(8, 8).getContext("2d");
+  const measure = (text, f) => { m.font = `${Math.max(4, Math.round(f * pps))}px serif`; return m.measureText(text).width / pps; };
+  const box = notableKey(layout, measure);
+  if (!box) return null;
+  const c = new OffscreenCanvas(Math.max(1, Math.ceil(box.w * pps)), Math.max(1, Math.ceil(box.h * pps)));
+  paintNotableKey(c.getContext("2d"), layout, box, pps);
+  const blob = await c.convertToBlob({ type: "image/webp", quality: 0.92 });
+  const path = fresh(await upload(`${folder}/keys`, `${sceneId}.webp`, blob));
+  const { sceneX, sceneY } = scene.dimensions;
+  return {
+    count: box.entries.length,
+    tile: { texture: { src: path }, x: Math.round(sceneX + box.x * pps + c.width / 2), y: Math.round(sceneY + box.y * pps + c.height / 2), width: c.width, height: c.height, hidden: true, sort: 200, flags: { [MOD]: { notableKey: plan.id ?? null } } },
   };
 }
 

@@ -177,7 +177,8 @@ export function fixedFeatures(ctx) {
         break;
       case "landmark": {
         const r = streamFor(f.id);
-        f.buildings.forEach((b, j) => addBuilding(planBuilding(b), `${f.id}/${j + 1}`, r, f.id));
+        // (its name on its first building, as a plan building carries its own, so a key or label can name it)
+        f.buildings.forEach((b, j) => addBuilding(planBuilding(!j && typeof f.name === "string" && f.name.trim() && !b.name ? { ...b, name: f.name } : b), `${f.id}/${j + 1}`, r, f.id));
         break;
       }
       case "wall":

@@ -59,7 +59,8 @@ export function finishPlan(ctx) {
       { id: "name", type: "label", text: name, at: pt(labelAt), show: "gm", size: "huge" },
     ],
     // (a place scaled by its people: its pixels a square kept so its image stays near 8,000 px a side, never under 20)
-    output: { ...(ctx.k && Math.abs(ctx.k - 1) > 1e-9 ? { pxPerSquare: Math.max(20, Math.min(50, Math.floor(8000 / Math.max(W, H)))) } : {}), scene: { name, weather: winter ? "snow" : null } },
+    // (dressed, as a city's map is: frame, compass, scale, its name and a key to its notable buildings)
+    output: { ...(ctx.k && Math.abs(ctx.k - 1) > 1e-9 ? { pxPerSquare: Math.max(20, Math.min(50, Math.floor(8000 / Math.max(W, H)))) } : {}), dressing: true, scene: { name, weather: winter ? "snow" : null } },
   };
   // (what it has, for the dialog: what was asked, else what a place of its size gets)
   const got = (id) => features.some((f) => f.id === id || f.id?.startsWith?.(`${id}-`));

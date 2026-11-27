@@ -5,6 +5,8 @@
  * here and an overland map's labels keep off them, so the two always agree. Pure. All sizes in squares (map units).
  */
 import { SECRET_SITES } from "./land/sites.mjs";
+import { INSTITUTIONS, useLabel } from "./uses.mjs";
+import { titleCase } from "./titles.mjs";
 
 /** What a key can list, in its order: places, then roads, then crossings; only those the map has are shown. */
 export const KEY_ENTRIES = [
@@ -170,6 +172,17 @@ export function scaleBarOf(L, { miles = false } = {}) {
   return { x, y, left: x - len / 2, len, h, nice, per, unit };
 }
 
+/** The compass's, the scale bar's and the cartouche's boxes on a settlement map, for the key to keep clear of. */
+function otherDressing(L, measure) {
+  const out = [], k = compassOf(L), s = scaleBarOf(L);
+  out.push([k.x - k.R * 1.05, k.y - k.R * 1.43, k.x + k.R * 1.05, k.y + k.R * 1.05]);
+  const half = Math.max(s.len / 2 + s.unit * 2, 22 * s.unit * 0.75 * 0.5 + s.unit);
+  out.push([s.x - half, s.y - s.unit * 3.6, s.x + half, s.y + s.h + s.unit * 2.1]);
+  const t = titleBoxOf(L, measure);
+  if (t) out.push([t.x, t.y, t.x + t.w, t.y + t.h]);
+  return out.map((b) => [b[0] - s.unit, b[1] - s.unit, b[2] + s.unit, b[3] + s.unit]);
+}
+
 /**
  * The boxes a dressed map's pieces cover, [x0, y0, x1, y1] each: the compass rose with its N, the scale bar's paper and,
  * with a name, the cartouche (measured as `measure(text, fontSquares)` gives, else a fair guess at a serif's width).
@@ -190,6 +203,8 @@ export function dressingBoxes(L, { miles = false, measure = null, pad = 0 } = {}
   }
   const t = titleBoxOf(L, measure ?? ((text, font) => text.length * font * 0.52));
   if (t) out.push([t.x, t.y, t.x + t.w, t.y + t.h]);
+  const nk = notableKeyOf(L);
+  if (nk) out.push([nk.x, nk.y, nk.x + nk.w, nk.y + nk.h]);
   return out.map((b) => [b[0] - pad, b[1] - pad, b[2] + pad, b[3] + pad]);
 }
 
@@ -208,6 +223,91 @@ export function titleBoxOf(L, measure) {
   let font = unit * 3.2;
   const fit = (cw - unit * 11) / Math.max(1e-6, measure(name, font)); // (its padding, and clear of the frame each side)
   if (fit < 1) font *= fit;
-  const w = measure(name, font) + unit * 6, h = unit * 6;
-  return { x: x - w / 2, y: y - h / 2, w, h, font, unit };
+  // (a blank shield before the name, the arms the GM can leave or fill: its column a little narrower than the box is high)
+  const arms = unit * 4.2;
+  const w = measure(name, font) + unit * 6 + arms, h = unit * 6;
+  return { x: x - w / 2, y: y - h / 2, w, h, font, unit, arms: { x: unit * 1.7, y: unit * 1.1, w: unit * 3.1, h: unit * 3.8 }, text: { x: arms + (w - arms) / 2 } };
+}
+
+/** The buildings a settlement's key lists, besides any building the plan names: its temples, halls and institutions. */
+export const KEYED_USES = new Set(["temple", "chapel", "palace", "keep", "market-hall", "guildhall", "customs", "barracks", ...INSTITUTIONS]);
+// (a generated building's group: a house's, a district's centerpiece's)
+const GROUP = /\/h-(l\d+-\d+|anchor\d+)$/;
+const KEY_MOST = 12;
+/** The styles whose maps are dressed, and so keyed. */
+const KEY_STYLES = new Set(["illustrated", "ink"]);
+/** What a key leaves out unless the plan names it: a street corner's shrine or watch post. */
+const MINOR = new Set(["shrine", "watch"]);
+
+/**
+ * A dressed settlement map's notable buildings, numbered: [{ n, text, id, from, at }], empty when the map isn't dressed,
+ * is an overland or battle map, or has none. Each building group once (a house and its wings, a centerpiece's parts):
+ * those the plan names, a district's centerpiece, its temples, halls and institutions, a plan's landmark of one of those
+ * kinds (no street-corner shrine or watch post); at most twelve, the named and the centerpieces first, a named shrine last; numbered across the map row by row from the top, so a number is found where the eye looks for
+ * it. The key (notableKeyOf) and the GM labels on the map (labels.mjs) carry the same numbers.
+ */
+export function notablesOf(L) {
+  if (L && typeof L === "object" && NOTABLE_MEMO.has(L)) return NOTABLE_MEMO.get(L);
+  const out = notablesFor(L);
+  if (L && typeof L === "object") NOTABLE_MEMO.set(L, out);
+  return out;
+}
+const NOTABLE_MEMO = new WeakMap();
+
+function notablesFor(L) {
+  if (!L?.dressing || L.overland || L.battle || L.kind === "battle" || !KEY_STYLES.has(L.style ?? "illustrated") || !(L.size?.squares?.[0] > 0)) return [];
+  const [mw, mh] = L.size.squares;
+  const seen = new Set(), list = [];
+  for (const b of L.items ?? []) {
+    if (b.kind !== "building" || !Number.isFinite(b.cx) || !Number.isFinite(b.cy) || b.cx < 0 || b.cy < 0 || b.cx > mw || b.cy > mh) continue;
+    const named = typeof b.name === "string" && b.name.trim();
+    // (a plan's landmark by its first building: a pinned temple stays in the key, by its name once it has one)
+    const landmark = !!b.from && b.id === `${b.from}/1`;
+    const group = named || landmark ? `plan:${b.from}` : GROUP.test(b.id) ? b.id : null;
+    if (!group || seen.has(group)) continue;
+    const anchor = /\/h-anchor\d+$/.test(b.id);
+    if (!named && (MINOR.has(b.use) || (!anchor && !KEYED_USES.has(b.use)))) continue;
+    const text = named ? b.name.replace(/\s+/g, " ").trim() : titleCase(useLabel(b.use) ?? "");
+    if (!text) continue;
+    seen.add(group);
+    list.push({ text, id: b.id, from: b.from ?? null, at: [b.cx, b.cy], rank: MINOR.has(b.use) ? 2 : named || anchor ? 0 : 1, k: list.length });
+  }
+  const kept = list.sort((a, b) => a.rank - b.rank || a.k - b.k).slice(0, KEY_MOST);
+  // (numbered row by row from the top, each row a tenth of the map high, left to right within it)
+  const band = mh / 10;
+  kept.sort((a, b) => Math.floor(a.at[1] / band) - Math.floor(b.at[1] / band) || a.at[0] - b.at[0]);
+  return kept.map(({ text, id, from, at }, i) => ({ n: i + 1, text, id, from, at }));
+}
+
+/**
+ * Where the key to a settlement's notable buildings goes, and how it's laid out: { x, y, w, h, unit, font, row, pad,
+ * head, columns, rows, colW, entries } (squares; x, y its top left), or null with none to list: in a corner or at
+ * the middle of a side, wherever it covers fewest buildings (and above all fewest of those it lists), clear of the
+ * compass, the scale bar and the cartouche. measure(text, fontSquares): the text's width.
+ */
+export function notableKeyOf(L, measure = (text, font) => text.length * font * 0.52) {
+  const entries = notablesOf(L);
+  if (!entries.length) return null;
+  const [mw, mh] = L.size.squares;
+  const { unit } = cornersOf(L);
+  const font = unit * 1.3, row = unit * 2, pad = unit * 1.3, head = unit * 2.6;
+  // (one column while it's no taller than about half the map, else two)
+  const perCol = Math.max(1, Math.floor((mh * 0.45 - pad * 2 - head) / row));
+  const columns = Math.min(2, Math.ceil(entries.length / perCol)), rows = Math.ceil(entries.length / columns);
+  const colW = Math.max(...entries.map((e) => measure(`${e.n}. ${e.text}`, font))) + unit * 2;
+  const w = Math.max(unit * 16, columns * colW + pad * 2), h = head + rows * row + pad * 1.5;
+  // (where it covers least: each corner and the middle of each side, clear of the compass, the scale bar and the
+  // cartouche, scored by the buildings under it and, far more, the ones it lists)
+  const m = unit * 3, taken = otherDressing(L, measure);
+  const spots = [[m, m], [mw - w - m, m], [m, mh - h - m], [mw - w - m, mh - h - m], [(mw - w) / 2, m], [(mw - w) / 2, mh - h - m], [m, (mh - h) / 2], [mw - w - m, (mh - h) / 2]].filter(([x, y]) => x >= 0 && y >= 0);
+  const blds = (L.items ?? []).filter((i) => i.kind === "building" && Number.isFinite(i.cx));
+  const score = ([x, y]) => {
+    const inBox = (p) => p[0] > x && p[0] < x + w && p[1] > y && p[1] < y + h;
+    return blds.filter((b) => inBox([b.cx, b.cy])).length + 50 * entries.filter((e) => inBox(e.at)).length;
+  };
+  const free = spots.filter(([x, y]) => !taken.some((t) => t[0] < x + w && t[2] > x && t[1] < y + h && t[3] > y));
+  const best = (free.length ? free : spots).map((p, k) => ({ p, k, s: score(p) })).sort((a, b) => a.s - b.s || a.k - b.k)[0];
+  if (!best) return null;
+  const [x, y] = best.p;
+  return { x, y, w, h, unit, font, row, pad, head, columns, rows, colW, entries };
 }

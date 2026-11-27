@@ -2193,7 +2193,7 @@ export class AtlasScribeApp extends Base {
     try {
       const res = await this.#host.publish(plan, { scene: scene?.id ?? null });
       const made = game.scenes.get(res?.scene?.sceneId);
-      note.info(`AtlasScribe: ${res?.scene?.created ? "made the scene" : "updated the scene"} ${made?.name ?? ""} in ${Math.round((res?.ms ?? 0) / 1000)} s.${res?.scene?.title ? " The map's name is a hidden tile: show it to the players from the Tiles controls when you're ready." : ""}`);
+      note.info(`AtlasScribe: ${res?.scene?.created ? "made the scene" : "updated the scene"} ${made?.name ?? ""} in ${Math.round((res?.ms ?? 0) / 1000)} s.${res?.scene?.title && res?.scene?.notables ? " The map's name and its key are hidden tiles (the GM labels carry the key's numbers): show them to the players from the Tiles controls when you're ready." : res?.scene?.title ? " The map's name is a hidden tile: show it to the players from the Tiles controls when you're ready." : res?.scene?.notables ? " The map's key is a hidden tile (the GM labels carry its numbers): show it to the players from the Tiles controls when you're ready." : ""}`);
       // Why the map looks as it does, when it isn't as asked: art that couldn't be had, settings the scene didn't take
       // (when no art could be had at all, the note says so, and listing every kind would add nothing)
       const n = res?.missingArt?.length ?? 0;

@@ -33,6 +33,6 @@ export const INK = {
 
 export const SEASON = {
   autumn: { land: [186, 186, 136], canopy: [150, 130, 70], canopyMix: [[170, 112, 58], [128, 132, 70], [176, 146, 66]] },
-  winter: { land: [226, 230, 232], urban: [230, 228, 222], street: [244, 244, 242], canopy: [96, 112, 96], lawn: [214, 222, 226], water: [176, 200, 212], deep: [160, 188, 204] },
+  winter: { land: [226, 230, 232], urban: [230, 228, 222], street: [244, 244, 242], canopy: [96, 112, 96], lawn: [200, 210, 202], water: [176, 200, 212], deep: [160, 188, 204] },
   spring: { land: [172, 192, 132] },
 };

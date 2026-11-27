@@ -10,6 +10,7 @@ import { normalize, isObj, LABEL_SIZES } from "./plan.mjs";
 import { shapeToPolygon, insidePoint, distanceToPath, pointInPolygon } from "./geom.mjs";
 import { smoothPlanPaths } from "./smooth.mjs";
 import { USE_INFO, useLabel } from "./uses.mjs";
+import { notablesOf } from "./dressing.mjs";
 
 const isPt = (p) => Array.isArray(p) && p.length === 2 && p.every((v) => typeof v === "number" && Number.isFinite(v));
 const HEX = /^#[0-9a-f]{6}$/i;
@@ -114,8 +115,9 @@ export function labelsOf(plan) {
  * its use, or the name the GM gave a pinned or drawn building. One per building group, level, at its main part's
  * middle, small, for the GM only. A building the plan already labels gets none, nor one off the map. Where two
  * would overlap (or one would cover a plan label), the more telling one stays: a district's centerpiece, then a
- * plan's building or one of its own (a temple, an inn), then a trade, then a street-corner shrine or watch post.
- * Same shape as labelsOf.
+ * plan's building or one of its own (a temple, an inn), then a trade, then a street-corner shrine or watch post. On a
+ * dressed map, each building its key lists has a label with the key's number and words ("3. Hospital") in place of its
+ * usual one, placed first and always. Same shape as labelsOf.
  */
 const GROUP = /\/h-(l\d+-\d+|anchor\d+|shrine\d+|watch\d+)$/;
 export function useLabelsOf(plan, layout) {
@@ -128,6 +130,9 @@ export function useLabelsOf(plan, layout) {
   const [W, H] = Array.isArray(layout?.size?.squares) ? layout.size.squares : [Infinity, Infinity];
   const done = new Set();
   const want = [];
+  // (the key's numbers, by the building the key took for each group)
+  // (a building the key lists gets its numbered label below, always, in the key's words; its usual one is left out)
+  const keyed = notablesOf(layout ?? {}), keyedIds = new Set(keyed.map((e) => e.id)), keyedPlan = new Set(keyed.filter((e) => e.from && byId.has(e.from) && (e.id === e.from || e.id.startsWith(`${e.from}/`))).map((e) => e.from));
   for (const b of layout?.items ?? []) {
     if (b.kind !== "building" || typeof b.use !== "string" || !USE_INFO[b.use]?.notable) continue;
     // The group it belongs to: a generated building's main part (its parts end in w1, w2...: a house's, a district's
@@ -135,6 +140,7 @@ export function useLabelsOf(plan, layout) {
     const owner = byId.get(b.from);
     const planned = !!owner && (owner.type === "building" || owner.type === "landmark");
     const group = planned ? owner.id : GROUP.test(b.id) ? b.id : null;
+    if (group && (keyedIds.has(b.id) || (planned && keyedPlan.has(owner.id)))) done.add(group);
     if (!group || done.has(group) || labeled.has(group)) continue;
     done.add(group);
     if (!(b.cx >= 0 && b.cy >= 0 && b.cx <= W && b.cy <= H)) continue;
@@ -155,6 +161,13 @@ export function useLabelsOf(plan, layout) {
   const taken = [];
   try { for (const l of labelsOf(plan)) if (isPt(l.at)) taken.push(boxOf(l)); } catch { /* a plan whose labels can't be read: none to keep off */ }
   const out = [];
+  // (the key's numbers first, each at its building whatever lies near it, then the rest around them)
+  for (const e of keyed) {
+    if (!(e.at[0] >= 0 && e.at[1] >= 0 && e.at[0] <= W && e.at[1] <= H)) continue;
+    const label = { id: `@key:${e.id}`, of: null, text: `${e.n}. ${e.text}`, at: [...e.at], angle: 0, size: "small", show: "gm", color, font, alpha: 1 };
+    taken.push(boxOf(label));
+    out.push(label);
+  }
   for (const { label } of want.sort((a, b) => a.rank - b.rank || a.k - b.k)) {
     const box = boxOf(label);
     if (taken.some((t) => hits(t, box))) continue;

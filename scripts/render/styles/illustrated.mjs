@@ -17,6 +17,7 @@ import { paintHull } from "../hulls.mjs";
 import { CAMP_PROPS, paintCampProps } from "../camp-props.mjs";
 import { offset, union, difference, intersect, bands, shapes } from "../../core/lots/poly.mjs";
 import { wayDirectionAt, paintRows, tangentBand } from "./textured.mjs";
+import { KEYED_USES } from "../../core/dressing.mjs";
 
 /** The widest blur, in squares (a town's built-up ground fades at its edge), so tiles get a margin for it. */
 export const MAX_BLUR = 1.5;
@@ -89,6 +90,23 @@ const inside = ([x, y], pts) => { let c = false; for (let i = 0, j = pts.length 
 const meanOf = (pts) => [pts.reduce((a, p) => a + p[0], 0) / pts.length, pts.reduce((a, p) => a + p[1], 0) / pts.length];
 const okPoly = (pts) => Array.isArray(pts) && pts.length >= 3 && pts.every((p) => Number.isFinite(p?.[0]) && Number.isFinite(p?.[1]));
 const BUILT = { city: 1, town: 0.8, village: 0.5, hamlet: 0.35, roadside: 0.35 };
+/** A landmark's roof (a centerpiece's, a building the plan names, one the key lists): drawn toward this, and inked heavier, so it's found at a glance among the houses. */
+const LANDMARK_TONE = [70, 56, 50];
+
+/**
+ * The ground's wash, -1 to 1: two layers of smooth value noise (about nine squares and three across) and a faint
+ * finer one, fixed to the map so tiles join, and to its seed so maps differ. Mottling that reads as weather on paper,
+ * not as discs.
+ */
+function washAt(x, y, seed = 0) {
+  const layer = (s, k) => {
+    const u = x / s + k * 17.3, v = y / s - k * 9.1, i = Math.floor(u), j = Math.floor(v), fu = u - i, fv = v - j;
+    const e = (t) => t * t * (3 - 2 * t), a = e(fu), b = e(fv);
+    const h = (p, q) => hashAt(p + k * 1013 + seed * 7919, q - k * 719 - seed * 4973) * 2 - 1;
+    return (h(i, j) * (1 - a) + h(i + 1, j) * a) * (1 - b) + (h(i, j + 1) * (1 - a) + h(i + 1, j + 1) * a) * b;
+  };
+  return layer(9, 1) * 0.55 + layer(3.1, 2) * 0.32 + layer(1.2, 3) * 0.13;
+}
 
 /**
  * What doesn't change from tile to tile, worked out once per layout (a big map is painted in several tiles):
@@ -169,16 +187,36 @@ export function paint(ctx) {
   progress(0.05, "Ground");
   const ground = L.items.find((i) => i.kind === "ground");
   g.fillStyle = rgb(P.land); g.fillRect(0, 0, W, H);
-  for (const [x, y, r, t] of ground?.patches ?? []) {
-    if (t < 0.4) dot(x, y, r, rgb(mixA(P.land, P.paper, 0.3), 0.18));
-    else if (t > 0.75) dot(x, y, r * 0.7, rgb(mixA(P.land, [90, 104, 70], 0.3), 0.1));
+  // (layered noise sampled every half square from a grid fixed to the map, then laid on smoothed: lighter where the
+  // wash thins, darker where it pools)
+  if (ground && typeof OffscreenCanvas !== "undefined") {
+    const step = 0.5, gx = Math.floor((x0 - 1) / step), gy = Math.floor((y0 - 1) / step), nw = Math.ceil((W / pp + 2) / step) + 2, nh = Math.ceil((H / pp + 2) / step) + 2;
+    const wc = new OffscreenCanvas(nw, nh), wg = wc.getContext("2d"), img = wg.createImageData(nw, nh);
+    const light = mixA(P.land, P.paper, 0.45), dark = mixA(P.land, inked ? [120, 120, 120] : [86, 98, 66], 0.35);
+    for (let j = 0; j < nh; j++) for (let i = 0; i < nw; i++) {
+      const n = washAt((gx + i) * step, (gy + j) * step, Number.isFinite(L.seed) ? Math.abs(L.seed) % 9973 : 0), c = n >= 0 ? light : dark, a = n >= 0 ? Math.min(1, n * 0.55) : Math.min(1, -n * 0.38);
+      img.data.set([c[0], c[1], c[2], Math.round(a * 255)], (j * nw + i) * 4);
+    }
+    wg.putImageData(img, 0, 0);
+    g.save(); g.imageSmoothingEnabled = true; g.globalAlpha = 0.55;
+    g.drawImage(wc, X(gx * step), Y(gy * step), nw * step * pp, nh * step * pp);
+    g.restore();
   }
+  /** Pigment pooled just inside a fill's edge, as a watercolor wash dries: two bands of a darker tone clipped to it. */
+  const pool = (rings, color, reach = 0.35) => {
+    if (pp < 3 || !rings.length) return;
+    g.save(); g.beginPath(); for (const r of rings) { r.forEach(([x, y], i) => (i ? g.lineTo(X(x), Y(y)) : g.moveTo(X(x), Y(y)))); g.closePath(); } g.clip("evenodd");
+    g.strokeStyle = color;
+    for (const [w, a] of [[reach * 2, 0.08], [reach * 0.9, 0.1]]) { g.globalAlpha = a; g.lineWidth = w * pp; g.beginPath(); for (const r of rings) { r.forEach(([x, y], i) => (i ? g.lineTo(X(x), Y(y)) : g.moveTo(X(x), Y(y)))); g.closePath(); } g.stroke(); }
+    g.restore();
+  };
 
   // Fields: each in its crop's color drawn into the palette, marked as a hand would mark that crop (furrows ruled
   // close for plowed land, broken rows of stubble, stippled ripe grain, tufts on pasture and fallow), inked round
   const tufts = fieldMarks(ctx, P);
   for (const f of items("field").filter((f) => okPoly(f.poly))) {
-    const c = winter ? mixA(tame(col(`field.${f.crop}.${s}`), 0.5, P.paper), P.land, 0.6) : tame(col(`field.${f.crop}.${s}`), 0.5, P.paper);
+    // (in winter the snow lies over it, its crop's tone and its rows still showing, so it stays apart from the open snow)
+    const c = winter ? mixA(tame(col(`field.${f.crop}.${s}`), 0.5, P.paper), P.land, 0.38) : tame(col(`field.${f.crop}.${s}`), 0.5, P.paper);
     const edge = wobble([...f.poly, f.poly[0]], 0.04);
     const ring = (pts) => { pts.forEach(([x, y], i) => (i ? g.lineTo(X(x), Y(y)) : g.moveTo(X(x), Y(y)))); g.closePath(); };
     const outline = () => { g.beginPath(); ring(edge); for (const h of f.holes ?? []) ring(h); };
@@ -194,7 +232,9 @@ export function paint(ctx) {
     else if (f.crop === "hay") paintRows(g, { ...rows, rows: rows.rows * 2.2 }, X, Y, pp, rgb(mixA(c, P.paper, 0.4), 0.8), Math.max(1, pp * 0.12));
     else if (tufts.tuft) { g.fillStyle = tufts.tuft; outline(); g.fill("evenodd"); }
     g.restore();
-    g.strokeStyle = rgb(P.ink, 0.3); g.lineWidth = Math.max(1, pp * 0.025); outline(); g.stroke();
+    pool([edge, ...(f.holes ?? [])], rgb(mixA(c, P.ink, 0.5)), 0.3);
+    // (a field's edge among the faintest lines: the walls, buildings and streets carry the map)
+    g.strokeStyle = rgb(P.ink, 0.2); g.lineWidth = Math.max(0.5, pp * 0.02); outline(); g.stroke();
   }
 
   // The ground's steep slopes hachured, under the town and the water (render/ground.mjs)
@@ -223,12 +263,15 @@ export function paint(ctx) {
   const { opens, zones } = geo;
   const marks = surfaceMarks(ctx, P);
   const placeOf = (o) => SURFACE[o?.surface] ?? SURFACE.cobble;
+  // (a paved street or square drawn toward the paper's street tone, so the street pattern is seen first; earth roads a
+  // little, and not at all in winter, where they're what keeps a road apart from the snow)
+  const bright = (S) => mixA(S.c, P.street, S.soft ? (winter ? 0 : 0.3) : 0.75);
   const zone = zones.flatMap((x) => x.z);
   const ringsOf = (polys) => { g.beginPath(); for (const z of polys) { z.forEach(([x, y], i) => (i ? g.lineTo(X(x), Y(y)) : g.moveTo(X(x), Y(y)))); g.closePath(); } };
   for (const { z } of zones) { ringsOf(z); g.strokeStyle = rgb(P.edge); g.lineWidth = px(0.16); g.stroke(); }
   for (const { o, z } of zones) {
     const S = placeOf(o);
-    ringsOf(z); g.fillStyle = rgb(mixA(S.c, P.paper, 0.2)); g.fill("nonzero");
+    ringsOf(z); g.fillStyle = rgb(bright(S)); g.fill("nonzero");
     const m = marks(S.marks); if (m) { g.fillStyle = m; g.fill("nonzero"); }
   }
   /** Clips what's drawn next to outside the given polygons (restore after). */
@@ -245,7 +288,7 @@ export function paint(ctx) {
   for (const sc of items("scorch")) for (const ring of sc.rings ?? []) fillPoly(ring, "rgba(46,36,28,0.32)");
   for (const y of [...items("surface", "yard"), ...items("surface", "farmyard")]) {
     fillPoly(y.poly, rgb(mixA(P.urban, P.edge, 0.12)));
-    inkPoly(y.poly, rgb(P.ink, 0.25), Math.max(1, pp * 0.02));
+    inkPoly(y.poly, rgb(P.ink, 0.18), Math.max(1, pp * 0.018));
   }
   // Gardens and crofts: green inside the blocks
   for (const gd of items("surface", "garden")) {
@@ -257,10 +300,10 @@ export function paint(ctx) {
     if (gd.garden.knot) { const a = (w / 2) * pp, b = (d / 2) * pp; g.beginPath(); g.moveTo(0, -b); g.lineTo(a, 0); g.lineTo(0, b); g.lineTo(-a, 0); g.closePath(); g.moveTo(-a, -b); g.lineTo(a, b); g.moveTo(a, -b); g.lineTo(-a, b); g.stroke(); }
     g.restore();
   }
-  for (const c of items("surface", "croft")) { g.globalAlpha = 0.5; fillPoly(c.poly, rgb(P.lawn)); g.globalAlpha = 1; }
+  for (const c of items("surface", "croft")) { g.globalAlpha = 0.5; fillPoly(c.poly, rgb(P.lawn)); g.globalAlpha = 1; pool([c.poly], rgb(mixA(P.lawn, P.ink, 0.5)), 0.25); }
   // Parks, lawns and churchyards: lawn with inked paths
   for (const pk of items("surface", "park")) {
-    fillPoly(pk.poly, rgb(P.lawn)); inkPoly(pk.poly, rgb(P.ink, 0.35));
+    fillPoly(pk.poly, rgb(P.lawn)); pool([pk.poly], rgb(mixA(P.lawn, P.ink, 0.5))); inkPoly(pk.poly, rgb(P.ink, 0.35));
     for (const w of pk.paths ?? []) { stroke(w.path, w.width + 0.08, rgb(P.edge, 0.7)); stroke(w.path, w.width, rgb(P.street)); }
     // (a round basin with its stone rim, a pond without one, or a canal: a long basin)
     if (pk.basin?.poly) { inkPoly(pk.basin.poly, rgb(P.stone), 0.24 * pp); fillPoly(pk.basin.poly, rgb(P.water)); }
@@ -273,7 +316,7 @@ export function paint(ctx) {
   for (const b of items("boundary")) {
     if (b.class === "hedge" || b.class === "clipped") stroke(b.path, b.class === "clipped" ? 0.16 : 0.1, rgb(mixA(P.canopy, P.canopyInk, 0.4)));
     else if (b.class === "balk") stroke(b.path, 0.08, rgb(mixA(P.land, P.paper, 0.3)));
-    else stroke(b.path, 0.035, rgb(P.ink, 0.35));
+    else stroke(b.path, 0.028, rgb(P.ink, 0.24), 0.5);
   }
   for (const w of items("wall").filter((w) => !w.thickness && w.class !== "watergate")) { stroke(w.path, 0.15, rgb(P.ink, 0.75), 1.5); stroke(w.path, 0.09, rgb(P.stone)); }
   // Cliffs: a hatched face from top to toe, inked along the top
@@ -355,20 +398,21 @@ export function paint(ctx) {
   // (the inked edge inside the street's own width, so a house front on the street's edge meets the line, never
   // stands over it; none inside the open ground about a square)
   clipOut(zone);
-  for (const { w, path: p, S } of ways) stroke(p, w.width, S.soft ? rgb(mixA(P.edge, S.c, 0.25)) : rgb(mixA(P.edge, P.ink, 0.3)));
+  for (const { w, path: p, S } of ways) stroke(p, w.width, S.soft ? rgb(mixA(P.edge, S.c, 0.3)) : rgb(mixA(P.edge, P.ink, 0.2), 0.85));
   g.restore();
   // (about a square its own paving runs through: the streets stop where it starts)
   clipOut(zone);
   for (const { w, path: p, S } of ways) {
-    const inner = Math.max(w.width * 0.5, w.width - 0.2);
-    stroke(p, inner, rgb(S.c));
+    // (a thin inked edge: the streets the palest thing on the map, the buildings and gardens carrying the color)
+    const inner = Math.max(w.width * 0.6, w.width - 0.12);
+    stroke(p, inner, rgb(bright(S)));
     const m = marks(S.marks);
     if (m) stroke(p, inner * 0.95, m);
   }
   g.restore();
   for (const o of opens) {
     const S = placeOf(o);
-    fillPoly(o.poly, rgb(mixA(S.c, P.paper, 0.2)));
+    fillPoly(o.poly, rgb(bright(S)));
     const m = marks(S.marks);
     if (m) fillPoly(o.poly, m);
   }
@@ -426,7 +470,8 @@ export function paint(ctx) {
     g.save(); g.translate(0.12 * pp, -0.3 * pp); stroke(w.path, T, P.shadow); g.restore();
     g.lineCap = "butt";
     if (w.class === "palisade") { stroke(w.path, T + 0.1, rgb(P.ink)); stroke(w.path, T * 0.8, rgb([150, 116, 80])); g.lineCap = "round"; continue; }
-    stroke(w.path, T + 0.14, rgb(P.ink));
+    // (a town wall the heaviest line on the map)
+    stroke(w.path, T + 0.24, rgb(P.ink));
     stroke(w.path, T, rgb(P.stone));
     stroke(w.path, T * 0.35, rgb(mixA(P.stone, P.paper, 0.45)));
     g.lineCap = "round";
@@ -455,7 +500,8 @@ export function paint(ctx) {
     const th = (b.rot * Math.PI) / 180, c = Math.cos(th), sn = Math.sin(th);
     const facets = roofFacets(b);
     let roof = tame(col(`roof.${b.roof}`), 0.2, P.paper);
-    if (b.grand) roof = mixA(roof, P.paper, 0.05);
+    const landmark = !!(b.grand || b.name || KEYED_USES.has(b.use));
+    if (landmark) roof = mixA(roof, inked ? [60, 60, 60] : LANDMARK_TONE, 0.5);
     const flat = b.flatRoof === "wood" ? [150, 118, 86] : mixA(roof, [150, 138, 122], 0.55); // (a flat roof in its material's family, a little grayer)
     g.save(); g.translate(X(b.cx), Y(b.cy)); g.rotate(th);
     const Pt = ([x, y]) => [x * pp, y * pp];
@@ -483,7 +529,8 @@ export function paint(ctx) {
       }
     }
     if (facets.skylight) { const { cx, cy, len, dep } = facets.skylight; g.fillStyle = rgb([190, 210, 214]); g.fillRect((cx - len / 2) * pp, (cy - dep / 2) * pp, len * pp, dep * pp); }
-    g.strokeStyle = rgb(P.ink, 0.9); g.lineWidth = inkW;
+    // (eaves inked a little heavier than the streets' edges, a landmark's heavier still)
+    g.strokeStyle = rgb(P.ink, 0.9); g.lineWidth = landmark ? Math.max(1.3, pp * 0.07) : Math.max(0.9, pp * 0.045);
     for (const f of facets) for (const [a, b2] of f.eaves) seg(a, b2);
     // (a flat roof has no eaves: its outline inked all around)
     if (facets.some((f) => f.flat) && !b.round && !b.poly) g.strokeRect((-b.len / 2) * pp, (-b.dep / 2) * pp, b.len * pp, b.dep * pp);
