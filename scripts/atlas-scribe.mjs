@@ -355,6 +355,50 @@ const api = {
     return { shut, doors: updates.length };
   },
 
+  /**
+   * A trap going off (a trap region's Execute Script calls this on every client as a token moves in): the client that
+   * moved the token stops it where the trap is a fall; the active GM's tells the GM in chat (its note and the system's
+   * hazard to roll), locks the doors it seals, and turns off a trap that works once until resetTraps. A creature only
+   * the GM controls (a monster the GM moves) doesn't set one off.
+   */
+  async springTrap(region, behavior, event) {
+    const t = region?.flags?.[MOD]?.trap, token = event?.data?.token;
+    if (!t || !token) return;
+    if (event.data.movement?.passed?.waypoints?.at(-1)?.action === "displace") return;
+    if (event.user?.isGM && !token.actor?.hasPlayerOwner) return;
+    if (t.stop && event.user?.isSelf) token.stopMovement?.();
+    if (!game.user.isActiveGM) return;
+    const scene = region.parent;
+    const esc = (x) => String(x ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+    const link = t.hazard?.uuid ? ` @UUID[${t.hazard.uuid}]{${esc(t.hazard.name)}}` : "";
+    const content = await foundry.applications.ux.TextEditor.implementation.enrichHTML(`<p><strong>${esc(t.name)}</strong> (${esc(token.name)}): ${esc(t.note)}${link ? `</p><p>Roll it as${link}.` : ""}</p>`);
+    await ChatMessage.create({ content, whisper: game.users.filter((u) => u.isGM).map((u) => u.id), speaker: { alias: "AtlasScribe" } });
+    if (t.doors?.length) {
+      const LOCKED = CONST.WALL_DOOR_STATES.LOCKED;
+      const updates = scene.walls.filter((w) => t.doors.includes(w.flags?.[MOD]?.door)).map((w) => ({ _id: w.id, ds: LOCKED }));
+      if (updates.length) await scene.updateEmbeddedDocuments("Wall", updates);
+    }
+    if (t.reset === "once") await region.updateEmbeddedDocuments("RegionBehavior", region.behaviors.filter((b) => !b.disabled).map((b) => ({ _id: b.id, disabled: true })));
+  },
+
+  /**
+   * A scene's traps set again (GM only): each trap that went off turned back on (scene: a scene or its id, the scene
+   * viewed if not given). Doors a trap sealed stay as they are. Returns how many traps were reset.
+   */
+  async resetTraps(scene = null) {
+    requireGM();
+    const s = typeof scene === "string" ? game.scenes.get(scene) : scene ?? canvas.scene;
+    if (!s) throw new Error("AtlasScribe: there's no scene to reset");
+    let n = 0;
+    for (const r of s.regions.filter((r) => r.flags?.[MOD]?.kind === "trap")) {
+      const off = r.behaviors.filter((b) => b.disabled);
+      if (!off.length) continue;
+      await r.updateEmbeddedDocuments("RegionBehavior", off.map((b) => ({ _id: b.id, disabled: false })));
+      n++;
+    }
+    return n;
+  },
+
   /** Opens the Files window (GM only): each saved plan's maps and backups, their sizes, and which a scene uses. */
   async openFiles() {
     requireGM();

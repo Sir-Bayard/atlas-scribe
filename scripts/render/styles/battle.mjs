@@ -1315,6 +1315,20 @@ function undergroundPass(brush) {
       fill((k) => { k.beginPath(); k.ellipse(X(w.x - r * 0.25), Y(w.y - r * 0.2), r * 0.35 * pp, r * 0.15 * pp, (w.rot * Math.PI) / 180, 0, 2 * Math.PI); k.fill(); }, "rgba(170,190,205,0.25)");
     }
   }
+  // A trap's tell (traps.mjs): scratches, holes in the walls, scorch, bones, a stain, a carved circle, a tripwire, an odd
+  // flagstone; faint ones at a third of their strength, for a sharp eye
+  for (const t of items("tell").filter((t) => meets([t.x, t.y, t.x, t.y], 2))) {
+    const a = t.faint ? 0.32 : 0.85, sz = 0.45 * (t.s ?? 1), rot = ((t.rot ?? 0) * Math.PI) / 180;
+    const at = (u, v) => [t.x + Math.cos(rot) * u - Math.sin(rot) * v, t.y + Math.sin(rot) * u + Math.cos(rot) * v];
+    if (t.class === "scratches") fill((k) => { for (let i = -2; i <= 2; i++) stroke(k, [at(-sz * 1.4, i * 0.12), at(sz * 1.4, i * 0.12 + 0.05)], 0.03); }, `rgba(200,190,170,${a})`);
+    else if (t.class === "holes") fill((k) => { for (let i = -2; i <= 2; i++) { const [x, y] = at(i * 0.28, 0); k.beginPath(); k.arc(X(x), Y(y), 0.05 * pp, 0, 2 * Math.PI); k.fill(); } }, `rgba(10,8,8,${a})`);
+    else if (t.class === "scorch") soft((k) => { k.beginPath(); k.ellipse(X(t.x), Y(t.y), sz * 1.3 * pp, sz * pp, rot, 0, 2 * Math.PI); k.fill(); }, "rgb(18,14,12)", { blur: 0.25, alpha: a * 0.8, box: [t.x - 1.5, t.y - 1.5, t.x + 1.5, t.y + 1.5] });
+    else if (t.class === "stain") soft((k) => { k.beginPath(); k.ellipse(X(t.x), Y(t.y), sz * 1.6 * pp, sz * 1.1 * pp, rot, 0, 2 * Math.PI); k.fill(); }, "rgb(52,62,44)", { blur: 0.3, alpha: a * 0.7, box: [t.x - 2, t.y - 2, t.x + 2, t.y + 2] });
+    else if (t.class === "bones") fill((k) => { for (let i = 0; i < 4; i++) { const u = (hashHere(t.x, t.y, i) - 0.5) * sz * 2, v = (hashHere(t.y, t.x, i) - 0.5) * sz * 2, b = hashHere(t.x + i, t.y, 3) * Math.PI; stroke(k, [at(u - Math.cos(b) * 0.18, v - Math.sin(b) * 0.18), at(u + Math.cos(b) * 0.18, v + Math.sin(b) * 0.18)], 0.06); } }, `rgba(214,206,186,${a})`);
+    else if (t.class === "circle") fill((k) => { k.lineWidth = 0.05 * pp; k.beginPath(); k.arc(X(t.x), Y(t.y), 0.8 * pp, 0, 2 * Math.PI); k.stroke(); k.beginPath(); k.arc(X(t.x), Y(t.y), 0.62 * pp, 0, 2 * Math.PI); k.stroke(); for (let i = 0; i < 6; i++) { const b = rot + (i * Math.PI) / 3; stroke(k, [[t.x + Math.cos(b) * 0.62, t.y + Math.sin(b) * 0.62], [t.x + Math.cos(b) * 0.8, t.y + Math.sin(b) * 0.8]], 0.04); } }, `rgba(150,140,175,${a})`);
+    else if (t.class === "wire") fill((k) => stroke(k, [at(-0.5, 0), at(0.5, 0)], 0.02), `rgba(190,180,150,${a})`);
+    else if (t.class === "flagstone") fill((k) => { const p = [at(-0.32, -0.3), at(0.34, -0.28), at(0.3, 0.33), at(-0.3, 0.3)]; k.lineWidth = 0.035 * pp; k.beginPath(); p.forEach(([x, y], i) => (i ? k.lineTo(X(x), Y(y)) : k.moveTo(X(x), Y(y)))); k.closePath(); k.stroke(); }, `rgba(12,10,9,${a})`);
+  }
   // A door's sill across its opening
   for (const d of items("door").filter((d) => !d.secret && !d.portcullis && !d.shift && meets([d.a[0], d.a[1], d.b[0], d.b[1]], 1))) fill((k) => stroke(k, [d.a, d.b], 0.3, "butt"), "rgb(70,60,52)");
   // (a portcullis: only the slot its grille drops into, cut across the opening; the grille is Foundry's door art,

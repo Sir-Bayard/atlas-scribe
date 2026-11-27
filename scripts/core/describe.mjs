@@ -189,8 +189,13 @@ export function readDescription(text = "") {
     let th = null, at = Infinity;
     for (const [k, words] of Object.entries(THEME_WORDS)) for (const w of words) for (const m of find(w)) if (m.at < at) { th = k; at = m.at; }
     if (th) { brief.underground = { ...(brief.underground ?? {}), theme: th }; mark(Object.values(THEME_WORDS).flat()); chip("underground.theme", th, BRIEF_LABELS.theme[th]); }
-    const sec = /(?<!\bnot\s)\b(?:no|without)\s+(?:any\s+)?secret/.test(lower) ? "none" : /\b(?:full of|lots of|many|riddled with|plenty of)\s+(?:hidden\s+|secret\s+)?(?:secrets|secret doors|hidden doors|secret passages)\b/.test(lower) ? "many" : null;
+    // (a phrase found and marked read, so it isn't listed as words not known)
+    const said = (re) => { const m = lower.match(re); if (m) used.push([m.index, m.index + m[0].length]); return !!m; };
+    const sec = said(/(?<!\bnot\s)\b(?:no|without)\s+(?:any\s+)?secret(?:s| doors?| passages?)?\b/) ? "none" : said(/\b(?:full of|lots of|many|riddled with|plenty of)\s+(?:hidden\s+|secret\s+)?(?:secrets|secret doors|hidden doors|secret passages)\b/) ? "many" : null;
     if (sec) { brief.underground = { ...(brief.underground ?? {}), secrets: sec }; chip("underground.secrets", sec, sec === "none" ? "No secrets" : "Many secrets"); }
+    // (traps said: "no traps", "full of traps", "a deathtrap", "several traps", "a trapped crypt")
+    const trp = said(/(?<!\bnot\s)\b(?:no|without)\s+(?:any\s+)?traps?\b(?![\s-]*doors?)|\b(?:trap-free|untrapped)\b|\bnot\s+trapped\b/) ? "none" : said(/\b(?:full of|lots of|many|riddled with|plenty of)\s+traps\b|\b(?:deathtrap|death trap|trap-filled|heavily trapped)\b/) ? "many" : said(/\b(?:some|several|a few more)\s+traps\b|\b(?:a|an|the)\s+trapped\b/) ? "some" : null;
+    if (trp) { brief.underground = { ...(brief.underground ?? {}), traps: trp }; chip("underground.traps", trp, { none: "No traps", some: "Some traps", many: "Many traps" }[trp]); }
     const lv = lower.match(/\b(one|two|three|four|five|[1-5])[\s-]+(?:levels?|floors?|stor(?:y|ey|ies|eys))\b/);
     if (lv) { const n = { one: 1, two: 2, three: 3, four: 4, five: 5 }[lv[1]] ?? Number(lv[1]); brief.underground = { ...(brief.underground ?? {}), levels: String(n) }; used.push([lv.index, lv.index + lv[0].length]); chip("underground.levels", String(n), `${BRIEF_LABELS.levels[n]} level${n > 1 ? "s" : ""}`); }
   }

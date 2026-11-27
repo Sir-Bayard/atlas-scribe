@@ -325,7 +325,7 @@ export function layDungeon(graph, box, r, { theme, wide = false, outside = null,
     if (e.kind === "drop") {
       // (a pit in the upper room, a chute down to the room it drops to: one way)
       const [a, b, c, d] = A.rect, px = Math.round((a + c) / 2), py = Math.round((b + d) / 2);
-      zones.push({ class: "hazard", poly: [[px - 1, py - 1], [px + 1, py - 1], [px + 1, py + 1], [px - 1, py + 1]], name: "Pit", note: `A pit dropping one way, down a chute, to ${the(B.name)}: no way back up.` });
+      zones.push({ class: "hazard", to: B.id, poly: [[px - 1, py - 1], [px + 1, py - 1], [px + 1, py + 1], [px - 1, py + 1]], name: "Pit", note: `A pit dropping one way, down a chute, to ${the(B.name)}: no way back up.` });
       roomNotes[A.id].push(`A pit here drops one way to ${the(B.name)}.`);
       roomNotes[B.id].push(`A chute from the pit in ${the(A.name)} comes down here.`);
       A.pit = [px, py];

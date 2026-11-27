@@ -7,6 +7,8 @@
  *   - Climbing: the card shown to a walker stopped at a cliff carries an Athletics check at the cliff's DC.
  *   - Cover: a fence, low wall or parapet carries PF2E Visioner's wall cover flag (standard cover), read when that
  *     module is in the world and ignored when it isn't.
+ *   - Hazards: a dungeon's trap links to the system's hazard of its kind (a hidden pit, scythe blades), by name in its
+ *     Hazards compendium, for the GM to open and roll; nothing of the hazard is copied.
  * The movement costs stay Foundry's own (PF2e reads them as difficult and greater difficult terrain).
  */
 import { environmentsOf } from "../../core/rules.mjs";
@@ -75,4 +77,33 @@ export const pf2e = {
   },
 
   climbCheck: (dc) => `@Check[athletics|dc:${dc}]`,
+
+  /**
+   * The system's hazards a trap of each kind links to, by name in its Hazards compendium ({ kind: { uuid, name } }):
+   * a link the GM opens for the hazard's own entry, nothing of it copied. A kind with no fitting hazard, or a world
+   * without the compendium, has none.
+   */
+  async hazardLinks() {
+    const pack = game.packs.get(HAZARD_PACK);
+    if (!pack) return {};
+    const index = await pack.getIndex();
+    const out = {};
+    for (const [kind, names] of Object.entries(HAZARDS)) {
+      const e = names.map((n) => index.find((x) => x.name === n)).find(Boolean);
+      if (e) out[kind] = { uuid: `Compendium.${HAZARD_PACK}.Actor.${e._id}`, name: e.name };
+    }
+    return out;
+  },
+};
+
+/** The system's Hazards compendium, and the hazards in it a trap of each kind links to (the first found). */
+const HAZARD_PACK = "pf2e.hazards";
+const HAZARDS = {
+  pit: ["Hidden Pit"],
+  blades: ["Scythe Blades", "Spinning Blade Pillar"],
+  darts: ["Spear Launcher"],
+  rune: ["Electric Latch Rune", "Fireball Rune"],
+  slam: ["Slamming Door"],
+  gas: ["Hallucination Powder Trap"],
+  flood: ["Drowning Pit"],
 };

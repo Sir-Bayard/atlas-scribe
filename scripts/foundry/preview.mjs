@@ -97,6 +97,7 @@ export class AtlasScribeApp extends Base {
       asScene: AtlasScribeApp.#onScene,
       asView: AtlasScribeApp.#onView,
       asShift: AtlasScribeApp.#onShift,
+      asResetTraps: AtlasScribeApp.#onResetTraps,
       asReroll: AtlasScribeApp.#onReroll,
       asRerollAll: AtlasScribeApp.#onRerollAll,
       asLock: AtlasScribeApp.#onLock,
@@ -563,6 +564,7 @@ export class AtlasScribeApp extends Base {
           ${this.#publishing ? `<button type="button" data-action="asCancel" data-tooltip-text="Stop painting (no scene is made or changed)"><i class="fa-solid fa-xmark"></i> Cancel</button>` : ""}
           ${scene && !this.#publishing ? `<button type="button" data-action="asView" data-tooltip-text="Go to the scene"><i class="fa-solid fa-eye"></i></button>` : ""}
           ${scene && !this.#publishing && scene.walls.some((w) => w.flags?.[MOD]?.kind === "shifting-door") ? `<button type="button" data-action="asShift" data-tooltip-text="Swap the maze's shifting doors on its scene: the shut group opens, the other shuts"><i class="fa-solid fa-shuffle"></i> Shift the Maze</button>` : ""}
+          ${scene && !this.#publishing && scene.regions.some((r) => r.flags?.[MOD]?.kind === "trap") ? `<button type="button" data-action="asResetTraps" data-tooltip-text="Set the scene's traps again: each that went off works once more"><i class="fa-solid fa-rotate-left"></i> Reset Traps</button>` : ""}
         </div>
         <p class="as-pv-hint">${esc(this.#hint())}</p>
       </aside>`;
@@ -2281,6 +2283,15 @@ export class AtlasScribeApp extends Base {
       const done = await game.modules.get(MOD)?.api?.shiftMaze(scene);
       if (done) note.info(`AtlasScribe: the maze has shifted; its ${done.shut} doors are shut and the others open.`);
       else note.warn("AtlasScribe: this scene has no shifting doors.");
+    } catch (e) { note.error(e.message); }
+  }
+
+  static async #onResetTraps() {
+    const scene = this.#sceneFor();
+    if (!scene) return;
+    try {
+      const n = await game.modules.get(MOD)?.api?.resetTraps(scene);
+      note.info(n ? `AtlasScribe: ${n} trap${n > 1 ? "s" : ""} set again.` : "AtlasScribe: no trap on this scene has gone off.");
     } catch (e) { note.error(e.message); }
   }
 

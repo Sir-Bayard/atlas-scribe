@@ -18,6 +18,7 @@ import { trunkRing } from "../core/layout/trunks.mjs";
 import { LIGHTS, LIT_FROM } from "../core/layout/lights.mjs";
 import { CASTLE } from "../core/layout/castle.mjs";
 import { COVER } from "../core/rules.mjs";
+import { TRAPS } from "../core/layout/traps.mjs";
 import { rules as rulesInUse, regionsAdapter, CORE } from "./rules.mjs";
 import { MOD } from "./util.mjs";
 import { animalActor, animalToken, ownPicture, ANIMALS } from "./animals.mjs";
@@ -423,7 +424,10 @@ export async function publish({ plan, image, width, height, folder, layout = nul
   // A battle map's walls, doors and windows, fences and low walls (movement only), a roof region over each building,
   // and its ground, banks, cliffs and water (height.mjs): new ones in, then the old out (a settlement map just takes
   // them out)
-  let walls = 0, roofs = 0, heights = 0, lights = 0, stairs = 0, ruled = 0, zones = 0;
+  let walls = 0, roofs = 0, heights = 0, lights = 0, stairs = 0, ruled = 0, zones = 0, traps = 0;
+  // (the system's hazards a trap links to, from the rules adapter: none for a system that has none)
+  let hazards = {};
+  if (layout?.items?.some((i) => i.kind === "trap")) try { hazards = (await R.hazardLinks?.()) ?? {}; } catch { hazards = {}; }
   if (layout) {
     const { sceneX, sceneY } = sceneById(sceneId).dimensions;
     const pps = plan.output.pxPerSquare;
@@ -432,8 +436,9 @@ export async function publish({ plan, image, width, height, folder, layout = nul
     const isHeight = (k) => HEIGHT_KINDS.includes(k);
     for (const [type, make, what, kinds, count] of [
       ["Wall", () => battleWalls(layout, sceneX, sceneY, pps, plan.id ?? null).map((w) => (typeof R.wall === "function" ? R.wall(w) ?? w : w)), "walls and doors", null, (n) => (walls = n)],
-      ["Region", () => battleRoofs(layout, sceneX, sceneY, pps, plan.id ?? null), "roofs' surfaces and indoors", (k) => !isHeight(k) && k !== "stairs" && k !== "rules" && k !== "zone", (n) => (roofs = n)],
+      ["Region", () => battleRoofs(layout, sceneX, sceneY, pps, plan.id ?? null), "roofs' surfaces and indoors", (k) => !isHeight(k) && k !== "stairs" && k !== "rules" && k !== "zone" && k !== "trap" && k !== "trap-landing", (n) => (roofs = n)],
       ["Region", () => planZones(layout, sceneX, sceneY, pps, plan.id ?? null), "the plan's own regions", (k) => k === "zone", (n) => (zones = n)],
+      ["Region", () => battleTraps(layout, sceneX, sceneY, pps, plan.id ?? null, hazards), "traps", (k) => k === "trap" || k === "trap-landing", (n) => (traps = n)],
       ["Region", () => battleHeights(layout, sceneX, sceneY, pps, plan.id ?? null, R), "ground and water regions", isHeight, (n) => (heights = n)],
       ["Region", () => rulesRegions(regionsAdapter(), { plan, layout, levels: levelOf, sceneX, sceneY, pps }), `${regionsAdapter()?.label ?? regionsAdapter()?.id ?? R.label ?? R.id} regions`, (k) => k === "rules", (n) => (ruled = n)],
       ["Region", () => (levelOf ? battleStairs(layout, sceneX, sceneY, pps, plan.id ?? null).filter((r) => r._floors.filter((f) => levelOf.has(f)).length > 1) : []), "stairs between floors", (k) => k === "stairs", (n) => (stairs = n)],
@@ -455,6 +460,8 @@ export async function publish({ plan, image, width, height, folder, layout = nul
         warnings.push(placed ? `The last map's ${what} couldn't all be taken out (${e.message}); delete AtlasScribe's old ones from the ${where} controls.` : `The ${what} couldn't all be placed (${e.message}).`);
       }
     }
+    // (a pit's drop and a teleport circle sent to their landings by Foundry's Teleport Token, now both are made)
+    if (traps) try { await linkTraps(sceneById(sceneId)); } catch (e) { warnings.push(`The traps that carry a token couldn't all be linked to where they land (${e.message}).`); }
   } else if (plan.kind === "battle") warnings.push("This battle map's walls, doors, roofs, ground regions and lights were left as they were: the map couldn't be laid out again for them.");
 
   // Its stories (M3): a pin only the GM sees at each, opening its line in a GM-only journal entry for the map
@@ -464,7 +471,7 @@ export async function publish({ plan, image, width, height, folder, layout = nul
   }
 
   onProgress(1, "Published");
-  return { sceneId, created, backup, thumb, labels: labels.length, title, notables, parts, overheads, layers, furniture, props, animals, mist, walls, roofs, heights, lights, stairs, zones, stories, levels: levelOf ? levelOf.size : 1, rules: R.id, ruled, warnings };
+  return { sceneId, created, backup, thumb, labels: labels.length, title, notables, parts, overheads, layers, furniture, props, animals, mist, walls, roofs, heights, lights, stairs, zones, traps, stories, levels: levelOf ? levelOf.size : 1, rules: R.id, ruled, warnings };
 }
 
 /**
@@ -698,6 +705,60 @@ export function planZones(layout, sceneX, sceneY, pps, plan) {
   });
 }
 
+/** A trap's region runs this as a token moves in: the module's own springTrap, on every client (it acts on the GM's). */
+export const TRAP_SCRIPT = `game.modules.get("${MOD}")?.api?.springTrap?.(region, behavior, event);`;
+
+/**
+ * A battle layout's traps (layout/traps.mjs) as Region data, the GM's only to see: an Execute Script behavior calling
+ * springTrap as a token moves in (it tells the GM in chat, links the system's hazard, seals doors, stops a fall), and
+ * where the trap carries a token (a pit's drop, a teleport circle) a landing region it's sent to by Foundry's own
+ * Teleport Token (linked once both are made: linkTraps). hazards: { kind: { uuid, name } } from the rules adapter.
+ */
+export function battleTraps(layout, sceneX, sceneY, pps, plan, hazards = {}) {
+  const pts = (ring) => ring.flatMap(([x, y]) => [Math.round(sceneX + x * pps), Math.round(sceneY + y * pps)]);
+  const canRun = !!CONFIG.RegionBehavior?.dataModels?.executeScript;
+  const out = [];
+  for (const t of layout.items.filter((i) => i.kind === "trap" && Array.isArray(i.poly))) {
+    const T = TRAPS[t.trap] ?? {}, floor = t.floor ?? 0;
+    const trap = { id: t.id, kind: t.trap, name: t.name, note: t.note ?? "", doors: t.doors ?? [], stop: !!T.stop && !t.to, reset: T.reset ?? "once", ...(hazards[T.hazard] ? { hazard: hazards[T.hazard] } : {}), ...(t.to ? { to: `${t.id}/landing` } : {}) };
+    out.push({
+      name: `${t.name} (Trap)`, color: "#8b1a1a",
+      shapes: [{ type: "polygon", points: pts(t.poly), hole: false }],
+      visibility: CONST.REGION_VISIBILITY.GAMEMASTER ?? 1,
+      behaviors: canRun ? [{ type: "executeScript", name: "Spring the Trap", system: { events: ["tokenMoveIn"], source: TRAP_SCRIPT } }] : [],
+      locked: true,
+      flags: { [MOD]: { built: plan, kind: "trap", trap } },
+      _floor: floor,
+    });
+    if (t.to) out.push({
+      name: `${t.name} (Landing)`, color: "#5b2a86",
+      shapes: [{ type: "polygon", points: pts(t.to.poly), hole: false }],
+      visibility: CONST.REGION_VISIBILITY.GAMEMASTER ?? 1,
+      behaviors: [], locked: true,
+      flags: { [MOD]: { built: plan, kind: "trap-landing", landing: `${t.id}/landing` } },
+      _floor: t.to.down ?? floor,
+    });
+  }
+  return out;
+}
+
+/**
+ * A scene's traps that carry a token (a pit's drop, a teleport circle) given Foundry's Teleport Token to their landing
+ * region, now both are made (a behavior names its destination by the region's uuid). Returns how many were linked.
+ */
+export async function linkTraps(scene) {
+  if (!CONFIG.RegionBehavior?.dataModels?.teleportToken) return 0;
+  const landings = new Map(scene.regions.filter((r) => r.flags?.[MOD]?.kind === "trap-landing").map((r) => [r.flags[MOD].landing, r]));
+  let n = 0;
+  for (const r of scene.regions.filter((r) => r.flags?.[MOD]?.kind === "trap" && r.flags[MOD].trap?.to)) {
+    const to = landings.get(r.flags[MOD].trap.to);
+    if (!to || r.behaviors.some((b) => b.type === "teleportToken")) continue;
+    await r.createEmbeddedDocuments("RegionBehavior", [{ type: "teleportToken", name: "Drop", system: { destinations: [to.uuid], placement: "relative", snap: true, choice: false } }]);
+    n++;
+  }
+  return n;
+}
+
 /** An art file's address as Foundry's path to it (the worker was given full addresses). */
 function localPath(src) {
   try {
@@ -799,14 +860,16 @@ export function battleWalls(layout, sceneX, sceneY, pps, plan) {
   // A cave's or dungeon's rock walls (nothing passes or sees through), and a dungeon's doors
   for (const w of layout.items.filter((i) => i.kind === "rockwall" && Array.isArray(i.path)))
     for (let k = 1; k < w.path.length; k++) out.push({ c: c(w.path[k - 1], w.path[k]), move: M.NORMAL, sight: S.NORMAL, light: S.NORMAL, sound: S.NORMAL, ...(w.floor ? { _floor: w.floor } : {}), flags: flags("rock-wall") });
+  // (a dungeon door's flags carry its id, so a trap can seal it)
+  const doorFlags = (kind, d) => { const fl = flags(kind, doorGrid(0.3)); return { ...fl, [MOD]: { ...fl[MOD], ...(d.id ? { door: d.id } : {}) } }; };
   for (const d of layout.items.filter((i) => i.kind === "door" && Array.isArray(i.a) && Array.isArray(i.b)))
     // (a maze's shifting door: a wall to players either way, shut while its group is shut, open while the other is; the
     // A group starts shut. Shift the Maze swaps them)
-    if (d.shift) out.push({ c: c(d.a, d.b), move: M.NORMAL, sight: S.NORMAL, light: S.NORMAL, sound: S.NORMAL, ...(d.floor ? { _floor: d.floor } : {}), door: D.SECRET, ds: d.shift === "A" ? CONST.WALL_DOOR_STATES?.LOCKED ?? 2 : CONST.WALL_DOOR_STATES?.OPEN ?? 1, doorSound: "stoneRocky", flags: { [MOD]: { ...flags("shifting-door")[MOD], shift: d.shift } } });
+    if (d.shift) out.push({ c: c(d.a, d.b), move: M.NORMAL, sight: S.NORMAL, light: S.NORMAL, sound: S.NORMAL, ...(d.floor ? { _floor: d.floor } : {}), door: D.SECRET, ds: d.shift === "A" ? CONST.WALL_DOOR_STATES?.LOCKED ?? 2 : CONST.WALL_DOOR_STATES?.OPEN ?? 1, doorSound: "stoneRocky", flags: { [MOD]: { ...flags("shifting-door")[MOD], shift: d.shift, door: d.id } } });
     // (a graph dungeon's portcullis: locked, nothing passes it but it's seen through, its grille rising when opened)
-    else if (d.portcullis) out.push({ ...fenceOnly, c: c(d.a, d.b), ...(d.floor ? { _floor: d.floor } : {}), door: D.DOOR, ds: CONST.WALL_DOOR_STATES?.LOCKED ?? 2, doorSound: "jailHeavy", animation: { type: "ascend", texture: CORE_PORTCULLIS, double: false, duration: 1500, direction: 1, flip: false, strength: 1 }, flags: flags("portcullis", doorGrid(0.3)) });
+    else if (d.portcullis) out.push({ ...fenceOnly, c: c(d.a, d.b), ...(d.floor ? { _floor: d.floor } : {}), door: D.DOOR, ds: CONST.WALL_DOOR_STATES?.LOCKED ?? 2, doorSound: "jailHeavy", animation: { type: "ascend", texture: CORE_PORTCULLIS, double: false, duration: 1500, direction: 1, flip: false, strength: 1 }, flags: doorFlags("portcullis", d) });
     // (a graph dungeon's locked door, and its secret door, which players see as rock wall: no door art, which would show)
-    else out.push({ c: c(d.a, d.b), move: M.NORMAL, sight: S.NORMAL, light: S.NORMAL, sound: S.NORMAL, ...(d.floor ? { _floor: d.floor } : {}), door: d.secret ? D.SECRET : D.DOOR, ...(d.locked ? { ds: CONST.WALL_DOOR_STATES?.LOCKED ?? 2 } : {}), doorSound: d.secret ? "stoneBasic" : "woodHeavy", ...(d.secret ? {} : { animation: swing(CORE_DOORS[1]) }), flags: flags(d.secret ? "secret-door" : "door", doorGrid(0.3)) });
+    else out.push({ c: c(d.a, d.b), move: M.NORMAL, sight: S.NORMAL, light: S.NORMAL, sound: S.NORMAL, ...(d.floor ? { _floor: d.floor } : {}), door: d.secret ? D.SECRET : D.DOOR, ...(d.locked ? { ds: CONST.WALL_DOOR_STATES?.LOCKED ?? 2 } : {}), doorSound: d.secret ? "stoneBasic" : "woodHeavy", ...(d.secret ? {} : { animation: swing(CORE_DOORS[1]) }), flags: doorFlags(d.secret ? "secret-door" : "door", d) });
   for (const y of layout.items.filter((i) => i.kind === "surface" && i.class === "backyard")) {
     const f3 = layout.items.find((i) => i.id === y.id + "-f3"), f4 = layout.items.find((i) => i.id === y.id + "-f4");
     if (f3 && f4) out.push({ ...fenceOnly, c: c(f3.path.at(-1), f4.path[0]), door: D.DOOR, doorSound: "woodBasic",

@@ -246,6 +246,8 @@ export const TYPES = {
       scale: { ...oneOf(["lair", "complex", "sprawling", "mega"], "complex"), only: ["dungeon"] }, // a graph dungeon's size: a lair (4 to 6 rooms), a complex (8 to 12), sprawling (wings off a hub, 15 to 25), a megadungeon (a sprawling level on each of its levels)
       levels: { ...num(null, { min: 1, max: 5, integer: true }), only: ["dungeon"], fallback: "three for a megadungeon, else one" }, // a graph dungeon's levels, each a level of the scene, joined by stairs
       secrets: { ...oneOf(["none", "some", "many"], "some"), only: ["dungeon"] }, // a designed dungeon's secret doors: none, some (its secret passage; a maze's one room), many (its side rooms' doors too; a maze's every room)
+      traps: { ...oneOf(["none", "few", "some", "many"], "few"), only: ["dungeon"] }, // a designed dungeon's traps (layout/traps.mjs): none; few (a graph's pit and trapped short way, a maze's false floor); some (up to two more); many (up to five more)
+      tells: { ...oneOf(["faint", "shown", "none"], "faint"), only: ["dungeon"] }, // the marks painted near its traps: faint, shown plainly, or none
       wear: { ...oneOf(["some", "none"], "some"), only: ["cave", "dungeon"] }, // cracks, rubble, moss and puddles on the floor
       system: { ...oneOf(["patchwork", "strips"], null), only: ["fields"] }, // a fields area's: enclosed fields or open strips; else picked from its seed
       fieldSize: num(null, { unit: "ft", min: 50, max: 5000, only: ["fields"] }), // a fields area's: about how big a field (patchwork) or furlong (strips) is
