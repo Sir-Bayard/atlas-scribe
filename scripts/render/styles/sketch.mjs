@@ -302,6 +302,13 @@ export function paint(ctx) {
     else { g.beginPath(); outlineOf(b).forEach(([x, y], k) => (k ? g.lineTo(x * pp, y * pp) : g.moveTo(x * pp, y * pp))); g.closePath(); g.fill(); }
     g.restore();
   }
+  // Blocks (a city drawn at block level): each in its roof's color, its court paler, edged
+  for (const k of items("block").filter((k) => Array.isArray(k.rings?.[0]) && k.rings[0].length >= 3)) {
+    g.beginPath(); for (const r of k.rings) { r.forEach(([x, y], i) => (i ? g.lineTo(X(x), Y(y)) : g.moveTo(X(x), Y(y)))); g.closePath(); }
+    g.fillStyle = winter ? mix(col(`roof.${k.roof}`), [232, 237, 243], 0.55) : col(`roof.${k.roof}`); g.fill("evenodd");
+    g.strokeStyle = "rgba(28,28,36,0.5)"; g.lineWidth = 1; g.stroke();
+    for (const c of k.courts ?? []) { g.beginPath(); c.forEach(([x, y], i) => (i ? g.lineTo(X(x), Y(y)) : g.moveTo(X(x), Y(y)))); g.closePath(); g.fillStyle = "rgba(220,212,190,0.9)"; g.fill(); g.stroke(); }
+  }
   for (const b of buildings) {
     // (a ruin: no roof, its broken walls and rubble)
     if (b.ruin) { const st = col(`stone.rough.${s}`); paintRuin(g, b, { X, Y, pp, wall: mix(st, [60, 56, 50], 0.3), top: mix(st, [255, 255, 255], 0.25), rubble: mix(st, [60, 56, 50], 0.15), floor: mix(st, [150, 140, 110], 0.5) }); continue; }

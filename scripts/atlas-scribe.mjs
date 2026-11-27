@@ -966,6 +966,11 @@ const host = {
     const checked = planOrThrow(plan);
     return worker.run("zoom", { plan: checked.plan, rect, zoom });
   }),
+  // One ward of a block-level city as a map of its own (a district's Make This Ward): { plan, notes } or { error }
+  ward: (plan, id) => exclusive(async () => {
+    const checked = planOrThrow(plan);
+    return worker.run("ward", { plan: checked.plan, id });
+  }),
   battleZoom: {
     get: () => Number(game.settings.get(MOD, "battleZoom")) || 2,
     set: (v) => game.settings.set(MOD, "battleZoom", v),

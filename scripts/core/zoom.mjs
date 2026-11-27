@@ -43,8 +43,8 @@ function outsideOf(piece, loop) {
  * The battle map's size for a rectangle on an overview: { squares: [w, h], perSquare } (perSquare: battle squares to
  * one overview square). rect: [x0, y0, x1, y1] in the overview's squares.
  */
-export function zoomSize(plan, rect, zoom = DEFAULT_ZOOM) {
-  const perSquare = (zoom * (plan?.size?.ftPerSquare ?? 25)) / 5;
+export function zoomSize(plan, rect, zoom = DEFAULT_ZOOM, to = 5) {
+  const perSquare = (zoom * (plan?.size?.ftPerSquare ?? 25)) / to;
   const [x0, y0, x1, y1] = rect;
   return { squares: [Math.max(1, Math.round(Math.abs(x1 - x0) * perSquare)), Math.max(1, Math.round(Math.abs(y1 - y0) * perSquare))], perSquare };
 }
@@ -78,11 +78,12 @@ export function clipPath(path, [bx0, by0, bx1, by1]) {
 
 /**
  * A battle plan of a rectangle of an overview. plan: the overview's plan (normalized or not); layout: its layout
- * (layoutPlan's); rect: [x0, y0, x1, y1] in its squares; zoom: a share of true size (ZOOMS). Returns { plan, notes }.
+ * (layoutPlan's); rect: [x0, y0, x1, y1] in its squares; zoom: a share of true size (ZOOMS); to: the new map's feet a
+ * square (5 for a battle map; ward.mjs asks for 25). Returns { plan, notes }.
  */
-export function zoomPlan(plan, layout, rect, { zoom = DEFAULT_ZOOM, id = null, name = null } = {}) {
+export function zoomPlan(plan, layout, rect, { zoom = DEFAULT_ZOOM, id = null, name = null, to = 5 } = {}) {
   const [x0, y0, x1, y1] = [Math.min(rect[0], rect[2]), Math.min(rect[1], rect[3]), Math.max(rect[0], rect[2]), Math.max(rect[1], rect[3])];
-  const { squares: [W, H], perSquare: E } = zoomSize(plan, [x0, y0, x1, y1], zoom);
+  const { squares: [W, H], perSquare: E } = zoomSize(plan, [x0, y0, x1, y1], zoom, to);
   const ft = plan?.size?.ftPerSquare ?? 25;
   const P = ([x, y]) => [r3((x - x0) * E), r3((y - y0) * E)];
   const m = REACH / E; // the reach past the rectangle, in overview squares
@@ -161,7 +162,7 @@ export function zoomPlan(plan, layout, rect, { zoom = DEFAULT_ZOOM, id = null, n
     } else if (i.kind === "wall" && Array.isArray(i.path)) {
       for (const piece of clipPath(i.path, box).filter((q) => reaches(q, (i.thickness ?? 0.1) / 2))) features.push({ id: idFor(i.id.replace(/^.*\//, "")), type: "wall", class: "stone", path: piece.map(P), height: Math.round((i.height ?? 6 / ft) * ft), straight: true });
     } else if (i.kind === "prop" && PROP_CLASSES.has(i.class) && inRect(i.x, i.y)) {
-      features.push({ id: idFor(i.id.replace(/^.*\//, "")), type: "prop", class: i.class, at: P([i.x, i.y]), rot: r3(i.rot ?? 0), size: Math.round((i.scale ?? 1) * (PROP_SQUARES[i.class] ?? 0.45) * E * 5) });
+      features.push({ id: idFor(i.id.replace(/^.*\//, "")), type: "prop", class: i.class, at: P([i.x, i.y]), rot: r3(i.rot ?? 0), size: Math.round((i.scale ?? 1) * (PROP_SQUARES[i.class] ?? 0.45) * E * to) });
     } else if (i.kind === "tree" && inRect(i.x, i.y)) {
       features.push({ id: idFor(i.id.replace(/^.*\//, "")), type: "prop", class: "tree", at: P([i.x, i.y]), ...(i.species && i.species !== "bare" ? { species: i.species } : {}) });
     }
@@ -234,6 +235,7 @@ export function zoomPlan(plan, layout, rect, { zoom = DEFAULT_ZOOM, id = null, n
     pieces.forEach((s) => {
       const f = structuredClone(src);
       for (const k of ["shape", "rot", "seed", "anchorAt", "spacing", "axis"]) delete f[k];
+      delete f.blocks;
       Object.assign(f, { id: idFor(src.id), shape: s.outer.map(P), anchor: false, notable: false, uses: false, streets: false });
       features.push(f);
     });
@@ -259,7 +261,7 @@ export function zoomPlan(plan, layout, rect, { zoom = DEFAULT_ZOOM, id = null, n
     if (!parts.some((b) => polygonsOverlap(footOf(b), boxPoly))) continue;
     // (one that fronted a street still fronts it: streets keep their true width while everything else grows, so it's
     // moved up to each street it fronted; a centerpiece stays with its grounds)
-    const [dx, dy] = kept || /\/h-anchor\d+$/.test(key) ? [0, 0] : frontShift(parts.map(footOf), fronts, (E - ft / 5) / E);
+    const [dx, dy] = kept || /\/h-anchor\d+$/.test(key) ? [0, 0] : frontShift(parts.map(footOf), fronts, (E - ft / to) / E);
     const moved = dx || dy ? parts.map((b) => ({ ...b, cx: b.cx + dx, cy: b.cy + dy, ...(Array.isArray(b.poly) ? { poly: b.poly.map(([x, y]) => [x + dx, y + dy]) } : {}) })) : parts;
     features.push({ id: idFor(key.replace(/^.*\//, "") || "building"), type: "landmark", buildings: moved.map((b) => scaled(b, P, E)) });
   }
@@ -273,7 +275,7 @@ export function zoomPlan(plan, layout, rect, { zoom = DEFAULT_ZOOM, id = null, n
     seed: 1 + (hash128(JSON.stringify([plan?.seed ?? 1, x0, y0, x1, y1, zoom]))[0] % 2147483646),
     season: plan?.season ?? "summer",
     ...(plan?.ground ? { ground: plan.ground } : {}),
-    size: { squares: [W, H], ftPerSquare: 5 },
+    size: { squares: [W, H], ftPerSquare: to },
     features,
     source: { plan: plan?.id ?? null, name: plan?.name ?? null, rect: [x0, y0, x1, y1].map(r3), zoom },
     // (100 px a square, fewer for a box so big its image would pass OUTPUT_LIMITS.maxSide, WebP's 16383 px a side;

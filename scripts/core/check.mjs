@@ -201,7 +201,7 @@ export function checkPlan(raw) {
       if (f.path.length >= 4 && polygonCrossesItself(f.path.slice(0, -1))) warn(f.id, "path", `"${f.id}" crosses itself, so its inside and outside are unclear (it gets no ditch or moat). Give its points in order around it.`);
     }
     const sq = isNum(plan.size.ftPerSquare) && plan.size.ftPerSquare > 0 ? plan.size.ftPerSquare : 25;
-    const near = Math.max((isNum(f.thickness) ? f.thickness : 12) / sq / 2 + 0.3, towerReach(f, sq) + 0.02); // where towers would stand in it
+    const near = Math.max((isNum(f.thickness) ? f.thickness : 12) / sq / 2 + 7.5 / sq, towerReach(f, sq) + 0.5 / sq); // where towers would stand in it (7.5 ft past its face; their reach and half a foot)
     const wb = f.path.reduce((b, p) => [Math.min(b[0], p[0]), Math.min(b[1], p[1]), Math.max(b[2], p[0]), Math.max(b[3], p[1])], [Infinity, Infinity, -Infinity, -Infinity]);
     for (const r of ways) {
       const rh = (isNum(r.width) ? r.width : 20) / sq / 2;
@@ -507,12 +507,13 @@ export const BIG_PLOTS = 15000;
 const PLOTS_PER_SQUARE = { city: 0.25, town: 0.14, village: 0.07, hamlet: 0.04 };
 const MS_PER_PLOT = 3;
 
-/** About how many plots a plan's districts hold: their area in square feet, by their profiles. */
+/** About how many plots a plan's districts hold: their area in square feet, by their profiles (none at block level). */
 export function estimatePlots(plan) {
   const k = ((Number(plan?.size?.ftPerSquare) || 25) / 25) ** 2;
   let n = 0;
   for (const f of plan?.features ?? []) {
-    if (f?.type !== "district") continue;
+    // (a district at block level has no plots: its blocks are drawn whole)
+    if (f?.type !== "district" || f.blocks === true) continue;
     let poly = [];
     try { poly = shapeToPolygon(f.shape) ?? []; } catch { poly = []; }
     // (cut to the map and a margin, as the layout fills a district reaching far past it)

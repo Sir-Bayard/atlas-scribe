@@ -116,6 +116,7 @@ export class AtlasScribeApp extends Base {
       asReset: AtlasScribeApp.#onReset,
       asDelete: AtlasScribeApp.#onDelete,
       asWallIn: AtlasScribeApp.#onWallIn,
+      asWard: AtlasScribeApp.#onWard,
       asPlaceMap: AtlasScribeApp.#onPlaceMap,
       asPlaceTowns: AtlasScribeApp.#onPlaceTowns,
       asPlaceRealms: AtlasScribeApp.#onPlaceRealms,
@@ -1365,6 +1366,38 @@ export class AtlasScribeApp extends Base {
     const drawn = await this.#change(res.plan);
     if (!drawn && this.#selected === res.id) { this.#selected = this.#inspect = null; this.render(); }
     if (drawn) note.info(`AtlasScribe: ${res.id} walls in ${this.#nameOf(target.dataset.id)}, with a gate wherever a road crosses it. Reshape it by its corners, or delete it.`);
+  }
+
+  /**
+   * Make This Ward: the district of a block-level city drawn house by house as a plan of its own, opened here (not
+   * saved until Save; the city's own unsaved changes are asked about first, as opening any plan does).
+   */
+  static async #onWard(event, target) {
+    const before = this.#plan, id = target.dataset.id;
+    if (this.#working || !before || !this.#host.ward) return;
+    if (!(await this.#mayDiscard())) return;
+    if (this.#working || !(await this.#mayReplace(before)) || this.#working) return;
+    const from = this.#plan;
+    this.#zooming = true;
+    this.#error = null;
+    this.render();
+    note.info("AtlasScribe: making the ward map. The whole city is laid out first, which takes a minute or so for a big one.");
+    let res = null;
+    try {
+      res = await this.#host.ward(from, id);
+    } catch (e) {
+      this.#error = `The ward map couldn't be made: ${e.message ?? e}`;
+    }
+    this.#zooming = false;
+    if (!this.rendered) return;
+    if (res?.error) this.#error = res.error;
+    if (res?.error || !res?.plan || this.#plan !== from) {
+      if (this.#queue.length) setTimeout(() => this.#flush(), 0);
+      return this.render();
+    }
+    for (const n of res.notes ?? []) note.warn(`AtlasScribe: ${n}`);
+    const drawn = await this.show(res.plan);
+    if (drawn) note.info(`AtlasScribe: made ${res.plan.name}, ${res.plan.size.squares.join(" x ")} squares. Save it to keep it, or Make Scene.`);
   }
 
   /** Pins the picked house or street: copied into the plan as a fixed feature, whose settings then open. */

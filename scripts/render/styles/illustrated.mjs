@@ -494,6 +494,33 @@ export function paint(ctx) {
     else { g.beginPath(); outlineOf(b).forEach(([x, y], k) => (k ? g.lineTo(x * pp, y * pp) : g.moveTo(x * pp, y * pp))); g.closePath(); g.fill(); }
     g.restore();
   }
+  // Blocks (a city drawn at block level): each a mass of roofs in its own tone, a shadow on its north side, ridges
+  // ruled along its longest side, its court paler inside, inked round
+  const blocks = items("block").filter((k) => okPoly(k.rings?.[0]) && k.rings[0].some(([x, y]) => here(x, y, 6)));
+  if (blocks.length) {
+    const ftSq = L.size?.ftPerSquare ?? 25, ridge = Math.max(0.12, 22 / ftSq);
+    const ringsPath = (rings, dx = 0, dy = 0) => { g.beginPath(); for (const r of rings) { r.forEach(([x, y], i) => (i ? g.lineTo(X(x) + dx, Y(y) + dy) : g.moveTo(X(x) + dx, Y(y) + dy))); g.closePath(); } };
+    g.fillStyle = P.shadow;
+    for (const k of blocks) { ringsPath(k.rings, 0.12 * pp, -0.3 * pp); g.fill("evenodd"); }
+    for (const k of blocks) {
+      let tone = tame(col(`roof.${k.roof}`), 0.2, P.paper);
+      if (winter) tone = mixA(tone, [238, 241, 245], 0.38);
+      ringsPath(k.rings); g.fillStyle = rgb(tone); g.fill("evenodd");
+      // (ridges along the block's longest side, as rows of houses lie)
+      const o = k.rings[0];
+      let best = 0, ang = 0;
+      for (let i = 0; i < o.length; i++) { const a = o[i], c = o[(i + 1) % o.length], l = Math.hypot(c[0] - a[0], c[1] - a[1]); if (l > best) { best = l; ang = Math.atan2(c[1] - a[1], c[0] - a[0]); } }
+      const xs = o.map((q) => q[0]), ys = o.map((q) => q[1]), cx = (Math.min(...xs) + Math.max(...xs)) / 2, cy = (Math.min(...ys) + Math.max(...ys)) / 2, R = Math.hypot(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)) / 2 + 1;
+      g.save(); ringsPath(k.rings); g.clip("evenodd");
+      g.strokeStyle = rgb(mixA(tone, P.ink, 0.35), 0.45); g.lineWidth = Math.max(0.5, pp * 0.02);
+      const ux = Math.cos(ang), uy = Math.sin(ang), vx = -uy, vy = ux;
+      g.beginPath();
+      for (let t = -R; t <= R; t += ridge) { g.moveTo(X(cx + vx * t - ux * R), Y(cy + vy * t - uy * R)); g.lineTo(X(cx + vx * t + ux * R), Y(cy + vy * t + uy * R)); }
+      g.stroke(); g.restore();
+      for (const c of k.courts ?? []) if (okPoly(c)) { fillPoly(c, rgb(mixA(P.urban, P.lawn, 0.25))); inkPoly(c, rgb(P.ink, 0.35), Math.max(0.6, pp * 0.02)); }
+      g.strokeStyle = rgb(P.ink, 0.85); g.lineWidth = Math.max(0.9, pp * 0.045); ringsPath(k.rings); g.stroke();
+    }
+  }
   for (const b of buildings) {
     // (a ruin: no roof, its broken walls and rubble)
     if (b.ruin) { paintRuin(g, b, { X, Y, pp, wall: rgb(mixA(P.stone, P.ink, 0.45)), top: rgb(mixA(P.stone, P.paper, 0.15)), rubble: rgb(mixA(P.stone, P.ink, 0.3), 0.9), floor: rgb(mixA(P.stone, P.land ?? P.paper, 0.5), 0.75), ink: rgb(P.ink, 0.85) }); continue; }

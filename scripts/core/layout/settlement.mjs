@@ -42,15 +42,17 @@ export function fillFarmstead({ area, r, free, addBuilding, items, ftPerSquare =
   const houseRoof = r.pick(["slate", "slate", "wood-shingle", "wood-shingle"]);
   const fr = r.fork("form");
   const form = FARM_FORMS.includes(area.form) ? area.form : "ell";
-  const hx = x0 + 1.6, hy = y0 + 1.2, xm = (x0 + x1) / 2;
-  const house = (at, len = 2.4, dep = 1.3) => ({ id: `${area.id}/house`, at, len, dep, rot, roof: houseRoof, chimney: undefined, r: r.fork("house") });
-  const barn = (at, len, dep, turn) => ({ id: `${area.id}/barn`, at, len, dep, rot: rot + turn, roof: "wood-shingle", chimney: false, r: r.fork("barn") });
-  const byre = (at, len, dep, turn) => ({ id: `${area.id}/byre`, at, len, dep, rot: rot + turn, roof: fr.pick(["thatch", "wood-shingle", houseRoof]), chimney: false, r: r.fork("byre") });
+  // (sizes and places in 25 ft squares, scaled to the map's: u squares a 25 ft square)
+  const u = 25 / (ftPerSquare || 25);
+  const hx = x0 + 1.6 * u, hy = y0 + 1.2 * u, xm = (x0 + x1) / 2;
+  const house = (at, len = 2.4, dep = 1.3) => ({ id: `${area.id}/house`, at, len: len * u, dep: dep * u, rot, roof: houseRoof, chimney: undefined, r: r.fork("house") });
+  const barn = (at, len, dep, turn) => ({ id: `${area.id}/barn`, at, len: len * u, dep: dep * u, rot: rot + turn, roof: "wood-shingle", chimney: false, r: r.fork("barn") });
+  const byre = (at, len, dep, turn) => ({ id: `${area.id}/byre`, at, len: len * u, dep: dep * u, rot: rot + turn, roof: fr.pick(["thatch", "wood-shingle", houseRoof]), chimney: false, r: r.fork("byre") });
   // (each well in its yard, the clear circle the layout tests about it too)
-  const parts = form === "row" ? [house([x0 + 1.15, y0 + 1.0], 1.95, 1.2), byre([x0 + 3.5, y0 + 1.0], 1.8, 1.15, 0)]
-    : form === "court" ? [house([xm, y0 + 1.2], 2.4, 1.2), barn([x0 + 0.9, y0 + 3.2], 1.7, 1.0, 90), byre([x1 - 0.9, y0 + 3.2], 1.6, 0.95, 90)]
-    : form === "pair" ? [house([xm - 0.3, y0 + 1.2]), barn([xm + 0.3, y1 - 1.25], 2.3, 1.3, 0)]
-    : [house([hx, hy]), barn([hx + 1.6, hy + 2.0], 2.0, 1.4, 90)];
+  const parts = form === "row" ? [house([x0 + 1.15 * u, y0 + 1.0 * u], 1.95, 1.2), byre([x0 + 3.5 * u, y0 + 1.0 * u], 1.8, 1.15, 0)]
+    : form === "court" ? [house([xm, y0 + 1.2 * u], 2.4, 1.2), barn([x0 + 0.9 * u, y0 + 3.2 * u], 1.7, 1.0, 90), byre([x1 - 0.9 * u, y0 + 3.2 * u], 1.6, 0.95, 90)]
+    : form === "pair" ? [house([xm - 0.3 * u, y0 + 1.2 * u]), barn([xm + 0.3 * u, y1 - 1.25 * u], 2.3, 1.3, 0)]
+    : [house([hx, hy]), barn([hx + 1.6 * u, hy + 2.0 * u], 2.0, 1.4, 90)];
   for (const b of parts) {
     const [cx, cy] = rot ? rotateAbout(b.at, c, rot) : b.at;
     const shape = { rect: [cx - b.len / 2, cy - b.dep / 2, cx + b.len / 2, cy + b.dep / 2] };
@@ -66,7 +68,7 @@ export function fillFarmstead({ area, r, free, addBuilding, items, ftPerSquare =
     addBuilding({ shape, rot: b.rot, roof: b.roof, height: 20, ...(b.chimney === false ? { chimney: false } : {}) }, b.id, b.r);
   }
   // Something in the yard, now and then, where it's clear
-  const yr = r.fork("yard"), what = yr.pick(["hay", "hay", "cart", "well", "trough", null]), spot = form === "court" ? [xm, y0 + 3.2] : form === "pair" ? [xm + 1.3, (y0 + y1) / 2 + 0.1] : form === "row" ? [xm, y0 + 3.1] : [x0 + 1.0, y1 - 1.0];
+  const yr = r.fork("yard"), what = yr.pick(["hay", "hay", "cart", "well", "trough", null]), spot = form === "court" ? [xm, y0 + 3.2 * u] : form === "pair" ? [xm + 1.3 * u, (y0 + y1) / 2 + 0.1 * u] : form === "row" ? [xm, y0 + 3.1 * u] : [x0 + 1.0 * u, y1 - 1.0 * u];
   const turn = Math.round(yr.range(0, 360)), variant = yr.int(8);
   if (what) {
     const [px, py] = rot ? rotateAbout(spot, c, rot) : spot;

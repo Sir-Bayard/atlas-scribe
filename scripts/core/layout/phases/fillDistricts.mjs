@@ -10,6 +10,7 @@ import { centroid, intersect, shapes, signedArea } from "../../lots/poly.mjs";
 import { districtGates, gateSpacing, streetsFor, typeOf } from "../../streets/index.mjs";
 import { hash128, rng } from "../../rng.mjs";
 import { lookOf } from "../../character.mjs";
+import { blockPieces } from "../../blocks.mjs";
 import { lotTypeOf, lotsFor } from "../../lots/index.mjs";
 import { makeNoise } from "../../noise.mjs";
 import { nearWater } from "../../water.mjs";
@@ -19,6 +20,10 @@ import { sharedEdges } from "../../streets/borders.mjs";
 
 /** How far past the map's edge a district is filled, in squares. */
 const MAP_MARGIN = 8;
+/** A block's roofs where its district's kind names none of its own. */
+const BLOCK_ROOFS = ["tile-red", "tile-brown", "slate", "wood-shingle", "tile-orange"];
+/** What a district at block level builds on its plots: nothing (its blocks are drawn whole). */
+const NO_BUILDINGS = () => ({ houses: [], outbuildings: [], kilns: [], surfaces: [], pits: [], walls: [], wallSite: [], props: [], gardens: [], crofts: [], bounds: [], trees: [], palette: null, uses: { missed: [], dry: [], sites: [] } });
 
 /**
  * Districts: generated streets first (each district's own, meeting its neighbors' at gates on shared edges),
@@ -240,14 +245,30 @@ export function fillDistricts(ctx) {
     // starts there, and its width reaches a little over the shared edge even where this district's street doesn't
     const gateClear = (gates.get(d.id) ?? []).map((g) => shapeToPolygon({ circle: [g.at[0], g.at[1], (g.kind === "lane" ? GATE_WIDTH.lane : GATE_WIDTH.street) / sq / 2 + 0.05] }));
     const keepOff = [...blocked, ...gateClear, ...(anchor ? [anchor.block] : [])];
-    const { lots, back } = lotsFor({ district: d, poly, ways: [...nearHere, ...own], water: lotWater, blocked: keepOff, ftPerSquare: sq, r: r.fork("lots") });
+    // (at block level, no plots or houses: blocks of roofs between its streets, below)
+    const { lots, back } = d.blocks ? { lots: [], back: [] } : lotsFor({ district: d, poly, ways: [...nearHere, ...own], water: lotWater, blocked: keepOff, ftPerSquare: sq, r: r.fork("lots") });
     // Which plots go to its notable buildings, trades and shops
     const note = notables.get(d.id);
     const usesFor = (tryForm) => planUses({ district: d, lots, ways: [...nearHere, ...own], want: lessPlanned((note?.want ?? []).filter((u) => !(anchor && u === "temple" && anchorAt.kind === "temple")), planUsesIn.get(d.id)), ctx: note?.ctx ?? { center: centroid(poly), radius: 10, gates: [], squares: [] }, water: useWater, roadIds, ftPerSquare: sq, r: r.fork("uses"), tryForm });
-    const built = buildOnLots({ lots, district: d, ways: [...nearHere, ...own], blocked: keepOff, ftPerSquare: sq, r: r.fork("build"), usesFor });
+    const built = d.blocks ? NO_BUILDINGS() : buildOnLots({ lots, district: d, ways: [...nearHere, ...own], blocked: keepOff, ftPerSquare: sq, r: r.fork("build"), usesFor });
     const uses = built.uses;
     ctx.filling = d.id;
     if (anchor) addAnchor(d, anchor, r.fork("anchor-fill"));
+    // Its blocks at block level: the ground between its streets, built around its edge a house deep, a court in the
+    // middle of a big one, each in a roof of its kind
+    if (d.blocks) {
+      const roofs = Object.keys(look.roofs ?? {}).length ? Object.keys(look.roofs) : BLOCK_ROOFS;
+      // (and off its centerpiece's own walls)
+      const anchorWalls = items.slice(mark.items).filter((i) => i.kind === "wall" && Array.isArray(i.path)).map((i) => ({ path: i.path, width: (i.thickness ?? 2 / sq) + 0.1 }));
+      const pieces = blockPieces({ poly, ways: [...nearHere, ...own, ...anchorWalls], keepOff, water: space.water, depth: 40 / sq, least: (30 / sq) ** 2, most: (400 / sq) ** 2, lane: 12 / sq });
+      const br = r.fork("blocks");
+      pieces.forEach((p, k) => {
+        const item = { kind: "block", id: `${d.id}/k${k + 1}`, from: d.id, rings: p.rings, courts: p.courts, roof: roofs[br.int(roofs.length)], character: d.character ?? "homes", ring: d.ring ?? null };
+        items.push(item);
+        owner.set(p.rings[0], d.id);
+        space.plots.push(p.rings[0]);
+      });
+    }
     const smoky = [];
     // (a house and its wings share a group, so a style can treat them as one: one roof tile on a battle map)
     let main = null;
@@ -309,7 +330,7 @@ export function fillDistricts(ctx) {
       }
     });
     // Trees along its main streets (a nobles' or temple quarter's), where there's room
-    if (look.streetTrees) {
+    if (look.streetTrees && !d.blocks) {
       const tr = r.fork("avenue");
       let n = 0;
       for (const st of own.filter((w) => w.class === "street")) {
@@ -322,7 +343,7 @@ export function fillDistricts(ctx) {
       }
     }
     // Small things by its streets: wells, fountains, wayside shrines, watch posts (its character says how many)
-    if (look.extras) streetCorners(d, poly, own.filter((w) => w.class !== "back"), reduceBy(look.extras, planUsesIn.get(d.id)), r.fork("extras"));
+    if (look.extras && !d.blocks) streetCorners(d, poly, own.filter((w) => w.class !== "back"), reduceBy(look.extras, planUsesIn.get(d.id)), r.fork("extras"));
     ctx.filling = null;
     const remember = () => {
       if (!key) return;
@@ -341,7 +362,8 @@ export function fillDistricts(ctx) {
         cacheUse.bytes -= e.bytes;
       }
     };
-    notes.push({ level: "info", id: d.id, message: `"${d.id}": ${own.length} ${own.length === 1 ? "street or lane" : "streets and lanes"}, ${made.bridges.length} ${made.bridges.length === 1 ? "bridge" : "bridges"}, ${lots.length - uses.sites.reduce((n, st) => n + st.lots.length - 1, 0)} plots, ${built.houses.filter((h) => !h.wing).length} houses (${built.houses.filter((h) => !h.wing && (h.shape === "row" || (h.shape === "steps" && Array.isArray(h.building.shape)))).length} in rows; ${["L", "T", "U", "court"].map((k) => `${built.houses.filter((h) => h.shape === k).length} ${k}`).join(", ")}; ${built.houses.filter((h) => h.shape === "steps").length} in steps, ${built.houses.filter((h) => /b$/.test(h.id)).length} bays, ${built.houses.filter((h) => /d\d$/.test(h.id)).length} dormers, ${built.houses.filter((h) => /t$/.test(h.id)).length} turrets), ${built.outbuildings.length} outbuildings, ${built.gardens.length} gardens, ${built.crofts.length} crofts, ${built.trees.length} trees in plots, ${wild} beyond.` });
+    if (d.blocks) notes.push({ level: "info", id: d.id, message: `"${d.id}": ${own.length} ${own.length === 1 ? "street or lane" : "streets and lanes"}, ${items.filter((i, n) => n >= mark.items && i.kind === "block").length} blocks (block level).` });
+    else notes.push({ level: "info", id: d.id, message: `"${d.id}": ${own.length} ${own.length === 1 ? "street or lane" : "streets and lanes"}, ${made.bridges.length} ${made.bridges.length === 1 ? "bridge" : "bridges"}, ${lots.length - uses.sites.reduce((n, st) => n + st.lots.length - 1, 0)} plots, ${built.houses.filter((h) => !h.wing).length} houses (${built.houses.filter((h) => !h.wing && (h.shape === "row" || (h.shape === "steps" && Array.isArray(h.building.shape)))).length} in rows; ${["L", "T", "U", "court"].map((k) => `${built.houses.filter((h) => h.shape === k).length} ${k}`).join(", ")}; ${built.houses.filter((h) => h.shape === "steps").length} in steps, ${built.houses.filter((h) => /b$/.test(h.id)).length} bays, ${built.houses.filter((h) => /d\d$/.test(h.id)).length} dormers, ${built.houses.filter((h) => /t$/.test(h.id)).length} turrets), ${built.outbuildings.length} outbuildings, ${built.gardens.length} gardens, ${built.crofts.length} crofts, ${built.trees.length} trees in plots, ${wild} beyond.` });
     for (const use of uses?.missed ?? []) notes.push({ level: "info", id: d.id, message: `"${d.name ?? d.id}" had no room for its ${useLabel(use).toLowerCase()}.` });
     for (const use of uses?.dry ?? []) notes.push({ level: "info", id: d.id, message: `"${d.name ?? d.id}" has no water near for its ${useLabel(use).toLowerCase()}, so it has none.` });
     remember();

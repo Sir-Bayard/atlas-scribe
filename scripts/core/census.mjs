@@ -30,8 +30,10 @@ export const SIZE_TOP = { hamlet: 250, village: 2000, town: 5700, city: 21000, m
  * ground, measured), a village's a little closer; a town's grow as its ground does, a hamlet's slower (left at 1).
  */
 export const GROW = { hamlet: 1, village: 0.85, town: 1, city: 0.79, metropolis: 0.79 };
-/** The fewest people a place can have, and the most drawn building by building (above that, block level). */
-export const PEOPLE_RANGE = [20, 250000];
+/** The fewest people a place can have, and the most Quick Start makes. */
+export const PEOPLE_RANGE = [20, 1000000];
+/** The most people drawn building by building; a bigger city is drawn at block level (blocks.mjs). */
+export const BUILDING_MOST = 250000;
 
 /** How many people an acre of the place's ground holds, against usual. */
 export const DENSITY = { usual: 1, crowded: 1.4, open: 0.7 };
@@ -44,7 +46,8 @@ export const DENSITIES = ["usual", "crowded", "open"];
 export const RULES = {
   // (wards grow a little slower than people: a big city's wards are bigger; 12 at a city's preset 5,700, as its own
   // map has, about 34 at a metropolis's 21,000, as its has)
-  wards: { at: 5700, of: 12, exp: 0.8, least: 6, sizes: ["city", "metropolis"] },
+  // (and no more than 250: a city at block level, past 250,000 people, has bigger wards still)
+  wards: { at: 5700, of: 12, exp: 0.8, least: 6, most: 250, sizes: ["city", "metropolis"] },
   // (and at least the gates its Roads choice gives: quick-city.mjs)
   gates: { per: 0.15, least: 2, most: 12, sizes: ["city", "metropolis"] },
   // (a market from a village up: a hamlet's people go to the next village's)

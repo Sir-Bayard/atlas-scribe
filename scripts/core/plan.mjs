@@ -191,6 +191,7 @@ export const TYPES = {
       notables: { kind: "data", default: null }, // { temple, inn, smithy }: true gives the settlement one, false none (Quick Start's)
       streets: bool(true), // streets and lanes of its own between the roads through it; off, only the plan's (a zoomed battle map's, whose streets come from its overview)
       uses: bool(true), // its character's buildings and trades (warehouses, mansions, workshops, shops); off, its houses are all plain (a zoomed battle map's, whose notable buildings come from its overview)
+      blocks: bool(false), // drawn at block level: its streets, and between them blocks of roofs by its kind rather than each house (a city too big to draw house by house)
       anchor: bool(true), // its character's landmark on its own square (a temple quarter's cathedral, the nobles' palace)
       anchorAt: { ...oneOf(ANCHOR_PLACES, null), fallback: "its place is picked from the map's seed" }, // where it stands: in the middle, off to one side, at the edge; else picked from the plan's seed
       anchorToward: { kind: "data", default: null }, // [x, y]: the point its landmark is placed toward (a city's central square)

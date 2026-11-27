@@ -7,6 +7,7 @@ import { layoutPlan } from "../core/layout/index.mjs";
 import { forgetLand } from "../core/layout/overland.mjs";
 import { pinnables } from "../core/pin.mjs";
 import { zoomPlan } from "../core/zoom.mjs";
+import { wardPlan } from "../core/ward.mjs";
 import { placeTowns, keepNames, untouched } from "../core/land/places.mjs";
 import { placeRealms, REALM_COUNTS } from "../core/land/realms.mjs";
 import { placeCultures } from "../core/land/cultures.mjs";
@@ -136,6 +137,16 @@ export const jobs = {
     const layout = layoutPlan(plan, { onProgress: (p, l) => progress(0.9 * p, l) });
     progress(0.95, "Making the battle map");
     return zoomPlan(plan, layout, rect, { zoom });
+  },
+
+  /**
+   * One ward of a block-level city drawn house by house as a map of its own (ward.mjs): the plan laid out, and the
+   * ward made a plan of its own. id: the district's. Returns { plan, notes } or { error }.
+   */
+  async ward({ plan, id }, progress) {
+    const layout = layoutPlan(plan, { onProgress: (p, l) => progress(0.9 * p, l) });
+    progress(0.95, "Making the ward map");
+    return wardPlan(plan, layout, id);
   },
 
   /**

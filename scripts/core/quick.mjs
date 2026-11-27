@@ -10,7 +10,8 @@ import { readDirections } from "./directions.mjs";
 import { rng } from "./rng.mjs";
 import { PLAN_VERSION } from "./plan.mjs";
 import { cityPlan, RIVER_FORMS, CITY_SHAPES, SHAPE_WATER, shapeOf } from "./quick-city.mjs";
-import { DENSITIES, PEOPLE_RANGE, peopleText } from "./census.mjs";
+import { DENSITIES, PEOPLE_RANGE, BUILDING_MOST, peopleText } from "./census.mjs";
+import { blockFeet, toBlockLevel } from "./blocks.mjs";
 import { CAMPS, CAMP_LABELS } from "./camps.mjs";
 import { GRADIENTS } from "./city-steps/gradientPoints.mjs";
 import { PRECINCTS } from "./city-steps/precinct.mjs";
@@ -333,6 +334,12 @@ export function cityQuick(choices, seed, options, census = null) {
   else delete kept.river;
   const missed = made.missedLandmarks ?? [];
   const notes = [...(made.stepNotes ?? []), ...(missed.length ? missedNotes(missed) : []), ...(made.campMissed ? [`No room was found beside a road just past the wall for ${CAMP_LABELS[choices.camp].toLowerCase()}, so there's none.`] : [])];
+  // (more people than a map draws building by building: drawn at block level, 50 or 100 feet a square)
+  if (census?.people > BUILDING_MOST) {
+    const ft = blockFeet(census.people);
+    notes.push(`A city of ${peopleText(census.people)} people is drawn at block level, ${ft} feet a square: its streets and blocks, with its landmarks, squares, walls, water and institutions in full. Make This Ward (a district's settings) draws a ward building by building.`);
+    return { plan: toBlockLevel(plan, ft), choices: kept, stepNotes: notes };
+  }
   return { plan, choices: kept, ...(notes.length ? { stepNotes: notes } : {}) };
 }
 
