@@ -39,7 +39,7 @@ export const BRIEF = {
   litter: ["some", "none", "few", "lots"],
   rocks: ["few", "none", "some", "lots"],
   brush: ["some", "none", "few", "lots"],
-  use: ["inn", "farmstead", "shrine", "smithy", "watchtower"],
+  use: ["inn", "farmstead", "shrine", "smithy", "watchtower", "manor"],
   buildingSize: ["medium", "small", "large"],
   place: ["village", "hamlet", "town", "city"],
   quarter: CHARACTERS,
@@ -68,6 +68,9 @@ export const BRIEF = {
   towerOutside: ["seed", "yes", "no"],
   shipKind: ["seed", "cog", "warship", "galley"],
   shipSetting: ["seed", "docked", "sea"],
+  // (what's under the map: a town's or city's street's sewer, the subject building's crypt under a temple or cellar and
+  // attic in a manor, or both)
+  below: ["none", "sewers", "building", "both"],
   story: ["one", "none", "two"],
 };
 
@@ -76,6 +79,7 @@ export const BRIEF_LABELS = {
   site: { wilderness: "Wilderness", roadside: "Roadside building", street: "Village or town street", camp: "Camp", castle: "Castle", cave: "Cave", dungeon: "Dungeon", tower: "Tower", ship: "Ship" },
   shipKind: { seed: "By the seed", cog: "Merchant cog", warship: "Warship", galley: "Galley" },
   shipSetting: { seed: "By the seed", docked: "Docked at a quay", sea: "At sea" },
+  below: { none: "None", sewers: "Sewers", building: "Crypt, or cellar and attic", both: "Sewers and the building's" },
   towerUse: { seed: "By the seed", watch: "Watchtower", wizard: "Wizard's tower", lighthouse: "Lighthouse", bell: "Bell tower", prison: "Prison tower" },
   towerFloors: { use: "By its use", 3: "Three", 4: "Four", 5: "Five", 6: "Six", 7: "Seven", 8: "Eight" },
   openness: { tight: "Tight passages", medium: "Passages and chambers", open: "Wide caverns" },
@@ -103,7 +107,7 @@ export const BRIEF_LABELS = {
   litter: { none: "None", few: "A few", some: "Some", lots: "Lots" },
   rocks: { none: "None", few: "A few", some: "Some", lots: "Lots" },
   brush: { none: "None", few: "A few", some: "Some", lots: "Lots" },
-  use: { inn: "Inn", farmstead: "Farmstead", shrine: "Shrine", smithy: "Smithy", watchtower: "Watchtower" },
+  use: { inn: "Inn", farmstead: "Farmstead", shrine: "Shrine", smithy: "Smithy", watchtower: "Watchtower", manor: "Manor house" },
   buildingSize: { small: "Small", medium: "Medium", large: "Large" },
   place: { hamlet: "Hamlet", village: "Village", town: "Town", city: "City quarter" },
   neighbors: { roofs: "Roofs only", inside: "Full interiors" },
@@ -233,6 +237,7 @@ const BUILDINGS = {
   shrine: { dims: { small: [5, 6], medium: [6, 8], large: [8, 11] }, use: "shrine", roof: "slate", out: [] },
   smithy: { dims: { small: [6, 5], medium: [8, 6], large: [10, 7] }, use: "smithy", roof: "slate", out: [{ use: "shed", dims: [4, 3] }] },
   watchtower: { dims: { small: [6, 6], medium: [7, 7], large: [8, 8] }, use: "watch", roof: "slate", tower: true, out: [{ use: "shed", dims: [4, 3] }] },
+  manor: { dims: { small: [11, 8], medium: [13, 9], large: [16, 10] }, use: "mansion", roof: "slate", out: [{ use: "stable", dims: [7, 5], name: "Coach House" }] },
 };
 
 /** How many tents each kind of camp gets when the brief doesn't say; the most it takes. */
@@ -272,6 +277,8 @@ export function normalizeBrief(input = {}) {
     brush: oneOf(BRIEF.brush, b.brush, d.brush),
     story: oneOf(BRIEF.story, b.story),
     hazard: oneOf(BRIEF.hazard, b.hazard),
+    // (what's under the map, chunk 26: kept only when there's something, so a brief from before keeps its plan's id)
+    ...(oneOf(BRIEF.below, b.below) !== "none" && (site === "street" || site === "roadside") ? { below: oneOf(BRIEF.below, b.below) } : {}),
     // (its state, chunk 11: kept only when it isn't intact, so a brief from before keeps its plan's id)
     ...(oneOf(BRIEF.state, b.state) !== "intact" && STATE_SITES[oneOf(BRIEF.state, b.state)]?.includes(site) ? { state: oneOf(BRIEF.state, b.state) } : {}),
     building: {
@@ -319,6 +326,7 @@ export function briefPlan(input = {}, opts = {}) {
   if (input.state !== undefined && input.state !== null && input.state !== "" && input.state !== (b.state ?? "intact")) notes.push(STATES.includes(input.state) ? `A ${b.site} map can't be ${STATE_NAMES[input.state].toLowerCase()} (that's for ${STATE_SITES[input.state].join(", ")}), so it's intact.` : `"${input.state}" isn't a state the brief knows (${BRIEF.state.join(", ")}), so the map is intact.`);
   notes.push(...unknownKeys(input, b));
   if (hugeOff) notes.push(`A huge map is for a dungeon only, so this ${b.site} map is large.`);
+  notes.push(...belowNotes(b, input));
   // A cave or dungeon: the whole map solid rock with its floor carved out (layout/underground.mjs), dark, torches at
   // its door or its mouth left to the GM
   if (b.site === "cave" || b.site === "dungeon") {
@@ -508,6 +516,8 @@ export function briefPlan(input = {}, opts = {}) {
     return (cliffTop ? [...line, [W + 2, H + 2], [-2, H + 2]] : [[-2, -2], [W + 2, -2], ...line.slice().reverse()]).map(pt);
   })() : null;
   if (b.site === "street") street(b, r, W, H, features, taken, has, quarterShape);
+  // (the quarter's notable building, with what was asked under it, needs room on the map)
+  if (b.site === "street" && (b.below === "building" || b.below === "both") && belowFits(b).building && !features.some((f) => f.id === "notable")) notes.push(`The quarter's ${STREET_NOTABLE[b.street.quarter]} found no room on this map, so nothing was added under it.`);
 
   r = base.fork("rises");
   // 5. Rises and hollows (hills bring a few low rises of their own), kept off what's placed
@@ -622,7 +632,7 @@ function finish(b, features, notes, W, H, site, opts = {}) {
  * BRIEF where they have one.
  */
 const BRIEF_KEYS = {
-  top: ["site", "size", "season", "time", "weather", "state", "ground", "features", "trees", "litter", "rocks", "brush", "story", "hazard", "building", "street", "camp", "castle", "tower", "ship", "underground", "name", "seed"],
+  top: ["site", "size", "season", "time", "weather", "state", "below", "ground", "features", "trees", "litter", "rocks", "brush", "story", "hazard", "building", "street", "camp", "castle", "tower", "ship", "underground", "name", "seed"],
   building: { use: "use", size: "buildingSize", rooms: null, name: null, floors: null, cellar: null, upstairs: null, cellarRooms: null },
   street: { place: "place", quarter: "quarter", neighbors: "neighbors" },
   camp: { kind: "camp", tents: null },
@@ -1211,13 +1221,40 @@ function ring(r, c, rx, ry, W, H) {
   ];
 }
 
+/**
+ * What a brief's site can have below it: { sewers, building } (a town's or city's street a sewer; a temple's or
+ * shrine's crypt, a manor's or mansion's cellar and attic, as the street's notable building or the roadside one).
+ * belowNotes: what a brief's Below asks for that its site can't have, said: a sewer is under a town's or city's street; a crypt is a
+ * temple's or a shrine's, a cellar and attic a manor's or a mansion's.
+ */
+export function belowFits(b) {
+  const use = b.site === "street" ? STREET_NOTABLE[b.street?.quarter] ?? "inn" : b.site === "roadside" ? BUILDINGS[b.building?.use]?.use : null;
+  return { sewers: b.site === "street" && (b.street?.place === "town" || b.street?.place === "city"), building: (b.site === "street" || b.site === "roadside") && !!BELOW_OF[use] };
+}
+
+function belowNotes(b, input = {}) {
+  const out = [], want = b.below ?? "none";
+  if (b.site !== "street" && b.site !== "roadside" && BRIEF.below.includes(input?.below) && input.below !== "none") return [`What's below the map is for a street or a roadside building, so this ${b.site} map has none.`];
+  if (want === "none") return out;
+  const sewers = want === "sewers" || want === "both", building = want === "building" || want === "both";
+  if (b.site !== "street" && b.site !== "roadside") return [`What's below the map is for a street or a roadside building, so this ${b.site} map has none.`];
+  if (sewers && b.site === "roadside") out.push("A roadside building has no sewer under it.");
+  if (sewers && b.site === "street" && b.street.place !== "town" && b.street.place !== "city") out.push(`A ${b.street.place}'s street has no sewer under it: sewers are a town's or a city's.`);
+  const use = b.site === "street" ? STREET_NOTABLE[b.street.quarter] ?? "inn" : BUILDINGS[b.building.use]?.use;
+  if (building && !BELOW_OF[use]) out.push(`Its ${b.site === "street" ? "quarter's notable building" : "building"} is ${/^[aeiou]/.test(use) ? "an" : "a"} ${use}: only a temple or a shrine has a crypt, and a manor a cellar and attic, so nothing is added under it.`);
+  return out;
+}
+
+/** What a building has under it (and over it) when a brief asks for the building's below: a temple's crypt, a manor's cellar and attic. */
+const BELOW_OF = { shrine: { crypt: true }, chapel: { crypt: true }, temple: { crypt: true }, mansion: { cellar: true, attic: true } };
+
 /** A roadside building's props: an inn's wagon and barrels and well, a farm's cart, a smithy's barrels and crates. */
-const PROPS = { inn: ["wagon", "barrel", "barrel", "well"], farmstead: ["cart", "barrel", "crate"], smithy: ["barrel", "crate", "crate"], shrine: [], watchtower: ["crate", "barrel"] };
+const PROPS = { inn: ["wagon", "barrel", "barrel", "well"], farmstead: ["cart", "barrel", "crate"], smithy: ["barrel", "crate", "crate"], shrine: [], watchtower: ["crate", "barrel"], manor: ["cart", "well"] };
 /**
  * Its yard things (B5), against its end walls: an inn's woodpile, trough and hay for the horses, a farm's hay, sacks
  * and woodpile, a smithy's woodpile, quench trough and sacks of charcoal, a watchtower's woodpile and stores.
  */
-const YARD = { inn: ["firewood", "trough", "hay"], farmstead: ["hay", "hay", "sacks", "firewood"], smithy: ["firewood", "trough", "sacks"], shrine: [], watchtower: ["firewood", "sacks"] };
+const YARD = { inn: ["firewood", "trough", "hay"], farmstead: ["hay", "hay", "sacks", "firewood"], smithy: ["firewood", "trough", "sacks"], shrine: [], watchtower: ["firewood", "sacks"], manor: ["firewood"] };
 
 /** A roadside site: the building set back above the road, square to it, its outbuildings along beside it, a few props. */
 function roadside(b, r, W, H, road, features, taken) {
@@ -1235,7 +1272,9 @@ function roadside(b, r, W, H, road, features, taken) {
   const rect = (cx, cy, l, d) => [[cx - l / 2, cy - d / 2], [cx + l / 2, cy - d / 2], [cx + l / 2, cy + d / 2], [cx - l / 2, cy + d / 2]].map(pt);
   const id = b.building.use;
   const name = b.building.name || (b.building.use === "inn" ? innName(r) : "");
-  features.push({ id, type: "building", use: B.use, roof: B.roof, ...(B.tower ? { tower: true, height: 30 } : {}), rot, ...(name ? { name } : {}), ...(b.building.rooms ? { rooms: b.building.rooms } : {}), ...(b.building.floors !== null ? { floors: b.building.floors } : {}), ...(b.building.cellar !== null ? { cellar: b.building.cellar } : {}), ...(b.building.upstairs ? { upstairs: b.building.upstairs } : {}), ...(b.building.cellarRooms ? { cellarRooms: b.building.cellarRooms } : {}), shape: rect(c[0], c[1], len, dep) });
+  // (under it, asked: a shrine's crypt, a manor's cellar and attic)
+  const under = BELOW_OF[B.use] && (b.below === "building" || b.below === "both") ? BELOW_OF[B.use] : {};
+  features.push({ id, type: "building", use: B.use, roof: B.roof, ...under, ...(B.tower ? { tower: true, height: 30 } : {}), rot, ...(name ? { name } : {}), ...(b.building.rooms ? { rooms: b.building.rooms } : {}), ...(b.building.floors !== null ? { floors: b.building.floors } : {}), ...(b.building.cellar !== null ? { cellar: b.building.cellar } : {}), ...(b.building.upstairs ? { upstairs: b.building.upstairs } : {}), ...(b.building.cellarRooms ? { cellarRooms: b.building.cellarRooms } : {}), shape: rect(c[0], c[1], len, dep) });
   taken.push({ at: c, r: Math.hypot(len, dep) / 2 + 3 });
   // (outbuildings to its right along the road, a gap between)
   let x = len / 2 + 3;
@@ -1569,10 +1608,12 @@ function street(b, r, W, H, features, taken, has, quarterShape = null) {
   const big = place === "town" || place === "city";
   const surface = place === "city" ? "flagstone" : place === "town" ? "cobble" : b.season === "winter" ? "slush" : "dirt";
   const main = wander(r, H * r.range(0.45, 0.55), W, 1);
-  features.push({ id: "street", type: "road", class: "street", surface, path: main.map(pt) });
+  // (a town's or city's street has a sewer under it when asked, under its cross street too)
+  const sewers = big && (b.below === "sewers" || b.below === "both");
+  features.push({ id: "street", type: "road", class: "street", surface, path: main.map(pt), ...(sewers ? { sewer: true } : {}) });
   const x = W * r.range(0.4, 0.6), at = roadAt(main, x);
   const cross = big ? [[x + r.range(-2, 2), -2], at.p, [x + r.range(-2, 2), H + 2]] : [at.p, [x + r.range(-3, 3), H * 0.75], [x + r.range(-4, 4), H + 2]];
-  features.push({ id: "cross", type: "road", class: big ? "street" : "lane", surface: big ? surface : b.season === "winter" ? "snow" : "dirt", path: cross.map(pt) });
+  features.push({ id: "cross", type: "road", class: big ? "street" : "lane", surface: big ? surface : b.season === "winter" ? "snow" : "dirt", path: cross.map(pt), ...(sewers ? { sewer: true } : {}) });
   if (big) features.push({ id: "square", type: "square", surface: "flagstone", middle: place === "city" ? "fountain" : r.chance(0.5) ? "cross" : "none", shape: { circle: [r2(at.p[0]), r2(at.p[1]), r2(r.range(4, 5.5))] } });
   features.push({ id: "quarter", type: "district", profile: place, character: quarter, ...(big ? { rows: true } : {}), neighbors, shape: { rect: [0, 0, W, H] } });
   taken.push({ path: main, half: 3 }, { path: cross, half: 3 });
@@ -1588,7 +1629,9 @@ function street(b, r, W, H, features, taken, has, quarterShape = null) {
     const c = [1, -1].map((k) => add(na.p, mul([k * na.u[1], -k * na.u[0]], 2.6 + dep / 2))).find(fits);
     if (c) {
       const name = use === "inn" ? innName(r) : "";
-      features.push({ id: "notable", type: "building", use, rot, subject: true, ...(name ? { name } : {}), shape: [[c[0] - len / 2, c[1] - dep / 2], [c[0] + len / 2, c[1] - dep / 2], [c[0] + len / 2, c[1] + dep / 2], [c[0] - len / 2, c[1] + dep / 2]].map(pt) });
+      // (under it, asked: a temple's crypt, a mansion's cellar and attic; a cellar for a sewer to break into)
+      const under = { ...(sewers ? { cellar: true } : {}), ...(BELOW_OF[use] && (b.below === "building" || b.below === "both") ? BELOW_OF[use] : {}) };
+      features.push({ id: "notable", type: "building", use, rot, subject: true, ...(name ? { name } : {}), ...under, shape: [[c[0] - len / 2, c[1] - dep / 2], [c[0] + len / 2, c[1] - dep / 2], [c[0] + len / 2, c[1] + dep / 2], [c[0] - len / 2, c[1] + dep / 2]].map(pt) });
       taken.push({ at: c, r: Math.hypot(len, dep) / 2 + 1 });
     }
   }

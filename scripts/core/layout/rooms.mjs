@@ -44,6 +44,9 @@ export const ROOMS = {
   stalls: { words: ["stalls", "stable"], floor: "dirt" },
   storage: { words: ["storage"], floor: "wood", weight: 3 },
   dining: { words: ["dining room", "dining hall"], floor: "herringbone", weight: 1.5 },
+  // (a temple's crypt under its floor; a house's attic under its roof)
+  crypt: { words: ["crypt", "undercroft", "burial hall"], floor: "stone", weight: 3 },
+  attic: { words: ["attic", "garret", "loft"], floor: "wood", weight: 2 },
 };
 /** What a room can have beside its kind's own furniture, said in a program ("common room with stage"). */
 export const ROOM_FEATURES = ["stage", "bar", "hearth", "bed"];
@@ -198,6 +201,11 @@ export const FURNITURE = {
   bell: { size: [2, 2], body: [1.6, 1.6], back: "none", drawn: true },
   telescope: { size: [2, 1], body: [1.4, 0.6], back: "none", drawn: true },
   circle: { size: [3, 3], body: [2.6, 2.6], back: "none", floor: true, drawn: true },
+  // (below a building or a street: a crypt's tombs, burial niches in its walls and bones; a sewer's drain grate)
+  sarcophagus: { size: [1, 2], body: [1, 2.1], back: "none", drawn: true },
+  niche: { size: [2, 1], body: [1.8, 0.45], drawn: true },
+  bones: { size: [1, 1], body: [0.8, 0.8], back: "none", floor: true, drawn: true },
+  grate: { size: [1, 1], body: [0.9, 0.9], back: "none", floor: true, drawn: true },
 };
 
 /**
@@ -281,6 +289,10 @@ const RECIPES = {
   dining: { cover: 0.3, fill: ["chest", "shelf", "barrel"], steps: [
     { f: "table.long", at: "center", alt: [{ f: "table.square" }] }, { f: "rug", at: "rug", min: 16 },
     { f: "hearth.large", at: "wall", want: "end", alt: [{ f: "hearth" }] }, { f: "wardrobe", at: "wall" }] },
+  // (a crypt: an altar at its far end, tombs in rows down its middle, burial niches along its walls)
+  crypt: { cover: 0.3, fill: ["niche", "niche", "bones"], steps: [{ f: "altar", at: "wall", want: "far-end", centered: true }, { f: "sarcophagus", at: "tables", most: 4 }, { f: "niche", at: "wall", n: 4 }] },
+  // (an attic: what a house keeps out of the way, under its roof)
+  attic: { cover: 0.38, fill: ["crate", "chest", "barrel", "crate"], steps: [{ f: "chest", at: "wall", n: 2 }, { f: "bed.single", at: "wall", want: "away" }, { f: "crate", at: "corner", n: 2 }] },
 };
 
 // Geometry in a building's own frame (x along its main part, y across it), turned back to the map at the end
@@ -418,6 +430,23 @@ const theUse = (use) => `The ${USE_WORDS[use] ?? use ?? "building"}`;
  */
 export const FLOORS = { height: 10, most: 3, corridor: 2.2, stairs: [1, 3], least: [4, 5], sideMin: 2.6 };
 const KEEP_FLOORS = new Set(["keep"]), TOWER_USES = new Set(["watch", "tower"]);
+/** An attic's floor in from the walls under its roof's slope, in squares. */
+export const ATTIC = { eaves: 0.9, least: 0.5 };
+
+/**
+ * An attic's floor (in the building's frame): its ground floor's inside in from its long walls by the eaves, where its
+ * roof comes down too low to stand (its gable ends stand full height), less where its stairs stand nearer those walls;
+ * null when even the least won't clear them.
+ */
+function atticFloor(framePoly, box) {
+  const [x0, y0, x1, y1] = bbOf(framePoly), along = x1 - x0 >= y1 - y0 ? 0 : 1;
+  for (const by of [ATTIC.eaves, 0.7, ATTIC.least]) {
+    const strip = along === 0 ? [[x0 - 1, y0 + by], [x1 + 1, y0 + by], [x1 + 1, y1 - by], [x0 - 1, y1 - by]] : [[x0 + by, y0 - 1], [x1 - by, y0 - 1], [x1 - by, y1 + 1], [x0 + by, y1 + 1]];
+    const ring = intersect([framePoly], [strip]).reduce((a, p) => (!a || area(p) > area(a) ? p : a), null);
+    if (ring && area(ring) >= ROOM.min * ROOM.min && box.every((q) => pointInPolygon(q, ring) || segDistRing(q, ring) < 0.02)) return ring;
+  }
+  return null;
+}
 
 /**
  * How many floors a building has above its ground floor, and whether it has a cellar, by its use and inside floor (a
@@ -752,8 +781,11 @@ export function buildingInteriors(items, seed, notes = []) {
     // small, or that stands on raised or sunken ground, keeps its one floor
     const fr = rng(seed ?? 0, "floors", sh.id);
     const byUse = floorsFor(sh.use, area(inner), fr);
-    const asked = parts.find((b) => b.floors != null)?.floors, askedCellar = parts.find((b) => b.cellar != null)?.cellar;
-    let up = Math.min(FLOORS.most, asked ?? byUse.up), cellar = askedCellar ?? byUse.cellar;
+    const asked = parts.find((b) => b.floors != null)?.floors;
+    // (a crypt under it, or an attic under its roof: a cellar of tombs, a floor more above)
+    const crypt = parts.some((b) => b.crypt), attic = parts.some((b) => b.attic);
+    const askedCellar = crypt || parts.find((b) => b.cellar != null)?.cellar;
+    let up = Math.min(FLOORS.most, (asked ?? byUse.up) + (attic ? 1 : 0)), cellar = askedCellar ?? byUse.cellar;
     const [bx0, by0, bx1, by1] = bbOf(framePoly), short = Math.min(bx1 - bx0, by1 - by0), long = Math.max(bx1 - bx0, by1 - by0);
     const wantsFloors = up > 0 || cellar;
     let stairs = null;
@@ -799,28 +831,38 @@ export function buildingInteriors(items, seed, notes = []) {
     let made = 0, noted = false;
     for (let k = 1; k <= up; k++) {
       const fr2 = rng(seed ?? 0, "interior", sh.id, "floor", k);
-      const want = upperProgram(sh.use, k, up);
-      const kinds = upGiven?.length ? upGiven.map((x) => x.kind) : null;
+      // (its attic: the top floor, under the roof, its floor in from the eaves)
+      const atticHere = attic && k === up;
+      const want = atticHere ? { rooms: sh.use === "mansion" || sh.use === "palace" ? [P("attic", 0.6, "front"), P("bedroom", 0.4)] : [P("attic", 1, "front")] } : upperProgram(sh.use, k, up);
+      const kinds = upGiven?.length && !atticHere ? upGiven.map((x) => x.kind) : null;
       let floorLaid = null, hub = null;
+      const eaves = atticHere ? atticFloor(framePoly, stairs.box) : null;
+      if (atticHere && !eaves) {
+        notes.push({ level: "info", id: main.from ?? main.id, message: `${who}: its roof comes down too low over its stairs for an attic, so it has none.` });
+        break;
+      }
       // (room for a corridor and a room each side, a hair's tolerance for rounding; the stairs in its band)
       const corridorOK = short >= FLOORS.corridor + 2 * FLOORS.sideMin - 0.01 && stairs.inBand !== false;
-      if ((want.corridor || (upGiven && upGiven.length >= 3)) && corridorOK) {
+      if ((want.corridor || (upGiven && upGiven.length >= 3 && !atticHere)) && corridorOK) {
         floorLaid = corridorFloor(framePoly, kinds, want.last ?? null);
         if (floorLaid?.dropped && !noted && (noted = true)) notes.push({ level: "info", id: main.from ?? main.id, message: `${who}: ${floorLaid.dropped} of the rooms asked for upstairs didn't fit along its corridor.` });
         if (floorLaid) hub = floorLaid.rooms.length - 1;
       }
       if (!floorLaid) {
         // (rooms off a landing: the first room meets the stairs, which no inner wall may cross)
-        const prog = upGiven?.length ? upGiven : (want.rooms ?? [P("corridor", 0.3, "front"), P("bedroom", 0.35), P("bedroom", 0.35)]);
+        const prog = upGiven?.length && !atticHere ? upGiven : (want.rooms ?? [P("corridor", 0.3, "front"), P("bedroom", 0.35), P("bedroom", 0.35)]);
         const sb = bbOf(stairs.box);
         const holesUp = [...holes, { axis: 0, a: sb[0] - 0.3, b: sb[2] + 0.3, pos: stairs.at[1] }, { axis: 1, a: sb[1] - 0.3, b: sb[3] + 0.3, pos: stairs.at[0] }];
-        floorLaid = layRooms(framePoly, prog, [{ at: stairs.at, w: 1, u: [-stairs.u[1], stairs.u[0]], side: "front" }], holesUp);
+        floorLaid = layRooms(eaves ?? framePoly, prog, [{ at: stairs.at, w: 1, u: [-stairs.u[1], stairs.u[0]], side: "front" }], holesUp);
         if (!floorLaid.rooms.length) break;
       }
-      const w = wallsOf(floorLaid, ringF, stairs.at, fr2, { hub, noDoor });
+      const w = wallsOf(floorLaid, eaves ?? ringF, stairs.at, fr2, { hub, noDoor });
       // (a corridor's stairs in its band: the room they stand in, kept clear before them)
-      const furn = furnishFloor(w, [], framePoly, fr2, { keep: stairsKeep, openings: stairsOpen });
+      const furn = furnishFloor(w, [], eaves ?? framePoly, fr2, { keep: stairsKeep, openings: stairsOpen });
+      // (an attic's low walls under the eaves stop a walker, not sight: it's only too low there to stand)
+      if (eaves) w.walls.push(...eaves.map((p, j) => ({ type: "rail", a: p, b: eaves[(j + 1) % eaves.length], knee: true })).filter((x) => segDistRing([(x.a[0] + x.b[0]) / 2, (x.a[1] + x.b[1]) / 2], framePoly) > 0.05));
       out(k, w, furn, upperOuter);
+      if (eaves) Object.assign(items[items.length - 1], { attic: true, eaves: eaves.map(toMap) });
       made++;
     }
     up = made;
@@ -829,7 +871,7 @@ export function buildingInteriors(items, seed, notes = []) {
       const fr3 = rng(seed ?? 0, "interior", sh.id, "cellar");
       const cNamed = parts.find((b) => b.cellarRooms)?.cellarRooms;
       const cGiven = cNamed ? programOf(cNamed) : null;
-      const prog = cGiven?.length ? cGiven : cellarProgram(sh.use);
+      const prog = crypt ? [P("crypt", 1, "front")] : cGiven?.length ? cGiven : cellarProgram(sh.use);
       const sb = bbOf(stairs.box);
       const holesC = [{ axis: 0, a: sb[0] - 0.3, b: sb[2] + 0.3, pos: stairs.at[1] }, { axis: 1, a: sb[1] - 0.3, b: sb[3] + 0.3, pos: stairs.at[0] }];
       const cl = layRooms(framePoly, prog, [{ at: stairs.at, w: 1, u: [-stairs.u[1], stairs.u[0]], side: "front" }], holesC);
@@ -837,6 +879,7 @@ export function buildingInteriors(items, seed, notes = []) {
         const w = wallsOf(cl, ringF, stairs.at, fr3);
         const furn = furnishFloor(w, [], framePoly, fr3, { keep: stairsKeep, openings: stairsOpen });
         out(-1, w, furn, sh.walls.map((x) => ({ ...x, type: "wall" })), "stone");
+        if (crypt) Object.assign(items[items.length - 1], { crypt: true });
       } else cellar = false;
     }
     if (up > 0 || cellar) {
@@ -1057,18 +1100,21 @@ function furnish(q, room, openings, buildingPoly, r, out, blocked = []) {
       const c = [(x0 + x1) / 2, (y0 + y1) / 2], cands = [];
       for (let x = x0 + bw / 2; x <= x1 - bw / 2 + 1e-9; x += 0.25) for (let y = y0 + bh / 2; y <= y1 - bh / 2 + 1e-9; y += 0.25) cands.push([x, y]);
       cands.sort((p, q2) => Math.hypot(p[0] - c[0], p[1] - c[1]) - Math.hypot(q2[0] - c[0], q2[1] - c[1]));
-      let any = null;
+      let any = null, many = 0;
       for (const [x, y] of cands) {
+        // (as many as fit, or the most the step says: a crypt's few tombs)
+        if (s.most && many >= s.most) break;
         const w = free(f, x, y, 0), wide = boxAt(x, y, bw + 2 * pad, bh + 2 * pad, [1, 0], [0, 1]);
         if (!fits(w.poly) || placed.some((p) => !FURNITURE[p.f].floor && polygonsOverlap(p.poly, wide))) continue;
         // (turned a quarter only where it fits turned too, with room around it, the stairs kept clear: else lengthwise)
         let rot = r.int(4) * 90;
         if (rot % 180) {
           const w2 = free(f, x, y, rot), wide2 = boxAt(x, y, bh + 2 * pad, bw + 2 * pad, [1, 0], [0, 1]);
-          if (fits(w2.poly) && !placed.some((p) => !FURNITURE[p.f].floor && polygonsOverlap(p.poly, wide2))) { any = put(f, w2); continue; }
+          if (fits(w2.poly) && !placed.some((p) => !FURNITURE[p.f].floor && polygonsOverlap(p.poly, wide2))) { any = put(f, w2); many++; continue; }
           rot -= 90;
         }
         any = put(f, { ...w, rot });
+        many++;
       }
       return any;
     }

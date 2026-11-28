@@ -663,7 +663,7 @@ export function battleLights(layout, sceneX, sceneY, pps, plan) {
   // (a light put out, in a ruin or under a flood, isn't a light on the scene)
   // (and a cave mouth's daylight none at night)
   const night = ["night", "dark"].includes(layout.time);
-  return layout.items.filter((i) => i.kind === "light" && !i.cold && (LIGHTS[i.class] || i.own) && !(night && i.class === "daylight")).map((l) => {
+  return layout.items.filter((i) => i.kind === "light" && !i.cold && (LIGHTS[i.class] || i.own) && !(night && (i.class === "daylight" || i.class === "shaft"))).map((l) => {
     const L = l.own ? ownLight(l.own) : LIGHTS[l.class];
     return {
       x: Math.round(sceneX + l.at[0] * pps), y: Math.round(sceneY + l.at[1] * pps),
@@ -826,6 +826,10 @@ export function floorNames(layout) {
   const ship = items.find((i) => i.kind === "building" && i.shipKind);
   if (ship && shipOnly(1)) names[1] = { cog: "Castles", warship: "Quarterdeck and Forecastle", galley: "Sterncastle" }[ship.shipKind];
   for (const i of ints.filter((x) => x.ship && x.below && shipOnly(x.floor))) names[i.floor] = i.below === "gun" ? "Gun Deck" : "Hold";
+  // (the level below with a sewer, or a crypt; an attic, where every floor at its height is one)
+  if (ints.some((i) => i.floor === -1 && i.below === "sewer")) names[-1] = "Sewers";
+  else if (ints.some((i) => i.floor === -1) && ints.every((i) => i.floor !== -1 || i.crypt || i.below === "crypt")) names[-1] = "Crypt";
+  for (const i of ints.filter((x) => x.attic && ints.every((j) => j.floor !== x.floor || j.attic))) names[i.floor] = "Attic";
   return names;
 }
 
@@ -1060,6 +1064,17 @@ export function battleRoofs(layout, sceneX, sceneY, pps, plan) {
       _floors: [-1],
     });
   }
+  // (a sewer, a crypt's galleries: under the ground, out past every building, as dark as a cellar under one)
+  for (const it of (layout?.items ?? []).filter((i) => i.kind === "interior" && (i.below === "sewer" || i.below === "crypt") && i.rooms?.length)) out.push({
+    name: it.below === "sewer" ? "Sewer" : "Crypt",
+    color: "#3a2e22",
+    shapes: it.rooms.map((r) => ({ type: "polygon", points: pts(r.poly), hole: false })),
+    visibility: CONST.REGION_VISIBILITY.LAYER,
+    behaviors: [{ type: "adjustDarknessLevel", name: it.below === "sewer" ? "Sewer" : "Crypt", system: { mode: globalThis.CONFIG?.RegionBehavior?.dataModels?.adjustDarknessLevel?.MODES?.DARKEN ?? 2, modifier: Math.min(1, INDOOR_DARK + CELLAR_DARK) } }],
+    locked: true,
+    flags: { [MOD]: { built: plan, kind: "cellar" } },
+    _floors: [it.floor ?? -1],
+  });
   return out;
 }
 
@@ -1119,7 +1134,7 @@ export function battleStairs(layout, sceneX, sceneY, pps, plan) {
     if (Array.isArray(st.levels)) floors.push(...st.levels);
     else for (let f = st.floors[0]; f <= st.floors[1]; f++) floors.push(f);
     return {
-      name: "Stairs",
+      name: st.ladder ? "Ladder" : "Stairs",
       color: "#c8a060",
       shapes: [{ type: "polygon", points: pts(st.box), hole: false }],
       visibility: CONST.REGION_VISIBILITY.LAYER,

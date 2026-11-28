@@ -7,6 +7,7 @@ import { bbox, distanceToPath, pointInPolygon } from "../../geom.mjs";
 import { castleWorks } from "../castle.mjs";
 import { towerWorks } from "../tower.mjs";
 import { shipWorks } from "../ship.mjs";
+import { belowWorks } from "../below.mjs";
 import { fordDetail } from "../crossings.mjs";
 import { flankZones, fallFlow, waterBand, ICE } from "../terrain.mjs";
 import { difference } from "../../lots/poly.mjs";
@@ -160,6 +161,8 @@ export function tidyUp(ctx) {
     // (a street map's stalls, carts, goods, awnings, signs, steps and gutters)
     streetDressing(items, plan.features.filter((f) => f.type === "district"), W, H, plan.seed);
     buildingInteriors(items, plan.seed, notes);
+    // (what's under the map: a street's sewer, a temple's crypt reaching out past its walls)
+    belowWorks(items, W, H, plan.seed, notes);
     // (the words it doesn't know in a building's Upstairs rooms and Cellar rooms too)
     for (const b of items.filter((i) => i.kind === "building" && (i.upstairs || i.cellarRooms) && (i.main || i.id === i.from))) for (const [field, what] of [["upstairs", "upstairs rooms"], ["cellarRooms", "cellar rooms"]]) {
       const unknown = b[field] ? parseRooms(b[field]).unknown : [];

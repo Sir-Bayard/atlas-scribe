@@ -4,7 +4,7 @@
  * cliff, in summer, littered with trees, stumps and logs" reads as a wilderness with a cliff, in summer, trees thick,
  * stumps and logs lots. Room words go into the building's Rooms, a cellar and floors above into its own. Pure.
  */
-import { BRIEF_LABELS, SITE_LACKS } from "./brief.mjs";
+import { BRIEF_LABELS, SITE_LACKS, belowFits, normalizeBrief } from "./brief.mjs";
 
 /** Words for each choice (single words or phrases, lowercase; a word's plural and -y forms are matched too). */
 const WORDS = {
@@ -14,7 +14,7 @@ const WORDS = {
   state: { ruined: ["ruined", "in ruins", "derelict", "crumbling"], burned: ["burned", "burned out", "burned down", "after a fire", "fire-gutted"], flooded: ["flooded", "floodwater", "under water"], deep: ["deep flood", "deeply flooded", "deep floodwater"], market: ["market day", "fair day", "busy market"], quiet: ["quiet day", "quiet street", "shuttered", "shops shut", "market closed"] },
   ground: { forest: ["forest", "woods", "woodland", "wooded", "jungle"], clearing: ["clearing", "glade"], open: ["open ground", "open country", "field", "fields", "meadow", "meadows", "plain", "plains", "grassland", "countryside"], hills: ["hills", "hilly", "hillside", "hilltop"] },
   features: { road: ["road", "path", "track", "trail", "highway", "lane", "roadside"], sunken: ["sunken road", "sunken lane", "sunken track", "sunken path", "sunken way", "holloway"], stream: ["stream", "creek", "brook", "river"], pond: ["pond", "lake", "pool"], cliff: ["cliff", "cliffs", "cliffside", "ledge", "bluff", "escarpment", "precipice"], sheer: ["sheer cliff", "sheer cliffs", "sheer drop", "sheer face", "unclimbable cliff", "cliff with no way up"], rise: ["rise", "hill", "knoll", "mound", "hillock", "ridge"], hollow: ["hollow", "dip", "ravine", "gully", "depression", "sinkhole", "pit"] },
-  use: { inn: ["inn", "tavern", "alehouse", "roadhouse", "pub"], farmstead: ["farm", "farmstead", "farmhouse", "homestead"], shrine: ["shrine", "chapel", "temple"], smithy: ["smithy", "forge", "blacksmith", "smith"], watchtower: ["watchtower", "tower", "outpost", "lookout"] },
+  use: { inn: ["inn", "tavern", "alehouse", "roadhouse", "pub"], farmstead: ["manor farm", "farm", "farmstead", "farmhouse", "homestead"], shrine: ["shrine", "chapel", "temple"], smithy: ["smithy", "forge", "blacksmith", "smith"], watchtower: ["watchtower", "tower", "outpost", "lookout"], manor: ["manor house", "manor", "country house"] },
   place: { hamlet: ["hamlet"], village: ["village"], town: ["town"], city: ["city"] },
   quarter: { market: ["market", "marketplace", "bazaar"], merchants: ["merchants", "merchant"], crafts: ["crafts", "craftsmen", "artisans", "workshops"], docks: ["docks", "harbor", "wharf", "waterfront", "port"], nobles: ["nobles", "noble", "rich", "wealthy", "estates"], temple: ["temple", "temples", "cathedral"], poor: ["poor", "slum", "slums", "squalid"], garrison: ["garrison", "barracks"] },
   camp: { caravan: ["caravan", "wagons", "wagon"], soldiers: ["soldiers", "army", "military", "troops", "mercenaries", "warband", "legion"], campsite: ["campsite", "campfire"] },
@@ -210,6 +210,13 @@ export function readDescription(text = "") {
     if (o) { brief.underground = { ...(brief.underground ?? {}), openness: o }; mark(["tight", "cramped", "narrow", "twisting", "wide", "vast", "huge", "open caverns", "wide open", "great caverns"]); chip("underground.openness", o, BRIEF_LABELS.openness[o]); }
   }
   if (brief.site === "dungeon" && mentions(["wide corridors", "wide halls", "broad corridors"])) { brief.underground = { ...(brief.underground ?? {}), corridors: "wide" }; mark(["wide corridors", "wide halls", "broad corridors", "corridors", "halls"]); chip("underground.corridors", "wide", BRIEF_LABELS.corridors.wide); }
+  // (what's under it: a street's sewers, a building's crypt or attic; not "no sewers")
+  if (brief.site === "street" || brief.site === "roadside") {
+    const SEWER = ["sewer", "sewers", "storm drains"], UNDER = ["crypt", "crypts", "undercroft", "burial vault", "attic", "attics", "garret"];
+    const sew = SEWER.some((w) => said(w).length), bld = UNDER.some((w) => said(w).length);
+    const v = sew && bld ? "both" : sew ? "sewers" : bld ? "building" : null;
+    if (v) { brief.below = v; mark([...SEWER, ...UNDER, "below", "beneath", "under the street", "under the streets", "underneath"]); chip("below", v, BRIEF_LABELS.below[v]); }
+  }
   const skipped = [];
   // (a ship's kind and where it lies)
   if (brief.site === "ship") {
@@ -413,6 +420,8 @@ export function readDescription(text = "") {
   for (const f of floorsSaid) {
     // (a tower's floors are read with it, above; its cellar comes with what it's for)
     if (brief.site === "tower") { if (f.what === "cellar") skipped.push({ label: f.label, why: "A tower's cellar comes with what it's for (a wizard's or a prison's has one)" }); continue; }
+    // (a street's attic asked for as what's below its notable building, kept below: not a floor left out)
+    if (brief.site === "street" && (brief.below === "building" || brief.below === "both") && /\b(?:attics?|garret)\b/.test(f.text ?? f.label) && belowFits(normalizeBrief(brief)).building) continue;
     if (brief.site !== "roadside") { skipped.push({ label: f.label, why: brief.site === "castle" ? "A castle's keep, towers and gatehouse have their floors and the keep its cellar already" : "A cellar or floors above go with a building: pick a building by a road" }); continue; }
     const t = f.text;
     const count = (re) => { const m = t.match(re); return m ? (/^\d+$/.test(m[1]) ? Number(m[1]) : NUMBERS[m[1]] ?? null) : null; };
@@ -452,6 +461,20 @@ export function readDescription(text = "") {
     const w = m[0], at = m.index, end = at + w.length;
     if (STOP.has(w) || w.length < 3 || NUMBERS[w] || used.some(([s, e]) => at >= s && end <= e)) continue;
     if (!unknown.includes(w)) unknown.push(w);
+  }
+  // (what's below kept to what its site can have: an inn's attic is just a floor above, a village street has no sewer)
+  if (brief.below) {
+    const fits = belowFits(normalizeBrief(brief));
+    const sew = (brief.below === "sewers" || brief.below === "both") && fits.sewers, bld = (brief.below === "building" || brief.below === "both") && fits.building;
+    const v = sew && bld ? "both" : sew ? "sewers" : bld ? "building" : null;
+    if ((brief.below === "sewers" || brief.below === "both") && !fits.sewers) skipped.push({ label: "Sewers", why: "Sewers are under a town's or a city's street" });
+    chips.splice(0, chips.length, ...chips.filter((c) => c.key !== "below"));
+    if (v) { brief.below = v; chip("below", v, BRIEF_LABELS.below[v]); } else delete brief.below;
+  }
+  // (a manor's attic asked for is its attic, a floor more on its own: not also a floor above said)
+  if (brief.building?.use === "manor" && (brief.below === "building" || brief.below === "both") && brief.building.floors === 1 && /\b(?:attics?|garret|loft)\b/.test(lower) && !/\b(?:upstairs|upper floors?|second floor|first floor|floors?|stor(?:y|ey|ies|eys))\b/.test(lower)) {
+    delete brief.building.floors;
+    chips.splice(0, chips.length, ...chips.filter((c) => c.key !== "building.floors"));
   }
   return { brief, chips, later: later.map(({ label }) => ({ label })), skipped, unknown: unknown.slice(0, 8) };
 }

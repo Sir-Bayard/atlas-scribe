@@ -1082,6 +1082,29 @@ function brushOf(ctx) {
         fill((k) => { poly(k, [at(-aw / 2, -ah / 2), at(0.1, -ah / 2), at(0.1, ah / 2), at(-aw / 2, ah / 2)]); k.fill(); }, "rgb(96,70,44)");
         fill((k) => { k.lineCap = "round"; k.lineWidth = 0.3 * pp; k.beginPath(); k.moveTo(X(at(-aw / 2 + 0.15, 0)[0]), Y(at(-aw / 2 + 0.15, 0)[1])); k.lineTo(X(at(aw / 2, 0)[0]), Y(at(aw / 2, 0)[1])); k.stroke(); }, "rgb(52,54,58)");
         fill((k) => { circ(k, at(aw / 2, 0), 0.12); k.fill(); }, "rgb(24,24,26)");
+      } else if (f.f === "sarcophagus") {
+        // (a stone coffin on a step, its lid's carved figure faint, a darker rim)
+        soft((k) => { poly(k, rectAt(f.x + SHADOW[0] * 0.14, f.y + SHADOW[1] * 0.14, aw, ah, f.rot)); k.fill(); }, "rgb(16,24,40)", { blur: 0.12, alpha: 0.55 });
+        if (f.tomb) fill((k) => { poly(k, rectAt(f.x, f.y, aw + 0.6, ah + 0.6, f.rot)); k.fill(); }, "rgb(92,86,78)");
+        fill((k) => { poly(k, rectAt(f.x, f.y, aw, ah, f.rot)); k.fill(); }, "rgb(150,142,128)");
+        fill((k) => { poly(k, rectAt(f.x, f.y, aw - 0.18, ah - 0.18, f.rot)); k.fill(); }, "rgb(176,168,152)");
+        fill((k) => { circ(k, at(0, -ah * 0.3), 0.16); k.fill(); poly(k, [at(-0.18, -ah * 0.18), at(0.18, -ah * 0.18), at(0.12, ah * 0.36), at(-0.12, ah * 0.36)]); k.fill(); }, "rgba(120,112,98,0.8)");
+        fill((k) => { k.lineWidth = 0.05 * pp; poly(k, rectAt(f.x, f.y, aw, ah, f.rot)); k.stroke(); }, "rgba(40,36,30,0.9)");
+      } else if (f.f === "niche") {
+        // (a burial niche cut in the wall behind it: its dark opening, a shroud or bones on its shelf)
+        fill((k) => { poly(k, rectAt(f.x, f.y, aw, ah, f.rot)); k.fill(); }, "rgb(26,22,18)");
+        fill((k) => { poly(k, [at(-aw / 2 + 0.2, -0.1), at(aw / 2 - 0.2, -0.1), at(aw / 2 - 0.3, 0.12), at(-aw / 2 + 0.3, 0.12)]); k.fill(); }, (f.variant ?? 0) % 2 ? "rgb(200,190,168)" : "rgb(170,160,140)");
+        fill((k) => { k.lineWidth = 0.04 * pp; poly(k, rectAt(f.x, f.y, aw, ah, f.rot)); k.stroke(); }, "rgba(120,110,96,0.9)");
+      } else if (f.f === "bones") {
+        // (a heap of bones and skulls)
+        let st = Math.abs(Math.round(f.x * 131 + f.y * 17) + (f.variant ?? 0)) % 2147483647 || 7;
+        const rr = () => (st = (st * 48271) % 2147483647) / 2147483647;
+        fill((k) => { k.lineCap = "round"; k.lineWidth = 0.07 * pp; for (let i = 0; i < 9; i++) { const t = rr() * 2 * Math.PI, d = rr() * aw * 0.35, p = [c[0] + Math.cos(t) * d, c[1] + Math.sin(t) * d], b2 = rr() * 2 * Math.PI, L2 = 0.18 + rr() * 0.16; k.beginPath(); k.moveTo(X(p[0] - Math.cos(b2) * L2), Y(p[1] - Math.sin(b2) * L2)); k.lineTo(X(p[0] + Math.cos(b2) * L2), Y(p[1] + Math.sin(b2) * L2)); k.stroke(); } }, "rgb(214,204,180)");
+        fill((k) => { for (let i = 0; i < 3; i++) { const t = rr() * 2 * Math.PI, d = rr() * aw * 0.25; circ(k, [c[0] + Math.cos(t) * d, c[1] + Math.sin(t) * d], 0.1); k.fill(); } }, "rgb(226,218,196)");
+      } else if (f.f === "grate") {
+        // (a drain's iron grate)
+        fill((k) => { poly(k, rectAt(f.x, f.y, aw, ah, f.rot)); k.fill(); }, "rgb(24,24,22)");
+        fill((k) => { k.lineWidth = 0.06 * pp; for (let t = -0.3; t <= 0.31; t += 0.15) { const p0 = at(t, -ah / 2), p1 = at(t, ah / 2); k.beginPath(); k.moveTo(X(p0[0]), Y(p0[1])); k.lineTo(X(p1[0]), Y(p1[1])); k.stroke(); } poly(k, rectAt(f.x, f.y, aw, ah, f.rot)); k.stroke(); }, "rgb(88,84,78)");
       } else if (f.f === "telescope") {
         // (its tripod's legs, then its tube, brass at the eyepiece and the lens)
         fill((k) => { k.lineWidth = 0.06 * pp; for (const t of [0.3, 2.4, 4.5]) { k.beginPath(); k.moveTo(X(c[0]), Y(c[1])); k.lineTo(X(c[0] + Math.cos(a + t) * 0.45), Y(c[1] + Math.sin(a + t) * 0.45)); k.stroke(); } }, "rgb(70,50,30)");
@@ -1230,6 +1253,58 @@ function brushOf(ctx) {
 
 
   /**
+   * A place under the map on the level below: a sewer (its flagged walkways, its channel of foul water between curbs,
+   * stone walls, drains, its manholes' ladders with daylight down them) or a crypt's galleries (flagstones, worn,
+   * stone walls, its niches, tomb and bones).
+   */
+  function belowFloor(it) {
+    const polys = it.rooms.map((r) => r.poly), box = boxAround(polys.map(bboxOf), 1);
+    if (!meets(box, 1)) return;
+    for (const r of it.rooms) fill((k) => { poly(k, r.poly); k.fill(); }, tex("floor.stone", it.below === "crypt" ? 2 : 3, 0));
+    // (damp and grime: darker toward the walls, mottled)
+    soft((k) => { for (const q of polys) { poly(k, q); k.fill(); } }, it.below === "sewer" ? "rgb(40,44,30)" : "rgb(30,26,20)", { noise: noiseMask(`below-${it.id}`, 1.6, 0.25, 0.4), alpha: 0.35, box });
+    soft((k) => { k.lineWidth = 0.9 * pp; for (const w of it.walls) { k.beginPath(); k.moveTo(X(w.a[0]), Y(w.a[1])); k.lineTo(X(w.b[0]), Y(w.b[1])); k.stroke(); } }, "rgb(8,8,6)", { blur: 0.3, alpha: 0.55, box });
+    if (it.below === "sewer" && it.channel?.length) {
+      // (the channel: murky water, a scum of lighter streaks along it, its curbs' stone edges)
+      fill((k) => { for (const c of it.channel) { poly(k, c); k.fill(); } }, "rgb(38,46,34)");
+      soft((k) => { for (const c of it.channel) { poly(k, c); k.fill(); } }, "rgb(92,104,70)", { noise: noiseMask(`sewer-scum-${it.id}`, 0.9, 0.55, 0.3), alpha: 0.45, box });
+      fill((k) => { k.lineWidth = 0.1 * pp; for (const c of it.channel) { poly(k, c); k.stroke(); } }, "rgba(132,124,104,0.9)");
+      fill((k) => { k.lineWidth = 0.04 * pp; for (const c of it.channel) { poly(k, c); k.stroke(); } }, "rgba(20,20,16,0.8)");
+    }
+    // (its walls: stone, its art where there is some, else a sewer's ruddier than a crypt's)
+    const im = art(`wall.${it.material}`, 0);
+    for (const w of it.walls.filter((x) => x.type === "wall")) {
+      if (im) strip(im, w.a, w.b, 0, 0, 0, { width: it.thickness });
+      else fill((k) => stroke(k, [w.a, w.b], it.thickness, "butt"), it.below === "sewer" ? "rgb(112,74,58)" : "rgb(104,96,84)");
+    }
+    drawnPieces(it.furniture);
+    // (a manhole's ladder up its shaft, daylight falling down it)
+    for (const st of items("stairs").filter((x) => x.manhole && meets(bboxOf(x.box), 1))) {
+      if (!["night", "dark"].includes(L.time)) soft((k) => { k.beginPath(); k.arc(X(st.at[0]), Y(st.at[1]), 1.1 * pp, 0, 2 * Math.PI); k.fill(); }, "rgb(255,246,220)", { blur: 0.5, alpha: 0.35 });
+      const a = (st.rot * Math.PI) / 180, u = [Math.cos(a), Math.sin(a)], v = [-u[1], u[0]], at = (s2, t) => [st.at[0] + u[0] * s2 + v[0] * t, st.at[1] + u[1] * s2 + v[1] * t];
+      fill((k) => { k.lineWidth = 0.08 * pp; for (const t of [-0.28, 0.28]) { const p0 = at(-0.45, t), p1 = at(0.45, t); k.beginPath(); k.moveTo(X(p0[0]), Y(p0[1])); k.lineTo(X(p1[0]), Y(p1[1])); k.stroke(); } }, "rgb(70,62,56)");
+      fill((k) => { k.lineWidth = 0.06 * pp; for (let s2 = -0.36; s2 <= 0.37; s2 += 0.24) { const p0 = at(s2, -0.28), p1 = at(s2, 0.28); k.beginPath(); k.moveTo(X(p0[0]), Y(p0[1])); k.lineTo(X(p1[0]), Y(p1[1])); k.stroke(); } }, "rgb(96,88,80)");
+    }
+  }
+  /**
+   * An attic's eaves: past its floor's low walls, the underside of its roof sloping down to the outer walls, dark, its
+   * rafters across, and the low wall's line.
+   */
+  function atticEaves(it, mine, rot) {
+    const band = (k) => { k.beginPath(); for (const { f: fp } of mine) sub(k, fp); sub(k, it.eaves); };
+    const bx = boxAround(mine.map((x) => x.bb), 0.5);
+    fill((k) => { band(k); k.fill("evenodd"); }, "rgba(34,26,20,0.72)");
+    // (rafters: across the long way, a square apart)
+    const a = (rot * Math.PI) / 180, [x0, y0, x1, y1] = bx, cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, R = Math.hypot(x1 - x0, y1 - y0) / 2 + 1;
+    const [ex0, ey0, ex1, ey1] = bboxOf(it.eaves), longX = Math.abs(Math.cos(a)) >= Math.abs(Math.sin(a)) ? (ex1 - ex0 >= ey1 - ey0) : (ex1 - ex0 < ey1 - ey0);
+    const u = longX ? [Math.cos(a), Math.sin(a)] : [-Math.sin(a), Math.cos(a)], v = [-u[1], u[0]];
+    g.save(); band(g); g.clip("evenodd");
+    fill((k) => { k.lineWidth = 0.14 * pp; for (let t = -R; t <= R; t += 1) { const p0 = [cx + u[0] * t - v[0] * R, cy + u[1] * t - v[1] * R], p1 = [cx + u[0] * t + v[0] * R, cy + u[1] * t + v[1] * R]; k.beginPath(); k.moveTo(X(p0[0]), Y(p0[1])); k.lineTo(X(p1[0]), Y(p1[1])); k.stroke(); } }, "rgba(110,78,48,0.85)");
+    g.restore();
+    fill((k) => { k.lineWidth = 0.1 * pp; for (const w of it.walls.filter((x) => x.knee)) { k.beginPath(); k.moveTo(X(w.a[0]), Y(w.a[1])); k.lineTo(X(w.b[0]), Y(w.b[1])); k.stroke(); } }, "rgba(70,50,32,0.95)");
+  }
+
+  /**
    * A floor above or below the ground (1 and up, -1 a cellar) as a level of its own: empty but for the buildings with
    * that floor (a cellar dark rock all around), each with its floors, a shadow inside its walls and, from above, on
    * the ground below; its walls between rooms and its outer walls with windows (a cellar's stone, with none).
@@ -1251,6 +1326,7 @@ function brushOf(ctx) {
     }
     for (const it of its) {
       if (it.ship) { shipFloor(it, f); continue; }
+      if (it.below) { belowFloor(it); continue; }
       const mine = feet.filter(({ b }) => (b.group ?? b.id) === it.group);
       const b = mine[0]?.b, rot = b?.rot ?? 0, woodV = b ? Math.round(b.cx * 3 + b.cy) + 7 * f : 0;
       const box = boxAround(mine.map((x) => x.bb), 1);
@@ -1269,11 +1345,14 @@ function brushOf(ctx) {
         if (r.outside && r.kind !== "gallery") fill((k) => { k.lineWidth = 0.06 * pp; poly(k, r.poly); k.stroke(); }, "rgba(30,24,18,0.6)");
       }
       soft((k) => { k.lineWidth = 0.8 * pp; k.lineJoin = "miter"; for (const { f: fp } of mine) { poly(k, fp); k.stroke(); } }, "rgb(10,12,18)", { blur: 0.25, alpha: f < 0 ? 0.5 : 0.35, box });
+      if (it.attic && Array.isArray(it.eaves)) atticEaves(it, mine, rot);
       const im = art(`wall.${it.material}`, 0);
       if (!it.tower) for (const w of it.walls.filter((x) => x.type === "wall" && !x.join)) {
         if (im) strip(im, w.a, w.b, 0, 0, 0, { width: it.thickness });
         else fill((k) => stroke(k, [w.a, w.b], it.thickness, "butt"), "rgb(110,96,78)");
       }
+      // (a crypt's tombs, niches and bones, painted on its floor)
+      if (!it.tower) drawnPieces(it.furniture, woodV);
       const sh = items("shell").find((x) => x.group === it.group);
       // (a tower's floor: its pieces, its railings and bars, and its top's own walls: a roof's battlements, a lantern's
       // glass, else its masonry with its doors, slits, arches or breaches)
@@ -3150,7 +3229,7 @@ function glowPass(brush, floor = 0) {
   // (a plan's own light by its own numbers; on a floor above or below, that floor's lights only)
   const lightOf = (l) => (l.class === "plan" ? { color: "#ffc56b", dim: 20, ...(l.own ?? {}) } : LIGHTS[l.class]);
   // (a light put out, in a ruin or under a flood, glows no more)
-  const lights = items("light").filter((l) => !l.cold && (l.floor ?? 0) === floor && Array.isArray(l.at) && lightOf(l) && (!lightOf(l).dark || dark) && !(l.class === "daylight" && ["night", "dark"].includes(L.time)));
+  const lights = items("light").filter((l) => !l.cold && (l.floor ?? 0) === floor && Array.isArray(l.at) && lightOf(l) && (!lightOf(l).dark || dark) && !((l.class === "daylight" || l.class === "shaft") && ["night", "dark"].includes(L.time)));
   for (const l of lights) {
     const D = lightOf(l), r = Math.max(0.6, ((D.dim ?? 20) / 5) * GLOW.reach), [x, y] = l.at;
     if (!meets([x, y, x, y], r + 0.5)) continue;

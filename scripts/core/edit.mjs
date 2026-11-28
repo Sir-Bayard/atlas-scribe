@@ -42,6 +42,7 @@ export const FIELD_TEXT = {
   "road.surface": { label: "Surface", names: { dirt: "dirt", slush: "slush", snow: "snow", trodden: "trodden earth", cobble: "cobbles", gravel: "gravel", grass: "grass", mud: "mud", flagstone: "flagstones", setts: "square setts", herringbone: "herringbone brick", brick: "brick", tiles: "stone tiles" } },
   "road.ruts": { label: "Cart ruts", help: "Two worn ruts along the middle" },
   "road.straight": { label: "Straight", help: "Straight lines between its points instead of a smooth curve through them" },
+  "road.sewer": { label: "Sewer Below", help: "On a battle map: a sewer under it on the level below (the cellars' level), a channel of water between walkways, manholes in the road with ladders down, cellars close by broken through to it", more: true },
   "road.sunken": { label: "Sunken", help: "On a battle map: how many feet below the ground either side it runs, in a cut with a bank each side (a cliff past 5 ft)", auto: "at the ground's level", more: true },
 
   "water.width": { label: "Width", help: "How wide it is at its first point, in feet" },
@@ -73,6 +74,8 @@ export const FIELD_TEXT = {
   "building.use": { label: "Use", names: USE_NAMES, help: "What it's for: a notable use (an inn, a temple, a trade) gets a hidden label on the scene, for the GM", auto: "a house" },
   "building.rooms": { label: "Rooms", help: "Its rooms on a battle map, in words: \"common room with stage, kitchen, 2 bedrooms, storeroom\". The first meets the front door. Empty: rooms by its use", auto: "rooms by its use" },
   "building.floors": { label: "Floors above", help: "How many floors it has above the ground floor on a battle map, each a level of the scene (0 to 3; a tower of its own 2 to 7). Empty: by its use (an inn's guest floor, a keep's two, a big house's now and then)", auto: "by its use" },
+  "building.crypt": { label: "Crypt", help: "On a battle map, a temple's or shrine's crypt: its cellar a hall of tombs and burial niches, and through a door in its wall a gallery of niches, an ossuary and a tomb reaching out under the ground around it", more: true },
+  "building.attic": { label: "Attic", help: "On a battle map: a floor more above, under its roof, its floor in from the eaves where the roof comes down too low to stand", more: true },
   "building.cellar": { label: "Cellar", kind: "tristate", help: "Whether it has a cellar under it on a battle map, a level of its own. Empty: by its use (an inn's, a mansion's, a keep's)", auto: "by its use" },
   "building.upstairs": { label: "Upstairs rooms", help: "The rooms of each floor above, in words: \"7 bedrooms\". Three or more are laid off a corridor. Empty: by its use", auto: "by its use", more: true },
   "building.cellarRooms": { label: "Cellar rooms", help: "The cellar's rooms, in words: \"cellar, storeroom\". Empty: by its use", auto: "by its use", more: true },

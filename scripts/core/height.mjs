@@ -170,6 +170,11 @@ export function heightRegions(layout) {
       out.push({ kind, name: kind === "deep" ? "Floodwater (Deep, Swim)" : "Floodwater (Shallow)", polys: rects.map(([x0, y0, x1, y1]) => ({ points: [[x0, y0], [x1, y0], [x1, y1], [x0, y1]], hole: false })), squares: rects, top: f.depth ?? 0, cost: kind === "deep" ? COST.deep : COST.shallow, ...fl });
     }
   }
+  // A sewer's channel, on the level below: shallow, foul water to wade (difficult terrain)
+  for (const it of items.filter((i) => i.kind === "interior" && i.below === "sewer" && Array.isArray(i.channel) && i.channel.length)) {
+    const polys = withHoles(it.channel);
+    if (polys.length) out.push({ kind: "shallow", name: "Sewer Water (Shallow)", polys, top: 0, cost: COST.shallow, floor: it.floor ?? -1 });
+  }
   // Rough ground: each square a bush, a fern or loose rock stands on, as difficult terrain (on the ground's level there,
   // a dungeon's deeper level's on its own floor)
   const rough = new Map();

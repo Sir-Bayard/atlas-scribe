@@ -73,6 +73,8 @@ export const TYPES = {
       // (on a battle map: the road runs in a cut this many feet below the ground either side, a holloway or sunken
       // lane, its banks a cliff past 5 ft; its faces lie outside its width)
       sunken: num(null, { unit: "ft", min: 1, max: 60 }),
+      // (on a battle map: a sewer under it, on the level below with the cellars, manholes down to it)
+      sewer: bool(false),
     },
   },
   water: {
@@ -166,6 +168,9 @@ export const TYPES = {
       cellar: { kind: "boolean", default: null },
       upstairs: str(), // the rooms of each floor above, in words ("7 bedrooms"); else by its use
       cellarRooms: str(), // the cellar's rooms, in words ("cellar, storeroom"); else by its use
+      // (a temple's crypt under it, reaching out past its walls; an attic under its roof, a floor more above)
+      crypt: bool(false),
+      attic: bool(false),
       // A pinned generated building keeps how it was drawn: where its chimney stands ({ u, v, variant }), the ends
       // that run into another roof (join) and the hips that start in from a corner (cut)
       subject: bool(false), // a street map's subject building, in full while its neighbors stand as roofs only

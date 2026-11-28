@@ -37,6 +37,8 @@ export const LIGHTS = {
   fungus: { bright: 0, dim: 15, color: "#7dffb2", alpha: 0.35, animation: { type: "pulse", speed: 1, intensity: 2 } },
   crystal: { bright: 5, dim: 15, color: "#a98bff", alpha: 0.4, animation: { type: "pulse", speed: 2, intensity: 2 } },
   daylight: { bright: 20, dim: 40, color: "#fff1d6", alpha: 0.2, animation: { type: null, speed: 5, intensity: 5 } },
+  // (daylight down a manhole's shaft into a sewer)
+  shaft: { bright: 0, dim: 10, color: "#fff1d6", alpha: 0.2, animation: { type: null, speed: 5, intensity: 5 } },
   // (a lighthouse's great lamp, seen far out to sea)
   beacon: { bright: 30, dim: 90, color: "#ffe2a0", alpha: 0.45, animation: { type: "torch", speed: 1, intensity: 1 } },
   "hearth.large": { bright: 15, dim: 30, color: "#ff9b50", alpha: 0.35, animation: { type: "flame", speed: 2, intensity: 3 } },
@@ -176,7 +178,8 @@ export function lightsOf(items, seed, { size = null } = {}) {
         add("lamp", it.from ?? it.id, q, piece("lamp.table", q[0], q[1], 0, r.int(8)));
       }
     }
-    if (onFloor) for (const [q, rot] of floorLanterns(it, stairBoxes)) add("lantern-indoor", it.from ?? it.id, q, piece("lantern.wall", q[0], q[1], rot, r.int(8)));
+    // (no lanterns hung in a sewer or a crypt's galleries: they're dark but for what's brought)
+    if (onFloor && it.below !== "sewer" && it.below !== "crypt") for (const [q, rot] of floorLanterns(it, stairBoxes)) add("lantern-indoor", it.from ?? it.id, q, piece("lantern.wall", q[0], q[1], rot, r.int(8)));
   }
 
   onFloor = 0;

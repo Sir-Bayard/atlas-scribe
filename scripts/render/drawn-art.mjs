@@ -710,6 +710,16 @@ function wagon(L, r, w, h) {
     }
   });
 }
+/** A manhole: an iron cover in the street, a ring cast around it and slots to lift it by. */
+function manhole(L, r) {
+  return sprite(1, 1, (g, w) => {
+    finish(g, L, circle(g, w / 2, w / 2, w * 0.4), L.ink ? "#cfcabd" : "#3e3c38");
+    g.strokeStyle = L.ink ?? "#6a665e"; g.lineWidth = 3;
+    g.beginPath(); g.arc(w / 2, w / 2, w * 0.3, 0, 7); g.stroke();
+    for (let k = 0; k < 4; k++) { const a = (k * Math.PI) / 2 + 0.4; g.beginPath(); g.moveTo(w / 2 + Math.cos(a) * w * 0.08, w / 2 + Math.sin(a) * w * 0.08); g.lineTo(w / 2 + Math.cos(a) * w * 0.26, w / 2 + Math.sin(a) * w * 0.26); g.stroke(); }
+    g.fillStyle = L.ink ?? "#141412"; for (const dx of [-0.12, 0.12]) { g.fillRect(w / 2 + dx * w - w * 0.03, w / 2 - w * 0.015, w * 0.06, w * 0.03); }
+  });
+}
 /** A well: a ring of stones round dark water. */
 function well(L, r) {
   return sprite(2, 2, (g, w) => {
@@ -1144,7 +1154,7 @@ function drawOne(role, variant, look) {
     if (b === "rock") return rock(L, r, w ? 0.7 : 0.55, w ? 1 : 2); if (b === "boulder") return rock(L, r, 0.85); if (b === "log") return log(L, r, w);
     if (b === "stump") return stump(L, r, w ? 1 : 4); if (b === "fern") return fern(L, r, s);
     if (b === "branch") return litter(L, r, b, s, [1, 2]); if (b === "roots") return litter(L, r, b, s, [3, 3]); if (b === "leaves") return litter(L, r, b, s, [2, 2]);
-    if (b === "barrel") return barrel(L, r); if (b === "crate") return crate(L, r); if (b === "well") return well(L, r);
+    if (b === "barrel") return barrel(L, r); if (b === "crate") return crate(L, r); if (b === "well") return well(L, r); if (b === "manhole") return manhole(L, r);
     if (b === "horse" || b === "mule" || b === "ox") return animal(L, r, b);
     if (b === "wagon") return wagon(L, r, 3, 6); if (b === "cart") return wagon(L, r, 2, 3); if (b === "hay") return hay(L, r, 2, 1);
     if (b === "tent") return tent(L, r); if (b === "bedroll") return bedroll(L, r); if (b === "fountain") return fountain(L, r); if (b === "statue") return statue(L, r);

@@ -72,6 +72,8 @@ export function fixedFeatures(ctx) {
       // (its floors above and cellar on a battle map, and their rooms, as its plan gives them)
       ...(b.floors != null ? { floors: b.floors } : {}), ...(b.cellar != null ? { cellar: b.cellar } : {}),
       ...(b.upstairs ? { upstairs: b.upstairs } : {}), ...(b.cellarRooms ? { cellarRooms: b.cellarRooms } : {}),
+      // (a temple's crypt under it, an attic under its roof: built with its floors)
+      ...(battle && b.crypt ? { crypt: true } : {}), ...(battle && b.attic ? { attic: true } : {}),
       // (a battle map's castle works: a wall's tower or gatehouse, built by castle.mjs; a gatehouse's passage across)
       ...(b.works ? { works: b.works } : {}), ...(b.passage ? { passage: b.passage } : {}),
       // (a tower of its own, built by tower.mjs: what it's for, its top, a balcony's floor, an outside stair, the floors
@@ -136,7 +138,7 @@ export function fixedFeatures(ctx) {
     switch (f.type) {
       case "road": {
         const width = ft(f.width);
-        const item = { kind: "way", id: f.id, from: f.id, class: f.class, path: f.path, width, surface: f.surface, ruts: !!f.ruts };
+        const item = { kind: "way", id: f.id, from: f.id, class: f.class, path: f.path, width, surface: f.surface, ruts: !!f.ruts, ...(battle && f.sewer ? { sewer: true } : {}) };
         items.push(item);
         ways.push(item);
         space.ways.push({ path: f.path, clear: width / 2 + (f.class === "highway" ? 0.05 : -0.05), owner: null });

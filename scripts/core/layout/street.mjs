@@ -34,7 +34,7 @@ export const DRESSING = {
 };
 
 /** Each piece's room on the ground, as a radius in squares (a long piece's half length). */
-const ROOM = { crate: 0.5, barrel: 0.38, sacks: 0.5, pots: 0.4, planks: 0.9, firewood: 0.6, rack: 0.7, cogs: 0.45, cart: 1.1, wagon: 1.5, stall: 0.8, "stall-long": 1.25, trough: 0.7 };
+export const PROP_ROOM = { crate: 0.5, barrel: 0.38, sacks: 0.5, pots: 0.4, planks: 0.9, firewood: 0.6, rack: 0.7, cogs: 0.45, cart: 1.1, wagon: 1.5, stall: 0.8, "stall-long": 1.25, trough: 0.7 };
 
 /** The uses that hang out a sign; an awning's colors (cloth, and its stripe). */
 const SIGN_USES = new Set(["inn", "tavern", "shop", "bakery", "butcher", "smithy", "farrier", "alchemist", "magic-shop", "guildhall", "brewery", "workshop", "carpenter", "cooper", "wheelwright", "pottery", "tannery", "dyeworks"]);
@@ -59,7 +59,7 @@ export function streetDressing(items, districts, W, H, seed) {
   const lines = items.filter((i) => (i.kind === "boundary" || i.kind === "wall") && Array.isArray(i.path) && i.path.length >= 2);
   const squares = items.filter((i) => i.kind === "surface" && i.class === "square" && Array.isArray(i.poly));
   const props = items.filter((i) => i.kind === "prop" && Number.isFinite(i.x));
-  const taken = props.map((p) => [p.x, p.y, ROOM[p.class] ?? 0.6]);
+  const taken = props.map((p) => [p.x, p.y, PROP_ROOM[p.class] ?? 0.6]);
   let n = 0;
   // (clear ground for a piece of room rad at p: on the map, off buildings, fences, doors' fronts and other pieces;
   // onStreet: whether it may stand on a way's paving)
@@ -70,7 +70,7 @@ export function streetDressing(items, districts, W, H, seed) {
     && !taken.some(([x, y, t]) => Math.hypot(p[0] - x, p[1] - y) < (rad + t) * 0.85)
     && (onStreet || !ways.some((w) => distanceToPath(p, w.path) < (w.width ?? 1) / 2 + rad * 0.6))
     && (onStreet || !squares.some((sq) => pointInPolygon(p, sq.poly)));
-  const put = (cls, p, rot, extra = {}) => { items.push({ kind: "prop", id: `${d.id}/dress-${++n}`, from: d.id, class: cls, x: p[0], y: p[1], rot: Math.round(rot) % 360, variant: r.int(12), ...extra }); taken.push([p[0], p[1], ROOM[cls] ?? 0.6]); };
+  const put = (cls, p, rot, extra = {}) => { items.push({ kind: "prop", id: `${d.id}/dress-${++n}`, from: d.id, class: cls, x: p[0], y: p[1], rot: Math.round(rot) % 360, variant: r.int(12), ...extra }); taken.push([p[0], p[1], PROP_ROOM[cls] ?? 0.6]); };
   // Stalls: inside each square's edge facing its middle, out of the streets' mouths
   for (const sq of squares) {
     const c = sq.poly.reduce((a, p) => [a[0] + p[0] / sq.poly.length, a[1] + p[1] / sq.poly.length], [0, 0]);
@@ -81,10 +81,10 @@ export function streetDressing(items, districts, W, H, seed) {
     let made = 0;
     for (const a of spots) {
       if (made >= want) break;
-      const cls = r.chance(0.35) ? "stall-long" : "stall", inset = ROOM[cls] * 0.7 + 0.5, p = [c[0] + Math.cos(a) * (rad - inset), c[1] + Math.sin(a) * (rad - inset)];
+      const cls = r.chance(0.35) ? "stall-long" : "stall", inset = PROP_ROOM[cls] * 0.7 + 0.5, p = [c[0] + Math.cos(a) * (rad - inset), c[1] + Math.sin(a) * (rad - inset)];
       // (out of the streets' mouths: no street's middle line within reach of it, past the square's edge)
-      const mouth = ways.some((w) => distanceToPath(p, w.path) < ROOM[cls] + 0.6 && distanceToPath([c[0] + Math.cos(a) * (rad + 1.5), c[1] + Math.sin(a) * (rad + 1.5)], w.path) < (w.width ?? 1) / 2 + 0.5);
-      if (mouth || !clear(p, ROOM[cls], true) || Math.hypot(p[0] - c[0], p[1] - c[1]) < 1.8) continue;
+      const mouth = ways.some((w) => distanceToPath(p, w.path) < PROP_ROOM[cls] + 0.6 && distanceToPath([c[0] + Math.cos(a) * (rad + 1.5), c[1] + Math.sin(a) * (rad + 1.5)], w.path) < (w.width ?? 1) / 2 + 0.5);
+      if (mouth || !clear(p, PROP_ROOM[cls], true) || Math.hypot(p[0] - c[0], p[1] - c[1]) < 1.8) continue;
       put(cls, p, (a * 180) / Math.PI + 90);
       made++;
     }
@@ -98,7 +98,7 @@ export function streetDressing(items, districts, W, H, seed) {
       const L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, u = [(b[0] - a[0]) / L, (b[1] - a[1]) / L], side = r.chance(0.5) ? 1 : -1;
       const off = (w.width ?? 3) / 2 - 0.75, p = [a[0] + (b[0] - a[0]) * t - u[1] * off * side, a[1] + (b[1] - a[1]) * t + u[0] * off * side];
       if (ways.some((o) => o !== w && distanceToPath(p, o.path) < (o.width ?? 1) / 2 + 2.5) || squares.some((sq) => pointInPolygon(p, sq.poly) || sq.poly.some((q) => Math.hypot(q[0] - p[0], q[1] - p[1]) < 2))) continue;
-      if (!clear(p, ROOM[cls], true)) continue;
+      if (!clear(p, PROP_ROOM[cls], true)) continue;
       put(cls, p, (Math.atan2(u[1], u[0]) * 180) / Math.PI + (r.chance(0.5) ? 180 : 0));
       break;
     }
@@ -114,7 +114,7 @@ export function streetDressing(items, districts, W, H, seed) {
     const k = 1 + r.int(3);
     let s0 = r.range(0.6, Math.max(0.7, L - 0.6));
     for (let j = 0; j < k; j++) {
-      const cls = D.goods[r.int(D.goods.length)], rad = ROOM[cls] ?? 0.5, at = Math.min(L - 0.4, s0);
+      const cls = D.goods[r.int(D.goods.length)], rad = PROP_ROOM[cls] ?? 0.5, at = Math.min(L - 0.4, s0);
       const p = [w.a[0] + u[0] * at + o[0] * (0.2 + rad), w.a[1] + u[1] * at + o[1] * (0.2 + rad)];
       if (clear(p, rad)) put(cls, p, (Math.atan2(u[1], u[0]) * 180) / Math.PI + r.range(-15, 15));
       s0 += rad * 2 + 0.1;

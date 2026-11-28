@@ -4,7 +4,7 @@
  * know, are listed. The form is the brief (brief.mjs): site, size, season, time, weather, ground, features and
  * scatter, then the site's own settings.
  */
-import { BRIEF, BRIEF_LABELS, SITE_LACKS, normalizeBrief } from "../core/brief.mjs";
+import { BRIEF, BRIEF_LABELS, SITE_LACKS, normalizeBrief, belowFits } from "../core/brief.mjs";
 import { STATE_SITES } from "../core/layout/states.mjs";
 import { readDescription } from "../core/describe.mjs";
 import { titleCase } from "../core/titles.mjs";
@@ -26,7 +26,7 @@ export function battleTabHTML() {
       ${select("site", "Site", "site", b.site)}${select("size", "Size", "size", b.size)}
       ${select("season", "Season", "season", b.season)}${select("time", "Time of Day", "time", b.time)}
       ${select("weather", "Weather", "weather", b.weather)}${select("ground", "Ground", "ground", b.ground)}
-      ${select("state", "State", "state", b.state ?? "intact")}
+      ${select("state", "State", "state", b.state ?? "intact")}<span data-sites="street roadside" hidden>${select("below", "Below", "below", b.below ?? "none")}</span>
     </div>
     <div class="form-group"><label id="as-qb-features">Features</label><div class="as-qs-features" role="group" aria-labelledby="as-qb-features">${BRIEF.features.map((f) => `<label><input type="checkbox" name="b-f-${f}" ${b.features.includes(f) ? "checked" : ""}> ${esc(titleCase(BRIEF_LABELS.features[f]))}<span class="as-why"></span></label>`).join("")}</div></div>
     <h4>Scatter</h4>
@@ -97,6 +97,7 @@ export function briefFromForm(form, seed) {
     site: v("site"), size: v("size"), season: v("season"), time: v("time"), weather: v("weather"), state: v("state"), ground: v("ground"),
     features: BRIEF.features.filter((f) => form.elements[`b-f-${f}`]?.checked && !form.elements[`b-f-${f}`]?.disabled),
     trees: v("trees"), litter: v("litter"), rocks: v("rocks"), brush: v("brush"), story: v("story"), hazard: v("hazard"),
+    below: v("below"),
     building: { use: v("use"), size: v("bsize"), rooms: v("rooms"), name: v("bname"), floors: v("floors"), cellar: v("cellar"), upstairs: v("upstairs"), cellarRooms: v("crooms") },
     street: { place: v("place"), quarter: v("quarter"), neighbors: v("neighbors") },
     camp: { kind: v("camp"), tents: v("tents") ? Number(v("tents")) : null },
@@ -112,7 +113,7 @@ export function briefFromForm(form, seed) {
 function setForm(form, b) {
   const set = (n, value) => { const el = form.elements[`b-${n}`]; if (el) el.value = value ?? ""; };
   for (const k of ["site", "size", "season", "time", "weather", "ground", "trees", "litter", "rocks", "brush", "story", "hazard"]) set(k, b[k]);
-  set("state", b.state ?? "intact");
+  set("state", b.state ?? "intact"); set("below", b.below ?? "none");
   for (const f of BRIEF.features) if (form.elements[`b-f-${f}`]) form.elements[`b-f-${f}`].checked = b.features.includes(f);
   set("use", b.building.use); set("bsize", b.building.size); set("rooms", b.building.rooms); set("bname", b.building.name);
   set("floors", b.building.floors ?? ""); set("cellar", b.building.cellar === true ? "yes" : b.building.cellar === false ? "no" : ""); set("upstairs", b.building.upstairs); set("crooms", b.building.cellarRooms);
@@ -129,6 +130,8 @@ function setForm(form, b) {
 function showSite(root) {
   const site = root.querySelector('[name="b-site"]')?.value;
   for (const el of root.querySelectorAll("[data-site]")) el.hidden = el.dataset.site !== site;
+  for (const el of root.querySelectorAll("[data-sites]")) el.hidden = !el.dataset.sites.split(" ").includes(site);
+  showBelow(root);
   // (a castle's size is the castle's own: a fort, a castle, a great castle, each with its map's size; a dungeon's the
   // dungeon's; a huge map a dungeon's only)
   const sizes = site === "castle" ? BRIEF_LABELS.castleSize : site === "dungeon" ? BRIEF_LABELS.dungeonSize : BRIEF_LABELS.size;
@@ -154,8 +157,23 @@ function showSite(root) {
   }
 }
 
+/**
+ * The Below choice's options grayed out where the site can't have them (a village's street has no sewer, an inn no
+ * crypt); back to None if one was picked.
+ */
+function showBelow(root) {
+  const el = root.querySelector('[name="b-below"]');
+  if (!el) return;
+  const v = (n) => root.querySelector(`[name="b-${n}"]`)?.value;
+  const fits = belowFits({ site: v("site"), street: { place: v("place"), quarter: v("quarter") }, building: { use: v("use") } });
+  const ok = { none: true, sewers: fits.sewers, building: fits.building, both: fits.sewers && fits.building };
+  for (const o of el.options) o.disabled = !ok[o.value];
+  // (said as a change, so a choice made by hand that's now grayed out isn't brought back later)
+  if (el.selectedOptions[0]?.disabled) { el.value = "none"; el.dispatchEvent(new Event("change", { bubbles: true })); }
+}
+
 /** A form field's brief key ("b-bsize" is "building.size", a feature's box "feature.pond"), or null for one that isn't. */
-const FIELD_KEYS = { skind: "ship.kind", ssetting: "ship.setting", tuse: "tower.use", tfloors: "tower.floors", tshape: "tower.shape", truin: "tower.ruin", tbalcony: "tower.balcony", toutside: "tower.outside", tbridge: "tower.bridge", clight: "underground.light", use: "building.use", bsize: "building.size", rooms: "building.rooms", bname: "building.name", floors: "building.floors", cellar: "building.cellar", upstairs: "building.upstairs", crooms: "building.cellarRooms", place: "street.place", quarter: "street.quarter", neighbors: "street.neighbors", camp: "camp.kind", tents: "camp.tents", towers: "castle.towers", moat: "castle.moat", csite: "castle.site", openness: "underground.openness", corridors: "underground.corridors", doors: "underground.doors", msize: "underground.mapSize", levels: "underground.levels", dlayout: "underground.layout", dtheme: "underground.theme", secrets: "underground.secrets", traps: "underground.traps", setpieces: "underground.setPieces", hazard: "hazard" };
+const FIELD_KEYS = { below: "below", skind: "ship.kind", ssetting: "ship.setting", tuse: "tower.use", tfloors: "tower.floors", tshape: "tower.shape", truin: "tower.ruin", tbalcony: "tower.balcony", toutside: "tower.outside", tbridge: "tower.bridge", clight: "underground.light", use: "building.use", bsize: "building.size", rooms: "building.rooms", bname: "building.name", floors: "building.floors", cellar: "building.cellar", upstairs: "building.upstairs", crooms: "building.cellarRooms", place: "street.place", quarter: "street.quarter", neighbors: "street.neighbors", camp: "camp.kind", tents: "camp.tents", towers: "castle.towers", moat: "castle.moat", csite: "castle.site", openness: "underground.openness", corridors: "underground.corridors", doors: "underground.doors", msize: "underground.mapSize", levels: "underground.levels", dlayout: "underground.layout", dtheme: "underground.theme", secrets: "underground.secrets", traps: "underground.traps", setpieces: "underground.setPieces", hazard: "hazard" };
 function keyOf(name) {
   if (name === "name") return "name";
   if (!name?.startsWith("b-") || name === "b-describe") return null;
@@ -242,6 +260,8 @@ export function wireBattleTab(root) {
     hand[key] = key.startsWith("feature.") ? !!event.target.checked : key === "camp.tents" ? (now.camp.tents ?? null) : getKey(now, key);
   };
   form.addEventListener("change", onHand);
+  // (the street's place and quarter, and the building's use, decide what can be below)
+  form.addEventListener("change", (event) => { if (["b-use", "b-place", "b-quarter"].includes(event.target?.name)) showBelow(root); });
   for (const n of ["b-rooms", "b-bname", "b-tents", "b-upstairs", "b-crooms", "name"]) form.elements[n]?.addEventListener("input", onHand);
   showSite(root);
   return { flush: () => { if (timer) apply(); } };
