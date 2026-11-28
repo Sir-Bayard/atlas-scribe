@@ -61,15 +61,17 @@ export function battleTabHTML() {
       <p class="hint">Solid rock: chambers joined by winding tunnels, a mouth lit by daylight, pools or a stream, a ledge, stalagmites, and glowing fungus or crystals if you like.</p>
       <div class="as-qs-two">${select("openness", "Open Ground", "openness", b.underground.openness)}${select("clight", "Light", "light", b.underground.light)}</div>
     </div>
-    <div data-site="dungeon" hidden>
-      <h4>Dungeon</h4>
+    <div data-sites="dungeon mine" hidden>
+      <div data-sites="dungeon"><h4>Dungeon</h4>
       <p class="hint">Rooms in solid rock, joined by corridors, doors where they meet.</p>
-      <div class="as-qs-two">${select("corridors", "Corridors", "corridors", b.underground.corridors)}${select("doors", "Doors", "doors", b.underground.doors)}</div>
-      <p class="hint">Its size above is the dungeon's: a lair, a complex, a sprawling dungeon in wings off a hub, or a megadungeon of several levels joined by stairs, each a level of the scene. Its map is sized to fit it unless you pick a map size. Its layout is from what it's for (an entrance, a goal behind a locked door, its key, a trapped short way, a secret passage), a maze around a lair with shifting doors, or rooms split from the ground.</p>
+      <p class="hint">Its size above is the dungeon's: a lair, a complex, a sprawling dungeon in wings off a hub, or a megadungeon of several levels joined by stairs, each a level of the scene. Its map is sized to fit it unless you pick a map size. Its layout is from what it's for (an entrance, a goal behind a locked door, its key, a trapped short way, a secret passage), a maze around a lair with shifting doors, or rooms split from the ground.</p></div>
+      <div data-sites="mine"><h4>Mine</h4>
+      <p class="hint">A mine in solid rock: its adit, a gallery out to daylight at the map's edge; galleries two squares wide with timber props, its workings off them; a cart track with ore carts from the adit to its deep seam. Its size above is the mine's; a deep mine has levels joined by stairs, each a level of the scene. It's laid out as a dungeon is, from what it's for: a locked seam and its key, now and then a secret way or a trap.</p></div>
       <div class="as-qs-two">${select("msize", "Map Size", "mapSize", b.underground.mapSize)}${select("levels", "Levels", "levels", b.underground.levels)}</div>
-      <div class="as-qs-two">${select("dlayout", "Layout", "layout", b.underground.layout)}${select("dtheme", "Theme", "theme", b.underground.theme)}</div>
-      <div class="as-qs-two">${select("secrets", "Secrets", "secrets", b.underground.secrets)}${select("traps", "Traps", "traps", b.underground.traps)}</div>
-      <div class="as-qs-two">${select("setpieces", "Set Pieces", "setPieces", b.underground.setPieces)}</div>
+      <div class="as-qs-two" data-sites="dungeon">${select("dlayout", "Layout", "layout", b.underground.layout)}${select("dtheme", "Theme", "theme", b.underground.theme)}</div>
+      <div class="as-qs-two" data-sites="dungeon">${select("corridors", "Corridors", "corridors", b.underground.corridors)}${select("setpieces", "Set Pieces", "setPieces", b.underground.setPieces)}</div>
+      <div class="as-qs-two">${select("doors", "Doors", "doors", b.underground.doors)}${select("secrets", "Secrets", "secrets", b.underground.secrets)}</div>
+      <div class="as-qs-two">${select("traps", "Traps", "traps", b.underground.traps)}</div>
     </div>
     <div data-site="ship" hidden>
       <h4>Ship</h4>
@@ -134,9 +136,9 @@ function showSite(root) {
   showBelow(root);
   // (a castle's size is the castle's own: a fort, a castle, a great castle, each with its map's size; a dungeon's the
   // dungeon's; a huge map a dungeon's only)
-  const sizes = site === "castle" ? BRIEF_LABELS.castleSize : site === "dungeon" ? BRIEF_LABELS.dungeonSize : BRIEF_LABELS.size;
+  const sizes = site === "castle" ? BRIEF_LABELS.castleSize : site === "dungeon" ? BRIEF_LABELS.dungeonSize : site === "mine" ? BRIEF_LABELS.mineSize : BRIEF_LABELS.size;
   const sz = root.querySelector('[name="b-size"]');
-  for (const o of root.querySelectorAll('[name="b-size"] option')) { o.textContent = titleCase(sizes[o.value] ?? BRIEF_LABELS.size[o.value]); o.disabled = o.value === "huge" && site !== "dungeon"; }
+  for (const o of root.querySelectorAll('[name="b-size"] option')) { o.textContent = titleCase(sizes[o.value] ?? BRIEF_LABELS.size[o.value]); o.disabled = o.value === "huge" && site !== "dungeon" && site !== "mine"; }
   if (sz?.selectedOptions[0]?.disabled) sz.value = "large";
   // (a state the site has nothing for, grayed out: a wilderness can't be ruined; back to intact if it was picked)
   const st = root.querySelector('[name="b-state"]');

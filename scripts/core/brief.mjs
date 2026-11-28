@@ -27,7 +27,7 @@ import { SHIP_KINDS } from "./layout/ship.mjs";
 
 /** The choices, the first of each the default. features and scatter levels as below. */
 export const BRIEF = {
-  site: ["wilderness", "roadside", "street", "camp", "castle", "cave", "dungeon", "tower", "ship"],
+  site: ["wilderness", "roadside", "street", "camp", "castle", "cave", "dungeon", "tower", "ship", "mine"],
   size: ["medium", "small", "large", "huge"],
   season: ["summer", "spring", "autumn", "winter"],
   time: ["day", "dawn", "dusk", "night", "dark"],
@@ -76,7 +76,7 @@ export const BRIEF = {
 
 /** How each choice reads in the dialog (and on the Describe box's chips). */
 export const BRIEF_LABELS = {
-  site: { wilderness: "Wilderness", roadside: "Roadside building", street: "Village or town street", camp: "Camp", castle: "Castle", cave: "Cave", dungeon: "Dungeon", tower: "Tower", ship: "Ship" },
+  site: { wilderness: "Wilderness", roadside: "Roadside building", street: "Village or town street", camp: "Camp", castle: "Castle", cave: "Cave", dungeon: "Dungeon", tower: "Tower", ship: "Ship", mine: "Mine" },
   shipKind: { seed: "By the seed", cog: "Merchant cog", warship: "Warship", galley: "Galley" },
   shipSetting: { seed: "By the seed", docked: "Docked at a quay", sea: "At sea" },
   below: { none: "None", sewers: "Sewers", building: "Crypt, or cellar and attic", both: "Sewers and the building's" },
@@ -88,6 +88,7 @@ export const BRIEF_LABELS = {
   doors: { some: "Some", none: "None", all: "Every one" },
   size: { small: "Small (30 by 24)", medium: "Medium (45 by 34)", large: "Large (60 by 45)", huge: "Huge (80 by 60)" },
   // (a dungeon's size names the dungeon, its map sized to hold it unless its Map Size is set)
+  mineSize: { small: "Small mine (4 to 6 workings)", medium: "Mine (8 to 12 workings)", large: "Great mine (15 to 25 workings, in wings)", huge: "Deep mine (levels of wings)" },
   dungeonSize: { small: "Lair (4 to 6 rooms)", medium: "Complex (8 to 12 rooms)", large: "Sprawling (15 to 25 rooms, in wings)", huge: "Megadungeon (levels of wings)" },
   mapSize: { fit: "To fit the dungeon", small: "Small (30 by 24)", medium: "Medium (45 by 34)", large: "Large (60 by 45)", huge: "Huge (80 by 60)" },
   levels: { size: "By its size", 1: "One", 2: "Two", 3: "Three", 4: "Four", 5: "Five" },
@@ -133,6 +134,7 @@ export const SITE_LACKS = {
   ship: Object.fromEntries(["road", "sunken", "stream", "pond", "cliff", "sheer", "rise", "hollow"].map((k) => [k, "A ship's map is its decks and the water around it"])),
   cave: Object.fromEntries(["road", "sunken", "stream", "pond", "cliff", "sheer", "rise", "hollow"].map((f) => [f, "Underground, in solid rock"])),
   dungeon: Object.fromEntries(["road", "sunken", "stream", "pond", "cliff", "sheer", "rise", "hollow"].map((f) => [f, "Underground, in solid rock"])),
+  mine: Object.fromEntries(["road", "sunken", "stream", "pond", "cliff", "sheer", "rise", "hollow"].map((f) => [f, "Underground, in solid rock"])),
 };
 /** A sunken road's depth, in feet. */
 const SUNKEN_FT = 10;
@@ -159,6 +161,8 @@ const idOf = (b) => {
   const { mapSize, levels, layout, theme, secrets, traps, setPieces, light, ...u } = b.underground ?? {};
   const set = { light: b.site === "cave" && light !== "seed" && light, mapSize: mapSize !== "fit" && mapSize, levels: levels !== "size" && levels, layout: layout !== "graph" && layout, theme: theme !== "seed" && theme, secrets: secrets !== "some" && secrets, traps: traps !== "few" && traps, setPieces: setPieces !== "none" && setPieces };
   if (b.site !== "dungeon") delete set.setPieces;
+  // (a mine's galleries are always wide, its layout always from its graph, its theme always a mine's)
+  if (b.site === "mine") { delete set.layout; delete set.theme; delete u.corridors; }
   const { hazard, tower, ship, ...rest } = b;
   return { ...(b.site === "tower" ? { tower } : {}), ...(b.site === "ship" ? { ship } : {}), ...rest, ...(hazard && hazard !== "none" && b.site === "wilderness" ? { hazard } : {}), underground: { ...u, ...Object.fromEntries(Object.entries(set).filter(([, v]) => v)) } };
 };
@@ -221,6 +225,7 @@ const SITE_DEFAULTS = {
   castle: { ground: "open", trees: "sparse", litter: "few", rocks: "few", brush: "few" },
   cave: { ground: "open", trees: "none", litter: "none", rocks: "none", brush: "none", features: [] },
   dungeon: { ground: "open", trees: "none", litter: "none", rocks: "none", brush: "none", features: [] },
+  mine: { ground: "open", trees: "none", litter: "none", rocks: "none", brush: "none", features: [] },
   tower: { ground: "open", trees: "sparse", features: ["road"] },
   ship: { ground: "open", trees: "none", litter: "none", rocks: "none", brush: "none", features: [] },
 };
@@ -309,9 +314,9 @@ export function briefPlan(input = {}, opts = {}) {
   input ??= {};
   const b = normalizeBrief(input);
   // (a huge map is a dungeon's only: another site's is large, said below)
-  const hugeOff = b.size === "huge" && b.site !== "dungeon";
+  const hugeOff = b.size === "huge" && b.site !== "dungeon" && b.site !== "mine";
   if (hugeOff) b.size = "large";
-  const [W, H] = b.site === "ship" ? shipTraits(b).map : b.site === "castle" ? castleFrame(b).map : b.site === "dungeon" ? BRIEF_SIZES[b.underground.mapSize === "fit" ? DUNGEON_MAPS[b.size] : b.underground.mapSize] : BRIEF_SIZES[b.size];
+  const [W, H] = b.site === "ship" ? shipTraits(b).map : b.site === "castle" ? castleFrame(b).map : b.site === "dungeon" || b.site === "mine" ? BRIEF_SIZES[b.underground.mapSize === "fit" ? DUNGEON_MAPS[b.size] : b.underground.mapSize] : BRIEF_SIZES[b.size];
   // (each part from a stream of its own: adding or leaving out one, a stream say, moves only what was in its way)
   const base = rng(b.seed, "brief", b.site);
   let r = base;
@@ -329,6 +334,13 @@ export function briefPlan(input = {}, opts = {}) {
   notes.push(...belowNotes(b, input));
   // A cave or dungeon: the whole map solid rock with its floor carved out (layout/underground.mjs), dark, torches at
   // its door or its mouth left to the GM
+  // A mine: a dungeon laid from its graph as a mine, its galleries wide, an adit out to the daylight, a cart track along
+  // its main way (layout/mine.mjs), its doors as a dungeon's
+  if (b.site === "mine") {
+    const u = b.underground;
+    features.push({ id: "mine", type: "area", class: "dungeon", shape: { rect: [0, 0, W, H] }, corridors: "wide", doors: u.doors, design: "graph", theme: "mine", track: true, scale: DUNGEON_SCALES[b.size], ...(u.levels !== "size" ? { levels: Number(u.levels) } : {}), secrets: u.secrets, traps: u.traps, setPieces: "none" });
+    return finish(b, features, notes, W, H, null, opts);
+  }
   if (b.site === "cave" || b.site === "dungeon") {
     const u = b.underground;
     features.push({ id: b.site, type: "area", class: b.site, shape: { rect: [0, 0, W, H] }, ...(b.site === "cave" ? caveOf(u, b.seed) : { corridors: u.corridors, doors: u.doors, design: u.layout, scale: DUNGEON_SCALES[b.size], ...(u.levels !== "size" ? { levels: Number(u.levels) } : {}), ...(u.theme !== "seed" ? { theme: u.theme } : {}), secrets: u.secrets, traps: u.traps, setPieces: u.setPieces }) });
@@ -619,7 +631,7 @@ function finish(b, features, notes, W, H, site, opts = {}) {
     size: { squares: [W, H], ftPerSquare: 5 },
     features,
     brief: structuredClone(b),
-    output: { pxPerSquare: 100, scene: { name, time: b.time, ...(b.site === "cave" || b.site === "dungeon" ? { weather: "none" } : b.weather !== "season" ? { weather: b.weather } : {}) } },
+    output: { pxPerSquare: 100, scene: { name, time: b.time, ...(b.site === "cave" || b.site === "dungeon" || b.site === "mine" ? { weather: "none" } : b.weather !== "season" ? { weather: b.weather } : {}) } },
   };
   // (turned or mirrored as a whole, one of the eight ways by the seed, so a site isn't always laid one way: a quarter
   // turn makes a wide map tall; opts.turn, 0 to 7, picks one, for a test)
@@ -1795,5 +1807,6 @@ function defaultName(b, site) {
   if (b.site === "tower") return site?.name || "Tower";
   if (b.site === "ship") return site?.name || "Ship";
   if (b.site === "dungeon") return { small: "Lair", medium: "Dungeon", large: "Sprawling Dungeon", huge: "Megadungeon" }[b.size] ?? "Dungeon";
+  if (b.site === "mine") return { small: "Small Mine", medium: "Mine", large: "Great Mine", huge: "Deep Mine" }[b.size] ?? "Mine";
   return titleCase(`${BRIEF_LABELS.camp[b.camp.kind]} camp`);
 }

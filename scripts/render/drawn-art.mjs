@@ -710,6 +710,16 @@ function wagon(L, r, w, h) {
     }
   });
 }
+/** An ore cart: an iron-bound wooden box of ore on its wheels, seen from above, its long side along its track. */
+function minecart(L, r) {
+  return sprite(2, 1, (g, W, H) => {
+    g.fillStyle = L.ink ?? "#1e1c1a"; for (const x of [0.25, 0.75]) for (const y of [0.12, 0.88]) g.fillRect(W * x - W * 0.05, H * y - H * 0.06, W * 0.1, H * 0.12);
+    finish(g, L, roundRect(g, W * 0.12, H * 0.16, W * 0.76, H * 0.68, 8), L.wood ? L.wood[0] : "#7a5a38");
+    g.fillStyle = L.ink ? "#9a968e" : "#3c3a38"; g.fillRect(W * 0.18, H * 0.24, W * 0.64, H * 0.52);
+    for (let i = 0; i < 18; i++) { g.fillStyle = L.ink ? "#cfcabd" : ["#5a5650", "#6e6a62", "#8a7a5a"][i % 3]; g.beginPath(); g.arc(W * (0.22 + r.range(0, 0.56)), H * (0.3 + r.range(0, 0.4)), H * r.range(0.05, 0.09), 0, 7); g.fill(); }
+    g.strokeStyle = L.ink ?? "#2a2826"; g.lineWidth = 3; for (const x of [0.12, 0.5, 0.88]) { g.beginPath(); g.moveTo(W * x, H * 0.16); g.lineTo(W * x, H * 0.84); g.stroke(); }
+  });
+}
 /** A manhole: an iron cover in the street, a ring cast around it and slots to lift it by. */
 function manhole(L, r) {
   return sprite(1, 1, (g, w) => {
@@ -1154,7 +1164,7 @@ function drawOne(role, variant, look) {
     if (b === "rock") return rock(L, r, w ? 0.7 : 0.55, w ? 1 : 2); if (b === "boulder") return rock(L, r, 0.85); if (b === "log") return log(L, r, w);
     if (b === "stump") return stump(L, r, w ? 1 : 4); if (b === "fern") return fern(L, r, s);
     if (b === "branch") return litter(L, r, b, s, [1, 2]); if (b === "roots") return litter(L, r, b, s, [3, 3]); if (b === "leaves") return litter(L, r, b, s, [2, 2]);
-    if (b === "barrel") return barrel(L, r); if (b === "crate") return crate(L, r); if (b === "well") return well(L, r); if (b === "manhole") return manhole(L, r);
+    if (b === "barrel") return barrel(L, r); if (b === "crate") return crate(L, r); if (b === "well") return well(L, r); if (b === "manhole") return manhole(L, r); if (b === "minecart") return minecart(L, r);
     if (b === "horse" || b === "mule" || b === "ox") return animal(L, r, b);
     if (b === "wagon") return wagon(L, r, 3, 6); if (b === "cart") return wagon(L, r, 2, 3); if (b === "hay") return hay(L, r, 2, 1);
     if (b === "tent") return tent(L, r); if (b === "bedroll") return bedroll(L, r); if (b === "fountain") return fountain(L, r); if (b === "statue") return statue(L, r);

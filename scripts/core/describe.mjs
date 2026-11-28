@@ -26,6 +26,8 @@ const WORDS = {
 const UNDER_PARTS = ["vault", "crypt", "undercroft", "lair", "grotto"];
 /** A maze's words: a dungeon laid out as a maze, where nothing else said makes the site another. */
 const MAZE_WORDS = ["labyrinth", "labyrinthine", "maze"];
+/** A mine's own words (not "mine" alone, which is as often "of mine" or "it's mine"). */
+const MINE_WORDS = ["a mine", "an old mine", "the mine", "mines", "mineshaft", "mine shaft", "mining tunnels", "colliery", "silver mine", "gold mine", "iron mine", "copper mine", "coal mine", "dwarven mine", "abandoned mine", "old mine", "ore mine"];
 const SITE_WORDS = { wilderness: ["wilderness", "wild", "wilds"], camp: ["camp", "encampment", "bivouac", "tents", "tent"], street: ["street", "streets", "quarter", "square"], castle: ["castle", "fort", "fortress", "stronghold", "citadel", "bailey", "curtain wall", "ramparts", "rampart"], cave: ["cave", "caves", "cavern", "caverns", "grotto", "lair"], dungeon: ["megadungeon", "mega-dungeon", "dungeon", "dungeons", "crypt", "catacomb", "catacombs", "vault", "undercroft"] };
 /**
  * A tower of its own: its words by what it's for. A watchtower, a lookout or a plain tower is a roadside building's
@@ -181,10 +183,18 @@ export function readDescription(text = "") {
   const shipAt = Math.min(...[...Object.values(SHIP_WORDS).flat(), ...SHIP_ANY].flatMap((w) => said(w).map((m) => m.at)));
   const otherAt = Math.min(...[...useHits, ...Object.values(TOWER_WORDS).flat().flatMap((w) => find(w))].map((m) => m.at));
   const isShip = !castle && !camp && !streetish && Number.isFinite(shipAt) && shipAt < otherAt;
+  // (a mine: by its own words, or "mine" after a word a mine's name takes ("an abandoned mine", "the silver mine"), not
+  // "of mine", "it's mine" or "a mine of information"; said before any ship or wilderness word, so "a ship carrying ore
+  // from the mines" stays a ship and "a wilderness with an old mine entrance" a wilderness)
+  const mineFig = (m) => /^\s+of\s+(?:information|knowledge|facts|stories|wisdom|gossip|rumou?rs|news|ideas|lore)\b/.test(lower.slice(m.end));
+  const mineBare = (m) => /\b(?:a|an|the|my|our|his|her|their|old|abandoned|disused|deep|flooded|haunted|collapsed|worked-out|dwarven|silver|gold|iron|copper|coal|salt|gem|tin|ore|crystal|forgotten|ruined|lost)\s+$/.test(lower.slice(Math.max(0, m.at - 14), m.at));
+  const mineAt = Math.min(...[...MINE_WORDS.flatMap((w) => said(w)), ...said("mine").filter(mineBare)].filter((m) => !mineFig(m)).map((m) => m.at));
+  const wildAt = Math.min(...SITE_WORDS.wilderness.flatMap((w) => find(w)).map((m) => m.at));
   const isTower = !isShip && !castle && !camp && !streetish && !otherUse && !mentions(SITE_WORDS.wilderness) && (towerUse && towerUse !== "watch" || ((towerUse === "watch" || mentions(["tower", "lookout"])) && towerCue));
   if (below(SITE_WORDS.dungeon) || maze) { brief.site = "dungeon"; mark(SITE_WORDS.dungeon); }
   else if (below(SITE_WORDS.cave)) { brief.site = "cave"; mark(SITE_WORDS.cave); }
   else if (castle) { brief.site = "castle"; mark(SITE_WORDS.castle); }
+  else if (Number.isFinite(mineAt) && mineAt < shipAt && mineAt < wildAt && !use && !streetish && !camp) { brief.site = "mine"; mark([...MINE_WORDS, "mine", "abandoned", "disused", "worked-out", "deep", "flooded", "haunted", "collapsed"]); }
   else if (isShip) { brief.site = "ship"; mark([...Object.values(SHIP_WORDS).flat(), ...SHIP_ANY]); }
   else if (isTower) { brief.site = "tower"; mark([...Object.values(TOWER_WORDS).flat(), ...WORDS.use.watchtower]); }
   else if (camp) { brief.site = "camp"; mark(SITE_WORDS.camp); }
@@ -279,17 +289,17 @@ export function readDescription(text = "") {
     mark(WORDS.use.watchtower);
     if (other.length) skipped.push({ label: lower.slice(other[0].at, other[0].end), why: "A castle's yard buildings come with its size" });
   }
-  else if (brief.site === "dungeon") {
+  else if (brief.site === "dungeon" || brief.site === "mine") {
     // (a dungeon's size is the dungeon's: a megadungeon said, a sprawling or big one, a small one a lair; levels said
     // as "three levels" or "3 levels")
     const own = find("megadungeon").length || find("mega-dungeon").length ? "huge" : size;
-    if (own) { brief.size = own; chip("size", own, BRIEF_LABELS.dungeonSize[own].replace(/ \(.*$/, "")); }
+    if (own) { brief.size = own; chip("size", own, BRIEF_LABELS[brief.site === "mine" ? "mineSize" : "dungeonSize"][own].replace(/ \(.*$/, "")); }
     // (a number before levels, floors or stories, "three levels deep", "a two-story dungeon"; not "two deep pools")
     // (a maze or labyrinth; a theme by its words; secrets said: "no secret doors", "full of secrets")
     if (maze || (brief.site === "dungeon" && mazes.length)) { mark(MAZE_WORDS); brief.underground = { ...(brief.underground ?? {}), layout: "maze" }; chip("underground.layout", "maze", "Maze"); }
     const THEME_WORDS = { crypt: ["crypt", "crypts", "catacomb", "catacombs", "tomb", "tombs", "ossuary"], prison: ["prison", "jail", "gaol", "cells", "oubliette"], temple: ["temple", "sanctum", "sanctuary"], sewer: ["sewer", "sewers", "drains", "cistern"], mine: ["a mine", "the mine", "old mine", "abandoned mine", "mines", "mineshaft", "diggings"], vault: ["vault", "vaults", "treasury", "strongroom"] };
     let th = null, at = Infinity;
-    for (const [k, words] of Object.entries(THEME_WORDS)) for (const w of words) for (const m of find(w)) if (m.at < at) { th = k; at = m.at; }
+    if (brief.site === "dungeon") for (const [k, words] of Object.entries(THEME_WORDS)) for (const w of words) for (const m of find(w)) if (m.at < at) { th = k; at = m.at; }
     if (th) { brief.underground = { ...(brief.underground ?? {}), theme: th }; mark(Object.values(THEME_WORDS).flat()); chip("underground.theme", th, BRIEF_LABELS.theme[th]); }
     // (a phrase found and marked read, so it isn't listed as words not known)
     const said = (re) => { const m = lower.match(re); if (m) used.push([m.index, m.index + m[0].length]); return !!m; };
@@ -299,8 +309,8 @@ export function readDescription(text = "") {
     const trp = said(/(?<!\bnot\s)\b(?:no|without)\s+(?:any\s+)?traps?\b(?![\s-]*doors?)|\b(?:trap-free|untrapped)\b|\bnot\s+trapped\b/) ? "none" : said(/\b(?:full of|lots of|many|riddled with|plenty of)\s+traps\b|\b(?:deathtrap|death trap|trap-filled|heavily trapped)\b/) ? "many" : said(/\b(?:some|several|a few more)\s+traps\b|\b(?:a|an|the)\s+trapped\b/) ? "some" : null;
     if (trp) { brief.underground = { ...(brief.underground ?? {}), traps: trp }; chip("underground.traps", trp, { none: "No traps", some: "Some traps", many: "Many traps" }[trp]); }
     // (set pieces said: "a lever", "a vault door", "portals")
-    const pieces = ["lever", "vault door", "portal"].filter((w) => said(new RegExp(`(?<!\\b(?:no|without)\\s(?:\\w+\\s)?)\\b${w}s?\\b`))).length;
-    if (pieces) { const sp = pieces > 1 ? "two" : "one"; brief.underground = { ...(brief.underground ?? {}), setPieces: sp }; chip("underground.setPieces", sp, pieces > 1 ? "Two set pieces" : "A set piece"); }
+    const pieces = brief.site !== "dungeon" ? 0 : ["lever", "vault door", "portal"].filter((w) => said(new RegExp(`(?<!\\b(?:no|without)\\s(?:\\w+\\s)?)\\b${w}s?\\b`))).length;
+    if (pieces && brief.site === "dungeon") { const sp = pieces > 1 ? "two" : "one"; brief.underground = { ...(brief.underground ?? {}), setPieces: sp }; chip("underground.setPieces", sp, pieces > 1 ? "Two set pieces" : "A set piece"); }
     const lv = lower.match(/\b(one|two|three|four|five|[1-5])[\s-]+(?:levels?|floors?|stor(?:y|ey|ies|eys))\b/);
     if (lv) { const n = { one: 1, two: 2, three: 3, four: 4, five: 5 }[lv[1]] ?? Number(lv[1]); brief.underground = { ...(brief.underground ?? {}), levels: String(n) }; used.push([lv.index, lv.index + lv[0].length]); chip("underground.levels", String(n), `${BRIEF_LABELS.levels[n]} level${n > 1 ? "s" : ""}`); }
   }

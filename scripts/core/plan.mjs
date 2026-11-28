@@ -272,6 +272,7 @@ export const TYPES = {
       setPieces: { ...oneOf(["none", "one", "two"], "none"), only: ["dungeon"] }, // a designed dungeon's set pieces (layout/setpieces.mjs): a lever opening a far door, a vault door opened by two levers, a two-way portal pair
       tells: { ...oneOf(["faint", "shown", "none"], "faint"), only: ["dungeon"] }, // the marks painted near its traps: faint, shown plainly, or none
       wear: { ...oneOf(["some", "none"], "some"), only: ["cave", "dungeon"] }, // cracks, rubble, moss and puddles on the floor
+      track: { ...bool(false), only: ["dungeon"] }, // a graph mine's works (layout/mine.mjs): an adit out to the daylight, a cart track along its main way, timbers, ore carts
       system: { ...oneOf(["patchwork", "strips"], null), only: ["fields"] }, // a fields area's: enclosed fields or open strips; else picked from its seed
       fieldSize: num(null, { unit: "ft", min: 50, max: 5000, only: ["fields"] }), // a fields area's: about how big a field (patchwork) or furlong (strips) is
       border: { ...oneOf(["hedge", "drystone", "none"], null), only: ["fields", "cemetery"], fallback: "its seed picks one" }, // a fields area's or a cemetery's: what bounds it; else picked from its seed

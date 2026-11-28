@@ -156,6 +156,7 @@ export const FIELD_TEXT = {
   "area.levels": { label: "Levels", help: "How many levels a dungeon designed from what it's for has, each a level of the scene joined by stairs (three for a megadungeon if empty)", auto: "by its size" },
   "area.theme": { label: "Theme", names: { crypt: "crypt", prison: "prison", temple: "temple", sewer: "sewer", mine: "mine", vault: "vault" }, help: "What a designed dungeon or maze was built as: its rooms' names, shapes and furniture", auto: "by seed" },
   "area.wear": { label: "Wear", names: { some: "cracks, rubble, moss, puddles", none: "none" } },
+  "area.track": { label: "Mine Works", help: "A dungeon laid from its graph, as a working mine: a gallery from its entrance out to the map's edge, open to daylight; a cart track from there along its main way to its goal, a spur to its ore store; ore carts; timber props across its galleries. Best with the Mine theme and wide corridors", more: true },
   "place.name": { label: "Name" },
   "place.seed": { label: "Its map's seed", help: "The seed Make This Town gives the place's own map; else one from the region's", more: true },
   "*.made": { hidden: true }, // (the generator's fingerprint on a place, road or crossing it made: land/places.mjs)

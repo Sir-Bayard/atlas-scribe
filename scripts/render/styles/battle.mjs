@@ -664,6 +664,7 @@ export function rolesFor(layout) {
     if (i.kind === "flood") roles.add("water.pond");
     if (i.kind === "prop" && i.class === "fountain") roles.add(s === "winter" ? "water.ice" : "water.pond");
     if (i.kind === "surface" && i.class === "park" && i.basin) roles.add(s === "winter" ? "water.ice" : "water.pond");
+    if (i.kind === "track") roles.add("prop.minecart.summer");
     if (i.kind === "rock") { roles.add("stone.rough.summer"); roles.add(i.style === "cave" ? "surface.dirt.summer" : "floor.stone"); }
     if (i.kind === "ditch") roles.add(s === "winter" ? "ground.snow.disturbed" : `surface.dirt.${s}`);
     if (i.kind === "reed") roles.add("prop.reeds");
@@ -1587,7 +1588,7 @@ function reliefPass(brush) {
  * puddles; rubble comes with the props), and a door's sill where a corridor meets a room. Underground, no season shows.
  */
 function undergroundPass(brush) {
-  const { X, Y, bboxOf, boxAround, fill, hashHere, items, meets, noiseMask, pp, progress, soft, stroke, sub, tex } = brush;
+  const { X, Y, bboxOf, boxAround, fill, hashHere, items, meets, noiseMask, poly, pp, progress, rectAt, soft, stroke, sub, tex } = brush;
   const rocks = items("rock").filter((rk) => meets(bboxOf(rk.ring), 2));
   if (!rocks.length) return;
   progress(0.05, "Caves and dungeons");
@@ -1622,6 +1623,22 @@ function undergroundPass(brush) {
       soft((k) => { k.beginPath(); k.ellipse(X(w.x), Y(w.y), r * pp, r * 0.7 * pp, (w.rot * Math.PI) / 180, 0, 2 * Math.PI); k.fill(); }, "rgb(30,44,58)", { blur: 0.12, alpha: 0.75, box: [w.x - 1, w.y - 1, w.x + 1, w.y + 1] });
       fill((k) => { k.beginPath(); k.ellipse(X(w.x - r * 0.25), Y(w.y - r * 0.2), r * 0.35 * pp, r * 0.15 * pp, (w.rot * Math.PI) / 180, 0, 2 * Math.PI); k.fill(); }, "rgba(170,190,205,0.25)");
     }
+  }
+  // A mine's works (mine.mjs): its cart track, sleepers under two iron rails; its timbers, a post at each wall and the
+  // beam's shadow across
+  for (const t of items("track").filter((x) => meets(bboxOf(x.path), 1))) {
+    const G = 0.32;
+    fill((k) => { k.lineCap = "butt"; k.lineWidth = 0.13 * pp; let carry = 0; for (let i = 1; i < t.path.length; i++) { const a = t.path[i - 1], b = t.path[i], L2 = Math.hypot(b[0] - a[0], b[1] - a[1]); if (!L2) continue; const u = [(b[0] - a[0]) / L2, (b[1] - a[1]) / L2], v = [-u[1], u[0]]; for (let d = carry; d < L2; d += 0.5) { const m = [a[0] + u[0] * d, a[1] + u[1] * d]; k.beginPath(); k.moveTo(X(m[0] - v[0] * (G + 0.16)), Y(m[1] - v[1] * (G + 0.16))); k.lineTo(X(m[0] + v[0] * (G + 0.16)), Y(m[1] + v[1] * (G + 0.16))); k.stroke(); } carry = ((carry - L2) % 0.5 + 0.5) % 0.5; } }, "rgb(92,68,44)");
+    for (const side of [-1, 1]) {
+      const rail = offsetPath(t.path, side * G);
+      fill((k) => stroke(k, rail, 0.1, "butt"), "rgb(34,32,30)");
+      fill((k) => stroke(k, offsetPath(t.path, side * (G - 0.02)), 0.025, "butt"), "rgba(170,166,158,0.7)");
+    }
+  }
+  for (const tb of items("timber").filter((x) => meets(bboxOf([x.a, x.b]), 1))) {
+    soft((k) => stroke(k, [tb.a, tb.b], 0.25, "butt"), "rgb(12,10,8)", { blur: 0.1, alpha: 0.35, box: boxAround([bboxOf([tb.a, tb.b])], 0.5) });
+    const L2 = Math.hypot(tb.b[0] - tb.a[0], tb.b[1] - tb.a[1]) || 1, u = [(tb.b[0] - tb.a[0]) / L2, (tb.b[1] - tb.a[1]) / L2];
+    for (const [p, s2] of [[tb.a, 1], [tb.b, -1]]) fill((k) => { poly(k, rectAt(p[0] + u[0] * s2 * 0.16, p[1] + u[1] * s2 * 0.16, 0.3, 0.3, (Math.atan2(u[1], u[0]) * 180) / Math.PI)); k.fill(); }, "rgb(110,80,50)");
   }
   // A cave's stalagmites (cave.mjs): each a cone seen from above, a pale tip in a darker skirt with its shadow; a
   // column floor to ceiling broader. And its glow: caps of fungus, or shards of crystal, by the wall
