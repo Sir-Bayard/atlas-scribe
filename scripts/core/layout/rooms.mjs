@@ -190,6 +190,11 @@ export const FURNITURE = {
   // (a tower's pieces, painted on its floor: a lighthouse's great lamp, a belfry's bell, a wizard's telescope and
   // summoning circle)
   "lamp.great": { size: [2, 2], body: [1.6, 1.6], back: "none", drawn: true },
+  // (a ship's: its cargo hatch's grating, a warship's capstan, wheel and cannon)
+  hatch: { size: [2, 2], body: [2, 2], back: "none", floor: true, drawn: true },
+  capstan: { size: [2, 2], body: [1.4, 1.4], back: "none", drawn: true },
+  wheel: { size: [2, 1], body: [1.3, 0.5], back: "none", drawn: true },
+  cannon: { size: [2, 1], body: [1.6, 0.7], back: "none", drawn: true },
   bell: { size: [2, 2], body: [1.6, 1.6], back: "none", drawn: true },
   telescope: { size: [2, 1], body: [1.4, 0.6], back: "none", drawn: true },
   circle: { size: [3, 3], body: [2.6, 2.6], back: "none", floor: true, drawn: true },

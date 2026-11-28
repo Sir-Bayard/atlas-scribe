@@ -91,6 +91,8 @@ export const FIELD_TEXT = {
   "building.outerStair": { label: "Outside stair", help: "A tower of its own entered up a stair outside its wall to a door on its second floor, with no door on the ground", more: true },
   "building.fallen": { label: "Floors fallen", help: "How many floors have fallen from a tower's top: the floor left on top open to the sky, its wall breached, rubble at its foot", more: true },
   "building.bridge": { hidden: true },
+  "building.shipKind": { label: "Ship", names: { cog: "Merchant Cog", warship: "Warship", galley: "Galley" }, help: "On a battle map, a ship: its hull along the building's turn, the bow that way, its decks as levels of the scene. Empty: a building", auto: "a building" },
+  "building.gangway": { label: "Gangway", names: { port: "Port (left of the bow)", starboard: "Starboard (right of the bow)" }, help: "A docked ship's gangplank, from a gap in the rail amidships across to the quay on that side. Empty: none, as at sea", auto: "none", more: true },
   "building.sides": { label: "Sides", help: "A round building drawn with this many sides instead (a tower of its own, say): 5 to 12. Empty: round", auto: "round", more: true },
   "building.chimneyAt": { hidden: true },
   "district.notables": { hidden: true }, // (Quick Start's: a temple, inn or smithy asked for or left out)
@@ -434,7 +436,8 @@ export function fieldsOf(plan, id) {
     if (f.type === "label" && name === "text" && f.of) { const o = featureOf(plan, f.of); auto = o ? `the name of ${o.name ?? o.id}` : null; }
     out.push({
       name, label: txt.label ?? name, help: txt.help ?? null, kind, values: values ?? null, names: txt.names ?? null,
-      unit: spec.unit ?? null, min: spec.min ?? null, max: spec.max ?? null, whole: !!spec.integer,
+      // (a building's floors: up to 3, but a tower of its own's)
+      unit: spec.unit ?? null, min: spec.min ?? null, max: f.type === "building" && name === "floors" && !f.towerUse ? 3 : spec.max ?? null, whole: !!spec.integer,
       value, auto, more: !!txt.more,
     });
     // A landmark's roof, for all its buildings at once (blank when they differ); then, for a district, area or

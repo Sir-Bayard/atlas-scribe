@@ -51,7 +51,7 @@ export function wornPaths(items, W, H) {
   }
   for (const c of items.filter((i) => i.kind === "crossing" && Array.isArray(i.at))) mark(boxOf([c.at], 3), (p) => Math.hypot(p[0] - c.at[0], p[1] - c.at[1]) < Math.max(c.length ?? 2, c.width ?? 2) / 2, PATHS.road, "set");
   // (what stops it: buildings, trunks, big props)
-  const shells = items.filter((i) => i.kind === "shell" && (i.floor ?? 0) === 0 && Array.isArray(i.ring) && i.ring.length >= 3);
+  const shells = items.filter((i) => i.kind === "shell" && ((i.floor ?? 0) === 0 || !!i.ship) && Array.isArray(i.ring) && i.ring.length >= 3);
   for (const s of shells) mark(boxOf(s.ring, 0.3), (p) => pointInPolygon(p, s.ring) || distanceToPath(p, [...s.ring, s.ring[0]]) < 0.2, Infinity);
   for (const t of items.filter((i) => i.kind === "tree" && i.trunk)) { const ring = trunkRing(t); mark(boxOf(ring, 0.3), (p) => Math.hypot(p[0] - t.x, p[1] - t.y) < t.trunk.r + 0.15, Infinity); }
   // (and the walls and fences that stop a walker on the scene, as the play check has them: a hedge or garden wall

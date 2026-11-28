@@ -461,7 +461,7 @@ const castNow = () => ({ color: LIGHT.warm ? SKY.warm.shade : SHADE.color, blur:
 /** Whether a battle map is out of doors: no solid rock over its middle (a cave or a dungeon's), only maybe a cave's mouth or a dungeon drawn on part of it. */
 const outdoors = (L) => { const [MW, MH] = L.size?.squares ?? [0, 0], c = [MW / 2, MH / 2]; return !L.items.some((i) => i.kind === "rock" && Array.isArray(i.ring) && pointInPolygon(c, i.ring)); };
 /** A building's cast shadow's length in squares: as it is tall, its floors above counted. */
-const shadowLen = (b) => ((b.razed ? 2 : b.roofless && !b.towerUse ? 10 : 20 + (b.tall ?? 0) * 20 + (b.floorsAbove ?? 0) * 10) / 5) * 0.3 * LIGHT.long;
+const shadowLen = (b) => ((b.razed ? 2 : b.shipKind ? 6 : b.roofless && !b.towerUse ? 10 : 20 + (b.tall ?? 0) * 20 + (b.floorsAbove ?? 0) * 10) / 5) * 0.3 * LIGHT.long;
 /** A box grown on the side its shadow falls by d squares: what a fill of a thing's cast shadow can reach. */
 const shadowBox = (bb, d) => [bb[0] + Math.min(0, SHADOW[0] * d), bb[1] + Math.min(0, SHADOW[1] * d), bb[2] + Math.max(0, SHADOW[0] * d), bb[3] + Math.max(0, SHADOW[1] * d)];
 /**
@@ -635,6 +635,7 @@ export function rolesFor(layout) {
     if (i.kind === "shell" && i.material !== "masonry") { roles.add(`wall.${i.material}`); if (i.walls.some((w) => w.type === "window")) roles.add("window.small"); }
     if (i.kind === "wall" && i.curtain) roles.add("surface.flagstone");
     if (i.kind === "interior" && i.roof) roles.add("surface.flagstone");
+    if (i.kind === "dock" && Array.isArray(i.edge)) roles.add(i.material === "wood" ? "floor.wood" : "surface.flagstone");
     if (i.kind === "interior") {
       if (i.material !== "masonry") roles.add(`wall.${i.material}`);
       for (const r of i.rooms) if (r.floor !== "rock") roles.add(ROOM_FLOOR[r.floor] ?? "floor.wood");
@@ -944,6 +945,7 @@ function brushOf(ctx) {
 
   const ground = L.items.find((i) => i.kind === "ground");
   const gb = ground?.base ?? "grass";
+  // (a quay's way is paved by the docks pass, with its curb and bollards)
   const ways = items("way").filter((w) => !w.faint && Array.isArray(w.path) && w.path.length >= 2).map(toWall).map((w) => ({ w, bb: bboxOf(w.path) })).filter(({ w, bb }) => meets(bb, (w.width ?? 1) / 2 + 2)).map(({ w }) => w);
   // (each as far as its shadow reaches: a very tall one's shadow can come onto a tile from farther off)
   const feet = items("building").map((b) => { const f = footprint(b); return { b, f, bb: bboxOf(f) }; }).filter(({ b, bb }) => meets(shadowBox(bb, shadowLen(b)), 6));
@@ -1057,6 +1059,29 @@ function brushOf(ctx) {
         soft((k) => { circ(k, [c[0] + SHADOW[0] * 0.15, c[1] + SHADOW[1] * 0.15], aw / 2); k.fill(); }, "rgb(16,24,40)", { blur: 0.15, alpha: 0.5 });
         for (const [rr, col] of [[aw / 2, "rgb(122,86,40)"], [aw / 2 - 0.12, "rgb(168,124,58)"], [aw * 0.3, "rgb(140,100,46)"], [aw * 0.14, "rgb(96,66,30)"]]) fill((k) => { circ(k, c, rr); k.fill(); }, col);
         fill((k) => { k.lineWidth = 0.05 * pp; circ(k, c, aw / 2); k.stroke(); }, "rgba(40,26,10,0.9)");
+      } else if (f.f === "hatch") {
+        // (a grating of crossed battens in a raised coaming, the dark of the deck below between them)
+        const box = rectAt(f.x, f.y, aw, ah, f.rot), inner = rectAt(f.x, f.y, aw - 0.3, ah - 0.3, f.rot);
+        fill((k) => { poly(k, box); k.fill(); }, "rgb(92,66,40)");
+        fill((k) => { poly(k, inner); k.fill(); }, "rgb(22,16,12)");
+        fill((k) => { k.lineWidth = 0.07 * pp; for (let t = -0.75; t <= 0.76; t += 0.25) { const p0 = at(t, -0.85), p1 = at(t, 0.85), q0 = at(-0.85, t), q1 = at(0.85, t); k.beginPath(); k.moveTo(X(p0[0]), Y(p0[1])); k.lineTo(X(p1[0]), Y(p1[1])); k.moveTo(X(q0[0]), Y(q0[1])); k.lineTo(X(q1[0]), Y(q1[1])); k.stroke(); } }, "rgb(124,92,58)");
+        fill((k) => { k.lineWidth = 0.05 * pp; poly(k, box); k.stroke(); }, "rgba(30,20,12,0.9)");
+      } else if (f.f === "capstan") {
+        soft((k) => { circ(k, [c[0] + SHADOW[0] * 0.15, c[1] + SHADOW[1] * 0.15], 0.45); k.fill(); }, "rgb(16,24,40)", { blur: 0.12, alpha: 0.5 });
+        fill((k) => { k.lineWidth = 0.1 * pp; for (let i = 0; i < 6; i++) { const t = a + (i * Math.PI) / 3; k.beginPath(); k.moveTo(X(c[0]), Y(c[1])); k.lineTo(X(c[0] + Math.cos(t) * aw / 2), Y(c[1] + Math.sin(t) * aw / 2)); k.stroke(); } }, "rgb(110,80,50)");
+        fill((k) => { circ(k, c, 0.42); k.fill(); }, "rgb(96,70,44)");
+        fill((k) => { circ(k, c, 0.2); k.fill(); }, "rgb(150,116,74)");
+      } else if (f.f === "wheel") {
+        // (the wheel seen edge-on from above: its rim a bar across, its spokes' handles out past it, its post)
+        fill((k) => { poly(k, rectAt(f.x, f.y, 0.3, 0.3, f.rot)); k.fill(); }, "rgb(80,58,36)");
+        fill((k) => { poly(k, rectAt(f.x, f.y, aw, 0.14, f.rot)); k.fill(); }, "rgb(132,96,58)");
+        fill((k) => { k.lineWidth = 0.06 * pp; for (const t of [-0.6, -0.3, 0.3, 0.6]) { const p0 = at(t, -0.12), p1 = at(t, 0.12); k.beginPath(); k.moveTo(X(p0[0]), Y(p0[1])); k.lineTo(X(p1[0]), Y(p1[1])); k.stroke(); } }, "rgb(150,112,70)");
+      } else if (f.f === "cannon") {
+        // (its carriage, its barrel pointing out of the gunport, darker toward the muzzle)
+        soft((k) => { poly(k, rectAt(f.x + SHADOW[0] * 0.12, f.y + SHADOW[1] * 0.12, aw * 0.8, ah, f.rot)); k.fill(); }, "rgb(16,24,40)", { blur: 0.1, alpha: 0.5 });
+        fill((k) => { poly(k, [at(-aw / 2, -ah / 2), at(0.1, -ah / 2), at(0.1, ah / 2), at(-aw / 2, ah / 2)]); k.fill(); }, "rgb(96,70,44)");
+        fill((k) => { k.lineCap = "round"; k.lineWidth = 0.3 * pp; k.beginPath(); k.moveTo(X(at(-aw / 2 + 0.15, 0)[0]), Y(at(-aw / 2 + 0.15, 0)[1])); k.lineTo(X(at(aw / 2, 0)[0]), Y(at(aw / 2, 0)[1])); k.stroke(); }, "rgb(52,54,58)");
+        fill((k) => { circ(k, at(aw / 2, 0), 0.12); k.fill(); }, "rgb(24,24,26)");
       } else if (f.f === "telescope") {
         // (its tripod's legs, then its tube, brass at the eyepiece and the lens)
         fill((k) => { k.lineWidth = 0.06 * pp; for (const t of [0.3, 2.4, 4.5]) { k.beginPath(); k.moveTo(X(c[0]), Y(c[1])); k.lineTo(X(c[0] + Math.cos(a + t) * 0.45), Y(c[1] + Math.sin(a + t) * 0.45)); k.stroke(); } }, "rgb(70,50,30)");
@@ -1109,6 +1134,91 @@ function brushOf(ctx) {
     fill((k) => { k.lineWidth = 0.04 * pp; for (const q of blocks) { poly(k, q); k.stroke(); } }, "rgba(22,20,18,0.7)");
     fill((k) => { k.lineWidth = 0.07 * pp; k.lineJoin = "miter"; poly(k, foot); k.stroke(); poly(k, inner); k.stroke(); }, "rgba(22,20,18,0.85)");
   }
+  /**
+   * A ship's hull: its planked sides from the hull's edge in to the deck's (or the hold's) edge, a dark line at the
+   * waterline and a lighter one along the rail's top; ribs across the sides below deck.
+   */
+  function shipHull(foot, inner, below = false) {
+    fill((k) => { k.beginPath(); sub(k, foot); sub(k, inner); k.fill("evenodd"); }, tex("floor.wood", 9));
+    fill((k) => { k.beginPath(); sub(k, foot); sub(k, inner); k.fill("evenodd"); }, below ? "rgb(30,20,12)" : "rgb(58,38,22)", below ? 0.55 : 0.45);
+    fill((k) => { k.lineWidth = 0.07 * pp; k.lineJoin = "round"; poly(k, foot); k.stroke(); }, "rgba(18,12,8,0.95)");
+    fill((k) => { k.lineWidth = 0.05 * pp; k.lineJoin = "round"; poly(k, inner); k.stroke(); }, below ? "rgba(20,14,10,0.9)" : "rgba(196,160,112,0.8)");
+  }
+  /** A ship's ladders on a floor: two rails and rungs up their length (a hatch's opening dark under the ladder's top). */
+  function shipLadders(f) {
+    for (const st of items("stairs").filter((x) => x.ladder && x.floors[0] <= f && f <= x.floors[1])) {
+      const a = (st.rot * Math.PI) / 180, u = [Math.cos(a), Math.sin(a)], v = [-u[1], u[0]], c = st.at, L = st.len, w = st.width;
+      const at = (x, y) => [c[0] + u[0] * x + v[0] * y, c[1] + u[1] * x + v[1] * y];
+      // (the opening it climbs through, on every floor but the lowest)
+      if (f > st.floors[0]) fill((k) => { poly(k, st.box); k.fill(); }, "rgb(18,12,8)", 0.85);
+      soft((k) => { poly(k, st.box.map(([x, y]) => [x + SHADOW[0] * 0.1, y + SHADOW[1] * 0.1])); k.fill(); }, "rgb(10,12,18)", { blur: 0.1, alpha: 0.4 });
+      fill((k) => { k.lineWidth = 0.09 * pp; k.lineCap = "round"; for (const y of [-w * 0.32, w * 0.32]) { const p0 = at(-L / 2 + 0.05, y), p1 = at(L / 2 - 0.05, y); k.beginPath(); k.moveTo(X(p0[0]), Y(p0[1])); k.lineTo(X(p1[0]), Y(p1[1])); k.stroke(); } }, "rgb(120,88,54)");
+      fill((k) => { k.lineWidth = 0.06 * pp; for (let x = -L / 2 + 0.2; x < L / 2 - 0.1; x += 0.3) { const p0 = at(x, -w * 0.32), p1 = at(x, w * 0.32); k.beginPath(); k.moveTo(X(p0[0]), Y(p0[1])); k.lineTo(X(p1[0]), Y(p1[1])); k.stroke(); } }, "rgb(150,114,72)");
+    }
+  }
+  /** A ship's masts on a floor: a wooden post in its partner, its shadow; on the deck, shrouds out to the rails. */
+  function shipMasts(it, f) {
+    const masts = it.walls.filter((w) => w.type === "mast");
+    const rings = [];
+    for (let k = 0; k < masts.length; k += 8) rings.push(masts.slice(k, k + 8).map((w) => w.a));
+    for (const ring of rings) {
+      const m = ring.reduce((a, p) => [a[0] + p[0] / ring.length, a[1] + p[1] / ring.length], [0, 0]), r = Math.hypot(ring[0][0] - m[0], ring[0][1] - m[1]);
+      soft((k) => { k.beginPath(); k.arc(X(m[0] + SHADOW[0] * 0.3), Y(m[1] + SHADOW[1] * 0.3), r * pp, 0, 2 * Math.PI); k.fill(); }, "rgb(10,12,18)", { blur: 0.15, alpha: 0.55 });
+      fill((k) => { k.beginPath(); k.arc(X(m[0]), Y(m[1]), (r + 0.12) * pp, 0, 2 * Math.PI); k.fill(); }, "rgb(70,50,30)");
+      fill((k) => { k.beginPath(); k.arc(X(m[0]), Y(m[1]), r * pp, 0, 2 * Math.PI); k.fill(); }, "rgb(146,108,66)");
+      fill((k) => { k.beginPath(); k.arc(X(m[0] - r * 0.3), Y(m[1] - r * 0.3), r * 0.4 * pp, 0, 2 * Math.PI); k.fill(); }, "rgba(220,190,140,0.35)");
+      if (f === 0) {
+        // (its shrouds: lines from the mast to the rail either side, a little fore and aft)
+        const sh = items("shell").find((x) => x.group === it.group), ring2 = sh?.ring ?? [];
+        if (ring2.length) fill((k) => { k.lineWidth = 0.035 * pp; for (const d of [-0.8, 0, 0.8]) for (const s2 of [-1, 1]) { const b = items("building").find((x) => (x.group ?? x.id) === it.group); const a = ((b?.rot ?? 0) * Math.PI) / 180, u = [Math.cos(a), Math.sin(a)], v = [-u[1], u[0]]; const far = [m[0] + u[0] * d + v[0] * s2 * 20, m[1] + u[1] * d + v[1] * s2 * 20]; let best = null; for (let i = 0; i < ring2.length; i++) { const p = ring2[i], q = ring2[(i + 1) % ring2.length]; const hit = segHit(m, far, p, q); if (hit && (!best || hit[2] < best[2])) best = hit; } if (best) { k.beginPath(); k.moveTo(X(m[0]), Y(m[1])); k.lineTo(X(best[0]), Y(best[1])); k.stroke(); } } }, "rgba(40,30,20,0.6)");
+      }
+    }
+  }
+  /** Where two segments cross: [x, y, t along the first], or null. */
+  function segHit(a, b, c, d) {
+    const r = [b[0] - a[0], b[1] - a[1]], s2 = [d[0] - c[0], d[1] - c[1]], den = r[0] * s2[1] - r[1] * s2[0];
+    if (Math.abs(den) < 1e-12) return null;
+    const t = ((c[0] - a[0]) * s2[1] - (c[1] - a[1]) * s2[0]) / den, w = ((c[0] - a[0]) * r[1] - (c[1] - a[1]) * r[0]) / den;
+    return t > 0 && t < 1 && w >= 0 && w <= 1 ? [a[0] + r[0] * t, a[1] + r[1] * t, t] : null;
+  }
+  /**
+   * A ship's deck above or below the main deck: a castle's top (its edge's shadow on the deck below, its planks, its
+   * rails, the wheel), or a deck below (its planks darker, its hull's sides and ribs, its bulkheads, gunports' light,
+   * daylight under the hatch, its cannon and furniture).
+   */
+  function shipFloor(it, f) {
+    const sh = items("shell").find((x) => x.group === it.group), b = items("building").find((x) => (x.group ?? x.id) === it.group);
+    if (!sh || !b) return;
+    const rot = b.rot ?? 0, woodV = Math.round(b.cx * 3 + b.cy) + 7 * f;
+    if (f > 0) {
+      soft((k) => { for (const r of it.rooms) { poly(k, r.poly); k.fill(); } }, "rgb(10,12,18)", { blur: 0.35, alpha: 0.5, box: boxAround(it.rooms.map((r) => bboxOf(r.poly)), 1) });
+      for (const r of it.rooms) fill((k) => { poly(k, r.poly); k.fill(); }, tex("floor.wood", woodV, rot));
+      // (each castle's own hull sides, its front edge a beam across)
+      for (const r of it.rooms) { fill((k) => { k.lineWidth = 0.22 * pp; k.lineJoin = "round"; poly(k, r.poly); k.stroke(); }, "rgb(70,46,26)"); fill((k) => { k.lineWidth = 0.05 * pp; poly(k, r.poly); k.stroke(); }, "rgba(196,160,112,0.8)"); }
+    } else {
+      const inner = it.rooms.flatMap((r) => r.poly);
+      for (const r of it.rooms) fill((k) => { poly(k, r.poly); k.fill(); }, tex("floor.wood", woodV, rot));
+      fill((k) => { for (const r of it.rooms) { poly(k, r.poly); k.fill(); } }, "rgb(10,8,6)", 0.32);
+      // (its hull: the foot's ring to the floor's, ribs across it)
+      const ringIn = it.inner ?? sh.floor;
+      shipHull(it.foot, ringIn, true);
+      fill((k) => { k.lineWidth = 0.08 * pp; for (let i = 0; i < it.foot.length; i += 2) { const p = it.foot[i], q = ringIn.reduce((best, x) => (Math.hypot(x[0] - p[0], x[1] - p[1]) < Math.hypot(best[0] - p[0], best[1] - p[1]) ? x : best), ringIn[0]); k.beginPath(); k.moveTo(X(p[0]), Y(p[1])); k.lineTo(X(q[0]), Y(q[1])); k.stroke(); } }, "rgba(30,20,12,0.7)");
+      // (gunports: daylight through each)
+      for (const w of (it.outer ?? []).filter((x) => x.type === "window")) fill((k) => stroke(k, [w.a, w.b], 0.36, "butt"), "rgba(220,226,214,0.75)");
+      // (daylight down the hatch, on the deck right under the main deck)
+      const hatch = f === -1 ? items("interior").find((x) => x.group === it.group && !x.floor)?.furniture.find((p) => p.f === "hatch") : null;
+      if (hatch) soft((k) => { poly(k, rectAt(hatch.x, hatch.y, 2, 2, hatch.rot)); k.fill(); }, "rgb(255,240,200)", { blur: 0.3, alpha: 0.3 });
+      // (bulkheads)
+      const bulk = it.walls.filter((x) => x.type === "wall");
+      fill((k) => { for (const w of bulk) line(k, [w.a, w.b], 0.22); }, "rgb(58,38,22)");
+      fill((k) => { for (const w of bulk) line(k, [w.a, w.b], 0.06); }, "rgba(196,160,112,0.75)");
+      void inner;
+    }
+    shipMasts(it, f);
+    drawnPieces(it.furniture, woodV);
+    towerWalls({ ...it, walls: it.walls.filter((w) => w.type === "rail"), material: "ship" });
+    shipLadders(f);
+  }
   /** A lighthouse's lantern floor: the tower's top in stone, the lantern room's glass around its lamp, the gallery's rail. */
   function towerLantern(it) {
     const glass = (it.outer ?? []).filter((w) => w.type === "glass");
@@ -1126,7 +1236,11 @@ function brushOf(ctx) {
    */
   function paintFloor(f) {
     const its = items("interior").filter((it) => it.floor === f && meets(bboxOf(it.rooms.flatMap((r) => r.poly)), 2));
-    if (f < 0) {
+    if (f < 0 && its.some((it) => it.ship)) {
+      // (below a ship's deck: the dark of the water around its hull)
+      g.fillStyle = "rgb(10,20,28)"; g.fillRect(0, 0, W, H);
+      soft((k) => k.fillRect(0, 0, W, H), "rgb(24,44,58)", { noise: noiseMask("hold-water", 3, 0.2, 0.4), alpha: 0.5 });
+    } else if (f < 0) {
       g.fillStyle = "rgb(28,25,22)"; g.fillRect(0, 0, W, H);
       soft((k) => k.fillRect(0, 0, W, H), "rgb(54,48,42)", { noise: noiseMask("cellar-rock", 2.5, 0.15, 0.35), alpha: 0.55 });
     }
@@ -1136,6 +1250,7 @@ function brushOf(ctx) {
       wallTops(curtains);
     }
     for (const it of its) {
+      if (it.ship) { shipFloor(it, f); continue; }
       const mine = feet.filter(({ b }) => (b.group ?? b.id) === it.group);
       const b = mine[0]?.b, rot = b?.rot ?? 0, woodV = b ? Math.round(b.cx * 3 + b.cy) + 7 * f : 0;
       const box = boxAround(mine.map((x) => x.bb), 1);
@@ -1190,7 +1305,7 @@ function brushOf(ctx) {
     progress(1, f < 0 ? "Cellars" : "Upper floors");
   }
   return {
-    ctx, H, L, W, X, Y, art, bboxOf, boxAround, clipNear, seedN, curlStairs, curls, curtains, dark, drawnPieces, feet, fill, gb, hashHere, items, line, masonry, meets, noiseMask, paintFloor, poly, pp, progress, q, rectAt, s, snowCap, soft, strip, stripPath, stroke, sub, tex, towerWalls, wallTops, ways, wx1, wy1, x0, y0,
+    ctx, H, L, W, X, Y, art, bboxOf, boxAround, clipNear, seedN, curlStairs, curls, curtains, dark, drawnPieces, feet, fill, gb, hashHere, items, line, masonry, meets, noiseMask, paintFloor, poly, pp, progress, q, rectAt, s, segHit, shipHull, shipLadders, shipMasts, snowCap, soft, strip, stripPath, stroke, sub, tex, towerWalls, wallTops, ways, wx1, wy1, x0, y0,
     get g() { return g; },
     setG(v) { g = v; return v; },
   };
@@ -2749,7 +2864,7 @@ function buildingsPass(brush) {
     fill((k) => outlines(k, 0.34), "rgb(150,132,108)");
   }
   for (const sh of shells.filter((x) => x.material === "masonry")) masonry(sh.foot, sh.floor, sh.walls, sh.thickness);
-  for (const sh of shells.filter((x) => x.material !== "masonry")) {
+  for (const sh of shells.filter((x) => x.material !== "masonry" && x.material !== "ship")) {
     const im = art(`wall.${sh.material}`, sh.variant);
     const win = art("window.small", sh.variant);
     const half = sh.thickness / 2, phase = (sh.variant % 7) * 0.37;
@@ -3087,7 +3202,7 @@ function skyGrade(g, W, H, L) {
  * deck of stone or planks along its line.
  */
 function farmsAndDocksPass(brush) {
-  const { X, Y, bboxOf, fill, items, meets, poly, pp, s, stroke, tex } = brush;
+  const { X, Y, bboxOf, fill, items, meets, poly, pp, s, soft, stroke, tex } = brush;
   const g = brush.g;
   const winter = s === "winter";
   const CROP = { growing: "rgba(86,134,52,0.9)", ripe: "rgba(206,176,92,0.92)", stubble: "rgba(184,160,104,0.85)", hay: "rgba(170,160,88,0.9)", plowed: "rgba(92,70,48,0.75)" };
@@ -3107,7 +3222,18 @@ function farmsAndDocksPass(brush) {
   }
   for (const y of items("surface", "farmyard").filter((i) => Array.isArray(i.poly) && i.poly.length >= 3 && meets(bboxOf(i.poly), 1)))
     fill((k) => { poly(k, y.poly); k.fill(); }, tex(y.surface === "dirt" ? `surface.dirt.${s}` : `surface.trodden.${s}`));
-  for (const d of items("dock").filter((i) => Array.isArray(i.path) && i.path.length >= 2 && meets(bboxOf(i.path), (i.width ?? 1) + 1))) {
+  // (a quay along the water: flagstones from its edge back to the land, a curb along the edge, its shadow on the water,
+  // bollards along it; a wharf's the same in planks)
+  for (const d of items("dock").filter((i) => Array.isArray(i.edge) && Array.isArray(i.land) && i.edge.length >= 2 && meets(bboxOf(i.edge), (i.width ?? 1) + 1))) {
+    const wood = d.material === "wood", band = [...d.edge, ...d.land.slice().reverse()];
+    soft((k) => { k.lineWidth = 0.5 * pp; k.beginPath(); d.edge.forEach(([x, y], i) => (i ? k.lineTo(X(x), Y(y)) : k.moveTo(X(x), Y(y)))); k.stroke(); }, "rgb(8,14,22)", { blur: 0.25, alpha: 0.5 });
+    fill((k) => { poly(k, band); k.fill(); }, wood ? tex("floor.wood", 5) : tex("surface.flagstone"));
+    fill((k) => stroke(k, d.edge, 0.32, "butt"), wood ? "rgb(92,66,40)" : tex("stone.curb"));
+    fill((k) => stroke(k, d.edge, 0.06, "butt"), "rgba(24,22,20,0.8)");
+    let run = 0;
+    fill((k) => { for (let i = 1; i < d.edge.length; i++) { const a = d.edge[i - 1], b = d.edge[i], L = Math.hypot(b[0] - a[0], b[1] - a[1]); for (let t = (4 - run % 4) % 4; t < L; t += 4) { const p = [a[0] + ((b[0] - a[0]) * t) / L, a[1] + ((b[1] - a[1]) * t) / L], q = [p[0] + (d.land[i][0] - d.edge[i][0]) * 0.12, p[1] + (d.land[i][1] - d.edge[i][1]) * 0.12]; k.beginPath(); k.arc(X(q[0]), Y(q[1]), 0.15 * pp, 0, 2 * Math.PI); k.fill(); } run += L; } }, "rgb(40,38,36)");
+  }
+  for (const d of items("dock").filter((i) => !Array.isArray(i.edge) && Array.isArray(i.path) && i.path.length >= 2 && meets(bboxOf(i.path), (i.width ?? 1) + 1))) {
     const wood = d.material === "wood", w = d.width ?? 1;
     fill((k) => stroke(k, d.path, w + 0.12, "butt"), "rgba(40,34,28,0.9)");
     fill((k) => stroke(k, d.path, w, "butt"), wood ? "rgb(128,96,62)" : winter ? "rgb(206,208,210)" : "rgb(150,144,134)");
@@ -3152,7 +3278,70 @@ function hazardPass(brush) {
   }
 }
 
-const PASSES = [groundPass, undergroundPass, reliefPass, wornPass, waterPass, farmsAndDocksPass, waysPass, fordsPass, hillsPass, dropsPass, hazardPass, ditchesPass, squaresPass, gardensPass, yardsPass, fountainsPass, wetPass, buildingsPass, ruinPass, propsPass, glowPass, roofsPass, gradePass];
+const PASSES = [groundPass, undergroundPass, reliefPass, wornPass, waterPass, farmsAndDocksPass, waysPass, fordsPass, hillsPass, dropsPass, hazardPass, ditchesPass, squaresPass, gardensPass, yardsPass, fountainsPass, wetPass, buildingsPass, shipPass, ruinPass, propsPass, glowPass, roofsPass, gradePass];
+
+/**
+ * 13b. A ship on its deck: its wake and bow wave on the water at sea, its gangplank to the quay docked, a galley's
+ * oars and ram, a bowsprit; then its hull's sides and rails, its raised gangway, its masts and ladders. Under the
+ * castles' tops, which are levels above.
+ */
+function shipPass(brush) {
+  const { X, Y, bboxOf, fill, items, line, meets, poly, pp, shipHull, shipLadders, shipMasts, soft, stroke, sub, tex, towerWalls } = brush;
+  const g = brush.g;
+  for (const b of items("building").filter((x) => x.shipKind && Array.isArray(x.poly) && meets(bboxOf(x.poly), 6))) {
+    const sh = items("shell").find((x) => x.group === (b.group ?? b.id)), it = items("interior").find((x) => x.group === (b.group ?? b.id) && !x.floor);
+    if (!sh) continue;
+    const a = ((b.rot ?? 0) * Math.PI) / 180, u = [Math.cos(a), Math.sin(a)], v = [-u[1], u[0]];
+    const xs = b.poly.map((p) => (p[0] - b.cx) * u[0] + (p[1] - b.cy) * u[1]), bowX = Math.max(...xs), sternX = Math.min(...xs);
+    const at = (x, y) => [b.cx + u[0] * x + v[0] * y, b.cy + u[1] * x + v[1] * y];
+    const beam = Math.max(...b.poly.map((p) => Math.abs((p[0] - b.cx) * v[0] + (p[1] - b.cy) * v[1])));
+    // (outside the hull only)
+    const outside = (paint) => { g.save(); g.beginPath(); g.rect(-1e5, -1e5, 2e5, 2e5); b.poly.forEach(([x, y], i) => (i ? g.lineTo(X(x), Y(y)) : g.moveTo(X(x), Y(y)))); g.closePath(); g.clip("evenodd"); paint(); g.restore(); };
+    outside(() => {
+      if (!b.gangway) {
+        // (at sea: foam off the bow and a wake streaming from the stern)
+        soft((k) => { k.lineWidth = 0.35 * pp; for (const s2 of [-1, 1]) { const p0 = at(bowX - 0.3, 0), p1 = at(bowX - 4, s2 * (beam + 1.6)), p2 = at(sternX - 1, s2 * (beam + 2.6)); k.beginPath(); k.moveTo(X(p0[0]), Y(p0[1])); k.quadraticCurveTo(X(p1[0]), Y(p1[1]), X(p2[0]), Y(p2[1])); k.stroke(); } }, "rgb(236,244,246)", { blur: 0.3, alpha: 0.45 });
+        soft((k) => { const p0 = at(sternX + 0.5, 0), p1 = at(sternX - 6, 0); k.lineWidth = beam * 1.4 * pp; k.beginPath(); k.moveTo(X(p0[0]), Y(p0[1])); k.lineTo(X(p1[0]), Y(p1[1])); k.stroke(); }, "rgb(220,236,240)", { blur: 0.8, alpha: 0.28 });
+      }
+      // (its shadow on the water, a soft dark rim)
+      soft((k) => { k.lineWidth = 0.45 * pp; poly(k, b.poly); k.stroke(); }, "rgb(6,14,22)", { blur: 0.3, alpha: 0.45 });
+      // (a galley's oars out over the water, a little aft; its bronze ram at the bow)
+      for (const o of b.oars ?? []) {
+        const p0 = [o.at[0] + v[0] * o.side * 0.6, o.at[1] + v[1] * o.side * 0.6], d = [v[0] * o.side * 0.97 - u[0] * 0.24, v[1] * o.side * 0.97 - u[1] * 0.24];
+        const p1 = [p0[0] + d[0] * 3.4, p0[1] + d[1] * 3.4];
+        fill((k) => stroke(k, [p0, p1], 0.09, "round"), "rgb(120,90,56)");
+        fill((k) => stroke(k, [[p1[0] - d[0] * 0.8, p1[1] - d[1] * 0.8], p1], 0.26, "round"), "rgb(132,100,62)");
+      }
+      if (b.shipKind === "galley") fill((k) => { poly(k, [at(bowX - 0.3, -0.35), at(bowX + 1.6, 0), at(bowX - 0.3, 0.35)]); k.fill(); }, "rgb(150,112,52)");
+      else fill((k) => stroke(k, [at(bowX - 1, 0), at(bowX + 3, 0)], 0.22, "round"), "rgb(110,80,48)");
+      // (docked: the gangplank across to the quay, cleats across it, its shadow)
+      if (b.gangplank) {
+        soft((k) => { poly(k, b.gangplank.map(([x, y]) => [x + 0.12, y + 0.12])); k.fill(); }, "rgb(6,14,22)", { blur: 0.15, alpha: 0.5 });
+        fill((k) => { poly(k, b.gangplank); k.fill(); }, tex("floor.wood", 3, ((b.rot ?? 0) + 90)));
+        fill((k) => { k.lineWidth = 0.05 * pp; poly(k, b.gangplank); k.stroke(); }, "rgba(30,20,12,0.9)");
+      }
+    });
+    // (its sides, from the hull's edge in to the deck)
+    shipHull(sh.foot, sh.floor, false);
+    // (a galley's raised gangway down its middle between the benches)
+    if (b.shipKind === "galley") {
+      const g0 = at(sternX + (b.shipFloors?.xa ?? 0) - sternX + 0.3, 0), g1 = at(bowX - 3.2, 0);
+      soft((k) => stroke(k, [g0, g1], 1.7, "butt"), "rgb(10,12,18)", { blur: 0.18, alpha: 0.55 });
+      fill((k) => stroke(k, [g0, g1], 1.2, "butt"), tex("floor.wood", 11, (b.rot ?? 0) + 90));
+      fill((k) => stroke(k, [g0, g1], 1.2, "butt"), "rgb(255,236,200)", 0.12);
+      fill((k) => { k.lineWidth = 0.09 * pp; for (const s2 of [-0.6, 0.6]) { const p = [g0[0] + v[0] * s2, g0[1] + v[1] * s2], q = [g1[0] + v[0] * s2, g1[1] + v[1] * s2]; k.beginPath(); k.moveTo(X(p[0]), Y(p[1])); k.lineTo(X(q[0]), Y(q[1])); k.stroke(); } }, "rgba(30,20,12,0.85)");
+    }
+    // (the cabins' bulkheads under the castles, with their doors' gaps; the stern's windows)
+    if (it) {
+      fill((k) => { for (const w of it.walls.filter((x) => x.type === "wall")) line(k, [w.a, w.b], 0.2); }, "rgb(80,56,34)");
+      for (const w of sh.walls.filter((x) => x.type === "window")) fill((k) => stroke(k, [w.a, w.b], 0.18, "butt"), "rgba(200,220,226,0.9)");
+      shipMasts(it, 0);
+    }
+    towerWalls({ walls: sh.walls.filter((w) => w.type === "rail"), material: "ship" });
+    void sub; void line;
+  }
+  shipLadders(0);
+}
 
 /**
  * 10a. Chunk 11: rain's wet ground and puddles, and a flood's water, over the ground and its ways, under the buildings
@@ -3210,7 +3399,7 @@ function wetPass(brush) {
 function ruinPass(brush) {
   const { L, bboxOf, boxAround, feet, items, meets, noiseMask, poly, pp, s, soft, sub, tex } = brush;
   // (a tower's open roof is a floor high above: its ground floor has floors over it, no ruin's dust)
-  const D = BLEND.dust, open = feet.filter(({ b, bb }) => b.roofless && !b.towerUse && meets(bb, 1));
+  const D = BLEND.dust, open = feet.filter(({ b, bb }) => b.roofless && !b.towerUse && !b.shipKind && meets(bb, 1));
   if (open.length) {
     // (inside its walls: in from the footprint by half the wall's thickness, at least the inset)
     const shellOf = (b) => items("shell").find((sh) => sh.group === (b.group ?? b.id));

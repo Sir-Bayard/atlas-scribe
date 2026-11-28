@@ -106,6 +106,8 @@ export function heightRegions(layout) {
     if (levels.length) out.push({ kind: "ground", name: `${c.class === "footbridge" ? "Footbridge" : "Bridge"} (${e} ft)`, polys: withHoles(clip([deck])), elevation: e, order: levels.length + decks.length, over: true });
   }
   // (a deck takes its ground out of what it spans: no bank, cliff or water under a token crossing it)
+  // (a ship's hull and its gangplank: its decks aren't the water it floats on)
+  for (const b of items.filter((i) => i.kind === "building" && i.shipKind && Array.isArray(i.poly))) decks.push(b.poly, ...(b.gangplank ? [b.gangplank] : []));
   const offDecks = (polys) => (decks.length ? difference(polys, decks) : polys);
   for (const e of items.filter((i) => i.kind === "edge")) {
     const span = edgeSpan(e);

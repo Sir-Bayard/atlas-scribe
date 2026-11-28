@@ -6,6 +6,7 @@ import { battleYards, footprint } from "../battle.mjs";
 import { bbox, distanceToPath, pointInPolygon } from "../../geom.mjs";
 import { castleWorks } from "../castle.mjs";
 import { towerWorks } from "../tower.mjs";
+import { shipWorks } from "../ship.mjs";
 import { fordDetail } from "../crossings.mjs";
 import { flankZones, fallFlow, waterBand, ICE } from "../terrain.mjs";
 import { difference } from "../../lots/poly.mjs";
@@ -127,6 +128,8 @@ export function tidyUp(ctx) {
     castleWorks(items, W, H, plan.seed);
     // (a tower of its own: its shell, floors and stairs, as the castle's towers)
     towerWorks(items, W, H, plan.seed, notes);
+    // (a ship: its decks, ladders and masts)
+    shipWorks(items, W, H, plan.seed, notes);
     // (a plan's own scattered rocks, logs and brush that the houses built since have come down on, Quick Start's on a
     // street say, left out: they'd lie on a house's floor)
     {
@@ -168,7 +171,7 @@ export function tidyUp(ctx) {
       if (rooms.length > ROOM.most) notes.push({ level: "warning", id: b.from ?? b.id, message: `${b.name ?? "A building"}: ${rooms.length} rooms named; only the first ${ROOM.most} are laid out.` });
     }
     // What the battle style doesn't draw: left off the map, with a note
-    const NOT_YET = { field: "fields", dock: "quays and piers", pit: "pits", kiln: "kilns" };
+    const NOT_YET = { field: "fields", pit: "pits", kiln: "kilns" };
     const NOT_YET_SURFACE = { park: "parks", bed: "flower beds", farmyard: "farmyards", croft: "crofts" };
     const missing = [...new Set(items.map((i) => NOT_YET[i.kind] ?? (i.kind === "surface" ? NOT_YET_SURFACE[i.class] : i.kind === "boundary" && i.class === "clipped" ? "clipped hedges" : null)).filter(Boolean))];
     if (missing.length) notes.push({ level: "warning", id: "plan", message: `A battle map doesn't draw ${missing.join(", ")} yet; they're left off this map.` });

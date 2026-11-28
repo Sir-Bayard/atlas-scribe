@@ -38,6 +38,14 @@ const TOWER_WORDS = {
   prison: ["prison tower", "tower prison", "gaol tower", "jail tower"],
   watch: ["watchtower", "watch tower", "lookout tower", "signal tower"],
 };
+/** A ship: its words by kind ("a ship" alone leaves the kind to the seed), and where it lies, docked or at sea. */
+const SHIP_WORDS = {
+  cog: ["merchant ship", "merchantman", "merchant vessel", "trading ship", "cog", "carrack", "caravel", "sailing ship"],
+  warship: ["warship", "war ship", "man-of-war", "man of war", "man o' war", "frigate", "galleon", "ship of the line"],
+  galley: ["war galley", "galley", "longship", "trireme", "bireme"],
+};
+const SHIP_ANY = ["ship", "ships", "boat deck"];
+const SHIP_SETTING = { docked: ["docked", "at the docks", "at the dock", "in the harbor", "in harbor", "in port", "moored", "at a quay", "at the quay", "by the quay", "alongside a quay", "tied up"], sea: ["at sea", "on the open sea", "open sea", "on the sea", "under sail", "sailing", "on the waves", "adrift", "at anchor"] };
 const TOWER_SHAPES = { round: ["round tower", "round", "circular", "cylindrical"], square: ["square tower", "square", "four-sided"], many: ["octagonal", "hexagonal", "eight-sided", "six-sided", "many-sided", "polygonal"] };
 /** A castle's size from its own word, when no size is said: a fort small, a fortress or great castle large. */
 const CASTLE_SIZE_WORDS = { small: ["fort", "small castle"], large: ["fortress", "great castle", "great fortress", "citadel"] };
@@ -164,10 +172,20 @@ export function readDescription(text = "") {
   const squareShape = /\bsquare\s+(?:stone\s+|old\s+)?(?:watch\s?tower|tower|lighthouse|belfry|bell tower|campanile)\b/.test(lower);
   const streetish = mentions(SITE_WORDS.street.filter((w) => w !== "square")) || (mentions(["square"]) && !squareShape);
   const otherUse = useHits.some((m) => !WORDS.use.watchtower.some((w) => lower.slice(m.at, m.end).startsWith(w)));
-  const isTower = !castle && !camp && !streetish && !otherUse && !mentions(SITE_WORDS.wilderness) && (towerUse && towerUse !== "watch" || ((towerUse === "watch" || mentions(["tower", "lookout"])) && towerCue));
+  // (a ship: by its kind's words or a plain ship, not said with "not" or "no", and said before any building or tower,
+  // so "a tavern full of sailors from the ships" stays an inn and "a warship with a lookout aloft" is a ship; not a
+  // harbor street's ships or a castle's)
+  const unsaid = (m) => /\b(?:no|not|without|never|nor|isn't|wasn't)\s+(?:a\s+|an\s+|any\s+|the\s+)?$/.test(lower.slice(Math.max(0, m.at - 24), m.at));
+  const said = (w) => find(w).filter((m) => !unsaid(m));
+  const shipKind = (() => { let best = null; for (const [k, words] of Object.entries(SHIP_WORDS)) for (const w of words) for (const m of said(w)) if (!best || m.at < best.at) best = { k, at: m.at }; return best?.k ?? null; })();
+  const shipAt = Math.min(...[...Object.values(SHIP_WORDS).flat(), ...SHIP_ANY].flatMap((w) => said(w).map((m) => m.at)));
+  const otherAt = Math.min(...[...useHits, ...Object.values(TOWER_WORDS).flat().flatMap((w) => find(w))].map((m) => m.at));
+  const isShip = !castle && !camp && !streetish && Number.isFinite(shipAt) && shipAt < otherAt;
+  const isTower = !isShip && !castle && !camp && !streetish && !otherUse && !mentions(SITE_WORDS.wilderness) && (towerUse && towerUse !== "watch" || ((towerUse === "watch" || mentions(["tower", "lookout"])) && towerCue));
   if (below(SITE_WORDS.dungeon) || maze) { brief.site = "dungeon"; mark(SITE_WORDS.dungeon); }
   else if (below(SITE_WORDS.cave)) { brief.site = "cave"; mark(SITE_WORDS.cave); }
   else if (castle) { brief.site = "castle"; mark(SITE_WORDS.castle); }
+  else if (isShip) { brief.site = "ship"; mark([...Object.values(SHIP_WORDS).flat(), ...SHIP_ANY]); }
   else if (isTower) { brief.site = "tower"; mark([...Object.values(TOWER_WORDS).flat(), ...WORDS.use.watchtower]); }
   else if (camp) { brief.site = "camp"; mark(SITE_WORDS.camp); }
   else if ((streetWords && !squareShape) || (place && !use)) { brief.site = "street"; mark(SITE_WORDS.street); }
@@ -193,6 +211,16 @@ export function readDescription(text = "") {
   }
   if (brief.site === "dungeon" && mentions(["wide corridors", "wide halls", "broad corridors"])) { brief.underground = { ...(brief.underground ?? {}), corridors: "wide" }; mark(["wide corridors", "wide halls", "broad corridors", "corridors", "halls"]); chip("underground.corridors", "wide", BRIEF_LABELS.corridors.wide); }
   const skipped = [];
+  // (a ship's kind and where it lies)
+  if (brief.site === "ship") {
+    const sh = {};
+    if (shipKind) { sh.kind = shipKind; chip("ship.kind", shipKind, BRIEF_LABELS.shipKind[shipKind]); }
+    let where = null, at = Infinity;
+    // ("sailing" in "a sailing ship" is its kind, not where it is; "not docked" says nothing)
+    for (const [k, words] of Object.entries(SHIP_SETTING)) for (const w of words) for (const m of said(w)) if (m.at < at && !(w === "sailing" && /^\s+ships?\b/.test(lower.slice(m.end)))) { where = k; at = m.at; }
+    if (where) { sh.setting = where; mark(Object.values(SHIP_SETTING).flat()); mark(["harbor", "docks", "dock", "quay", "port", "sea", "anchor"]); chip("ship.setting", where, BRIEF_LABELS.shipSetting[where]); }
+    if (Object.keys(sh).length) brief.ship = sh;
+  }
   // (a tower's own: what it's for, its shape, how many floors, a ruin, a balcony, an outside stair, a bridge to a second)
   if (brief.site === "tower") {
     const t = {};

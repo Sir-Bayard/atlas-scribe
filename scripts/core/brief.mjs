@@ -23,10 +23,11 @@ import { STATES, STATE_NAMES, STATE_SITES } from "./layout/states.mjs";
 import { shapeToPolygon, pointInPolygon, distanceToPath, segmentNearPath } from "./geom.mjs";
 import { THEMES, THEME_LABELS } from "./layout/dungeon.mjs";
 import { TOWER_USES, TOWER_BY_USE } from "./layout/tower.mjs";
+import { SHIP_KINDS } from "./layout/ship.mjs";
 
 /** The choices, the first of each the default. features and scatter levels as below. */
 export const BRIEF = {
-  site: ["wilderness", "roadside", "street", "camp", "castle", "cave", "dungeon", "tower"],
+  site: ["wilderness", "roadside", "street", "camp", "castle", "cave", "dungeon", "tower", "ship"],
   size: ["medium", "small", "large", "huge"],
   season: ["summer", "spring", "autumn", "winter"],
   time: ["day", "dawn", "dusk", "night", "dark"],
@@ -65,12 +66,16 @@ export const BRIEF = {
   towerRuin: ["seed", "yes", "no"],
   towerBalcony: ["seed", "yes", "no"],
   towerOutside: ["seed", "yes", "no"],
+  shipKind: ["seed", "cog", "warship", "galley"],
+  shipSetting: ["seed", "docked", "sea"],
   story: ["one", "none", "two"],
 };
 
 /** How each choice reads in the dialog (and on the Describe box's chips). */
 export const BRIEF_LABELS = {
-  site: { wilderness: "Wilderness", roadside: "Roadside building", street: "Village or town street", camp: "Camp", castle: "Castle", cave: "Cave", dungeon: "Dungeon", tower: "Tower" },
+  site: { wilderness: "Wilderness", roadside: "Roadside building", street: "Village or town street", camp: "Camp", castle: "Castle", cave: "Cave", dungeon: "Dungeon", tower: "Tower", ship: "Ship" },
+  shipKind: { seed: "By the seed", cog: "Merchant cog", warship: "Warship", galley: "Galley" },
+  shipSetting: { seed: "By the seed", docked: "Docked at a quay", sea: "At sea" },
   towerUse: { seed: "By the seed", watch: "Watchtower", wizard: "Wizard's tower", lighthouse: "Lighthouse", bell: "Bell tower", prison: "Prison tower" },
   towerFloors: { use: "By its use", 3: "Three", 4: "Four", 5: "Five", 6: "Six", 7: "Seven", 8: "Eight" },
   openness: { tight: "Tight passages", medium: "Passages and chambers", open: "Wide caverns" },
@@ -121,6 +126,7 @@ export const SITE_LACKS = {
   street: { rise: "A street's houses leave no room for a rise", hollow: "A street's houses leave no room for a hollow", sunken: "A street's houses front it at the ground's level" },
   roadside: { sunken: "Its building fronts the road at the ground's level" },
   tower: { sunken: "Its path meets the road at the ground's level" },
+  ship: Object.fromEntries(["road", "sunken", "stream", "pond", "cliff", "sheer", "rise", "hollow"].map((k) => [k, "A ship's map is its decks and the water around it"])),
   cave: Object.fromEntries(["road", "sunken", "stream", "pond", "cliff", "sheer", "rise", "hollow"].map((f) => [f, "Underground, in solid rock"])),
   dungeon: Object.fromEntries(["road", "sunken", "stream", "pond", "cliff", "sheer", "rise", "hollow"].map((f) => [f, "Underground, in solid rock"])),
 };
@@ -149,8 +155,8 @@ const idOf = (b) => {
   const { mapSize, levels, layout, theme, secrets, traps, setPieces, light, ...u } = b.underground ?? {};
   const set = { light: b.site === "cave" && light !== "seed" && light, mapSize: mapSize !== "fit" && mapSize, levels: levels !== "size" && levels, layout: layout !== "graph" && layout, theme: theme !== "seed" && theme, secrets: secrets !== "some" && secrets, traps: traps !== "few" && traps, setPieces: setPieces !== "none" && setPieces };
   if (b.site !== "dungeon") delete set.setPieces;
-  const { hazard, tower, ...rest } = b;
-  return { ...(b.site === "tower" ? { tower } : {}), ...rest, ...(hazard && hazard !== "none" && b.site === "wilderness" ? { hazard } : {}), underground: { ...u, ...Object.fromEntries(Object.entries(set).filter(([, v]) => v)) } };
+  const { hazard, tower, ship, ...rest } = b;
+  return { ...(b.site === "tower" ? { tower } : {}), ...(b.site === "ship" ? { ship } : {}), ...rest, ...(hazard && hazard !== "none" && b.site === "wilderness" ? { hazard } : {}), underground: { ...u, ...Object.fromEntries(Object.entries(set).filter(([, v]) => v)) } };
 };
 
 /** The map in squares, by size. */
@@ -212,6 +218,7 @@ const SITE_DEFAULTS = {
   cave: { ground: "open", trees: "none", litter: "none", rocks: "none", brush: "none", features: [] },
   dungeon: { ground: "open", trees: "none", litter: "none", rocks: "none", brush: "none", features: [] },
   tower: { ground: "open", trees: "sparse", features: ["road"] },
+  ship: { ground: "open", trees: "none", litter: "none", rocks: "none", brush: "none", features: [] },
 };
 
 /** Scattered props per 100 square squares, by level: stumps and logs, rocks and boulders, bushes and ferns. */
@@ -279,6 +286,7 @@ export function normalizeBrief(input = {}) {
     castle: { towers: oneOf(BRIEF.towers, b.castle?.towers), moat: oneOf(BRIEF.moat, b.castle?.moat === true ? "moat" : b.castle?.moat), site: oneOf(BRIEF.castleSite, b.castle?.site) },
     // (a tower's: what it's for and how many floors, Quick Start's; its shape, a ruin, a balcony, an outside stair and a
     // bridge to a second tower as Describe asks, else by the seed, the bridge only when asked)
+    ship: { kind: oneOf(BRIEF.shipKind, b.ship?.kind), setting: oneOf(BRIEF.shipSetting, b.ship?.setting) },
     tower: { use: oneOf(BRIEF.towerUse, b.tower?.use), floors: oneOf(BRIEF.towerFloors, b.tower?.floors == null ? undefined : String(b.tower.floors)), shape: oneOf(BRIEF.towerShape, b.tower?.shape), ruin: oneOf(BRIEF.towerRuin, b.tower?.ruin), balcony: oneOf(BRIEF.towerBalcony, b.tower?.balcony), outside: oneOf(BRIEF.towerOutside, b.tower?.outside), bridge: b.tower?.bridge === true },
     underground: { openness: oneOf(BRIEF.openness, b.underground?.openness), light: oneOf(BRIEF.light, b.underground?.light), corridors: oneOf(BRIEF.corridors, b.underground?.corridors), doors: oneOf(BRIEF.doors, b.underground?.doors), mapSize: oneOf(BRIEF.mapSize, b.underground?.mapSize), levels: oneOf(BRIEF.levels, b.underground?.levels == null ? undefined : String(b.underground.levels)), layout: oneOf(BRIEF.layout, b.underground?.layout), theme: oneOf(BRIEF.theme, b.underground?.theme), secrets: oneOf(BRIEF.secrets, b.underground?.secrets), traps: oneOf(BRIEF.traps, b.underground?.traps), setPieces: oneOf(BRIEF.setPieces, b.underground?.setPieces) },
     name: typeof b.name === "string" ? b.name.trim() : "",
@@ -296,7 +304,7 @@ export function briefPlan(input = {}, opts = {}) {
   // (a huge map is a dungeon's only: another site's is large, said below)
   const hugeOff = b.size === "huge" && b.site !== "dungeon";
   if (hugeOff) b.size = "large";
-  const [W, H] = b.site === "castle" ? castleFrame(b).map : b.site === "dungeon" ? BRIEF_SIZES[b.underground.mapSize === "fit" ? DUNGEON_MAPS[b.size] : b.underground.mapSize] : BRIEF_SIZES[b.size];
+  const [W, H] = b.site === "ship" ? shipTraits(b).map : b.site === "castle" ? castleFrame(b).map : b.site === "dungeon" ? BRIEF_SIZES[b.underground.mapSize === "fit" ? DUNGEON_MAPS[b.size] : b.underground.mapSize] : BRIEF_SIZES[b.size];
   // (each part from a stream of its own: adding or leaving out one, a stream say, moves only what was in its way)
   const base = rng(b.seed, "brief", b.site);
   let r = base;
@@ -322,7 +330,7 @@ export function briefPlan(input = {}, opts = {}) {
   const free = (p, pad = 0) => p[0] > 1 && p[1] > 1 && p[0] < W - 1 && p[1] < H - 1 && !taken.some((t) => (t.path ? nearPath(p, t.path) < t.half + pad : Math.hypot(p[0] - t.at[0], p[1] - t.at[1]) < t.r + pad));
   const has = (f) => b.features.includes(f);
   // (what's said of a feature left out for want of room: beside what, on which map, and whether a bigger one may have it)
-  const SITE_WORD = { roadside: "the building", camp: "the camp", castle: "the castle", street: "the streets", tower: "the tower" };
+  const SITE_WORD = { roadside: "the building", camp: "the camp", castle: "the castle", street: "the streets", tower: "the tower", ship: "the ship" };
   // (a castle's walls and a street's houses fill the map whatever its size: no bigger one is offered as having room)
   const biggest = b.size === "large" || b.site === "castle" || b.site === "street";
   const mapWord = b.site === "castle" ? `on a ${BRIEF_LABELS.castleSize[b.size].replace(/ \(.*$/, "").toLowerCase()}'s map` : `on a ${b.size} map`;
@@ -367,6 +375,7 @@ export function briefPlan(input = {}, opts = {}) {
   if (b.site === "camp") site = camp(b, r, W, H, road, features, taken, campTop);
   if (b.site === "castle") site = castle(b, r, W, H, features, taken, has("road"));
   if (b.site === "tower") site = towerSite(b, r, W, H, road, features, taken);
+  if (b.site === "ship") site = shipSite(b, r, W, H, features, taken);
   if (site?.notes) notes.push(...site.notes);
   const sitePts = pointsOf(features.slice(before));
   if (site?.pts) sitePts.push(...site.pts); // (a castle's walls and towers, all around)
@@ -613,11 +622,12 @@ function finish(b, features, notes, W, H, site, opts = {}) {
  * BRIEF where they have one.
  */
 const BRIEF_KEYS = {
-  top: ["site", "size", "season", "time", "weather", "state", "ground", "features", "trees", "litter", "rocks", "brush", "story", "hazard", "building", "street", "camp", "castle", "tower", "underground", "name", "seed"],
+  top: ["site", "size", "season", "time", "weather", "state", "ground", "features", "trees", "litter", "rocks", "brush", "story", "hazard", "building", "street", "camp", "castle", "tower", "ship", "underground", "name", "seed"],
   building: { use: "use", size: "buildingSize", rooms: null, name: null, floors: null, cellar: null, upstairs: null, cellarRooms: null },
   street: { place: "place", quarter: "quarter", neighbors: "neighbors" },
   camp: { kind: "camp", tents: null },
   castle: { towers: "towers", moat: "moat", site: "castleSite" },
+  ship: { kind: "shipKind", setting: "shipSetting" },
   tower: { use: "towerUse", floors: "towerFloors", shape: "towerShape", ruin: "towerRuin", balcony: "towerBalcony", outside: "towerOutside", bridge: null },
   underground: { openness: "openness", light: "light", corridors: "corridors", doors: "doors", mapSize: "mapSize", levels: "levels", layout: "layout", theme: "theme", secrets: "secrets", traps: "traps", setPieces: "setPieces" },
 };
@@ -1269,6 +1279,60 @@ function roadside(b, r, W, H, road, features, taken) {
 }
 
 /**
+ * A ship's map: its kind and setting as asked, else by the seed (a merchant cog most often); its sea room around it in
+ * squares by the map's size; the quay's gap and depth, and the land behind it, when it's docked; invented names by kind.
+ */
+const SHIP_SITE = {
+  kinds: ["cog", "cog", "warship", "galley"], room: { small: 3, medium: 5, large: 8 }, gap: 1.6, quay: 3, land: 2, ahead: 3.5,
+  names: {
+    cog: ["The Gray Gull", "Morning Wren", "The Salt Lantern", "Patient Otter", "The Brass Heron", "Windward Rose"],
+    warship: ["The Iron Gannet", "Vigilant", "The Storm Petrel", "Resolute Kestrel", "The Long Watch", "Thunder at Dawn"],
+    galley: ["The Red Mallard", "Swift Oar", "The Sea Hound", "Tidecutter", "The Bronze Pike", "Mira's Pride"],
+  },
+  quayProps: ["crate", "crate", "barrel", "barrel", "cart", "barrel"],
+};
+
+/** A ship's traits and its map's size: { kind, docked, name, map }. Every trait drawn every time, in one order. */
+function shipTraits(b) {
+  const tr = rng(b.seed, "brief", "ship");
+  const d = { kind: tr.pick(SHIP_SITE.kinds), docked: tr.next(), name: tr.next() };
+  const kind = b.ship.kind === "seed" ? d.kind : b.ship.kind;
+  const docked = b.ship.setting === "seed" ? d.docked < 0.5 : b.ship.setting === "docked";
+  const K = SHIP_KINDS[kind], m = SHIP_SITE.room[b.size] ?? SHIP_SITE.room.medium;
+  const names = SHIP_SITE.names[kind], name = names[Math.floor(d.name * names.length)];
+  const map = [Math.ceil(K.L + 2 * m + SHIP_SITE.ahead), Math.ceil(K.B + 2 * m + (docked ? SHIP_SITE.gap + SHIP_SITE.quay + SHIP_SITE.land - m : 0))];
+  return { kind, docked, name, map, m, K };
+}
+
+/**
+ * A ship's map: the sea all around it, or docked, the sea to a stone quay along its starboard side with its gangway
+ * across and a few crates and barrels on the quay; the ship along the map, its bow toward the room left ahead of it.
+ * Returns { at, r, pts, name, notes }.
+ */
+function shipSite(b, r, W, H, features, taken) {
+  const { kind, docked, name, m, K } = shipTraits(b);
+  const cx = m + K.L / 2, cy = m + K.B / 2;
+  features.push({ id: "ship", type: "building", rot: 0, shipKind: kind, name, shape: { rect: [r2(cx - K.L / 2), r2(cy - K.B / 2), r2(cx + K.L / 2), r2(cy + K.B / 2)] }, ...(docked ? { gangway: "starboard" } : {}) });
+  const quayY = cy + K.B / 2 + SHIP_SITE.gap;
+  const seaBottom = docked ? quayY : H + 2;
+  features.push({ id: "sea", type: "water", class: "sea", shore: "rocks", shape: [[-2, -2], [W + 2, -2], [W + 2, seaBottom], [-2, seaBottom]].map(pt) });
+  for (let x = 0; x <= W; x += 2) for (let y = 0; y < seaBottom; y += 2) taken.push({ at: [x, y], r: 1.6 });
+  if (docked) {
+    features.push({ id: "quay", type: "dock", class: "quay", width: SHIP_SITE.quay * 5, path: [[-1, quayY], [W + 1, quayY]].map(pt) });
+    // (a few things on the quay, clear of the gangplank's landing)
+    for (const [k, cls] of SHIP_SITE.quayProps.entries()) {
+      for (let t = 0; t < 20; t++) {
+        const p = [r.range(1.5, W - 1.5), quayY + r.range(0.9, SHIP_SITE.quay - 0.5)];
+        if (Math.abs(p[0] - cx) < 2 || features.some((f) => f.type === "prop" && Math.hypot(f.at[0] - p[0], f.at[1] - p[1]) < 1.6)) continue;
+        features.push({ id: `quay-prop${k + 1}`, type: "prop", class: cls, at: pt(p), rot: Math.round(r.range(0, 360)) });
+        break;
+      }
+    }
+  }
+  return { at: [cx, cy], r: K.L / 2, pts: [[cx - K.L / 2, cy - K.B / 2], [cx + K.L / 2, cy + K.B / 2]], name, notes: [] };
+}
+
+/**
  * A tower site (F10): its traits as asked, else by the seed (what it's for, its shape and floors, a cellar, its top; a
  * fallen top, a balcony, an outside stair now and then), its across by its use, its sizes in squares; a share of each
  * trait by the seed; the gap to a second tower and the rocky shore below a lighthouse.
@@ -1686,6 +1750,7 @@ function defaultName(b, site) {
   if (b.site === "castle") return titleCase(BRIEF_LABELS.castleSize[b.size].replace(/ \(.*$/, ""));
   if (b.site === "cave") return b.underground.openness === "open" ? "Caverns" : "Cave";
   if (b.site === "tower") return site?.name || "Tower";
+  if (b.site === "ship") return site?.name || "Ship";
   if (b.site === "dungeon") return { small: "Lair", medium: "Dungeon", large: "Sprawling Dungeon", huge: "Megadungeon" }[b.size] ?? "Dungeon";
   return titleCase(`${BRIEF_LABELS.camp[b.camp.kind]} camp`);
 }

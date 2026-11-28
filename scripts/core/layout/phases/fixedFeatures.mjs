@@ -13,6 +13,7 @@ import { roadWaterCrossings, snapCrossings } from "../crossings.mjs";
 import { seasonOf } from "../../roles.mjs";
 import { seedOf } from "../../seeds.mjs";
 import { manySided } from "../tower.mjs";
+import { shipHull, SHIP_KINDS } from "../ship.mjs";
 
 /** What the plan fixes: its water, roads, crossings, walls, plan buildings, landmarks and props, laid first. */
 export function fixedFeatures(ctx) {
@@ -78,6 +79,8 @@ export function fixedFeatures(ctx) {
       ...(b.towerUse ? { towerUse: b.towerUse } : {}), ...(b.top ? { top: b.top } : {}), ...(b.balcony != null ? { balcony: b.balcony } : {}),
       ...(b.outerStair ? { outerStair: true } : {}), ...(b.fallen ? { fallen: b.fallen } : {}), ...(b.bridge ? { bridge: b.bridge } : {}),
       ...(round && Number.isInteger(b.sides) && b.sides >= 5 ? { sides: b.sides, poly: manySided(cx, cy, len / 2, b.sides, b.rot ?? 0) } : {}),
+      // (a ship, built by ship.mjs: its kind, its hull its footprint along its turn; the side of its gangway when docked)
+      ...(SHIP_KINDS[b.shipKind] ? { shipKind: b.shipKind, poly: shipHull(b.shipKind, cx, cy, b.rot ?? 0), ...(b.gangway ? { gangway: b.gangway } : {}) } : {}),
     };
     items.push(item);
     space.buildings.push(item);

@@ -60,8 +60,10 @@ export const pf2e = {
       behaviors: [environment(["forest"])],
       _floor: 0,
     });
-    // (a cellar is underground, wherever on its level a token stands; a dungeon's levels are, with its scene)
-    if (levels?.has?.(-1) && W > 0 && H > 0 && !layout?.items?.some((i) => i.sublevel)) out.push({
+    // (a cellar is underground, wherever on its level a token stands; a dungeon's levels are, with its scene; a ship's
+    // decks below aren't, where they're all that level holds)
+    const cellars = (layout?.items ?? []).filter((i) => i.kind === "interior" && i.floor === -1);
+    if (levels?.has?.(-1) && W > 0 && H > 0 && !layout?.items?.some((i) => i.sublevel) && !(cellars.length && cellars.every((i) => i.ship))) out.push({
       name: "Cellar (Underground)", color: "#5a4a3a",
       shapes: [{ type: "rectangle", x: sceneX, y: sceneY, width: Math.round(W * pps), height: Math.round(H * pps), rotation: 0, hole: false }],
       visibility: CONST.REGION_VISIBILITY.LAYER, locked: true,

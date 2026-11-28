@@ -183,6 +183,10 @@ export const TYPES = {
       fallen: num(0, { min: 0, max: 6, integer: true }),
       bridge: { kind: "data", default: null },
       sides: num(null, { min: 5, max: 12, integer: true }),
+      // A ship on a battle map (layout/ship.mjs): its kind (its hull along the building's turn, the bow that way, its
+      // decks as levels), and docked, the side its gangway crosses to the quay from
+      shipKind: { ...oneOf(["cog", "warship", "galley"], null), fallback: "not a ship" },
+      gangway: { ...oneOf(["port", "starboard"], null), fallback: "none (at sea)" },
       chimneyAt: { kind: "data", default: null },
       join: { kind: "data", default: null },
       cut: { kind: "data", default: null },

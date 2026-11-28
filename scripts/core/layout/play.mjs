@@ -28,11 +28,14 @@ const crosses = (a, b, c, d) => {
 const segCross = (a, b, c, d) => crosses(a, b, c, d);
 const inRing = (p, ring) => Array.isArray(ring) && ring.length >= 3 && pointInPolygon(p, ring);
 
+/** On the ground floor: an interior's or shell's floor 0 or none; a ship's shell (its `floor` its deck's polygon). */
+const onGround = (i) => (i.floor ?? 0) === 0 || (i.kind === "shell" && !!i.ship);
+
 /** The lines that stop a walker, as segments. */
 function barriers(items) {
   const segs = [], line = (path) => { for (let k = 1; k < path.length; k++) segs.push([path[k - 1], path[k]]); };
   for (const i of items) {
-    if ((i.kind === "shell" || i.kind === "interior") && (i.floor ?? 0) === 0) for (const w of i.walls ?? []) if ((w.type === "wall" || w.type === "window") && w.a && w.b) segs.push([w.a, w.b]);
+    if ((i.kind === "shell" || i.kind === "interior") && onGround(i)) for (const w of i.walls ?? []) if ((w.type === "wall" || w.type === "window") && w.a && w.b) segs.push([w.a, w.b]);
     if (i.kind === "edge" && i.style === "cliff" && Array.isArray(i.path)) line(i.path);
     // (the walls that stop movement on the scene: a stone wall of any height, a palisade, a curtain, a fence; a garden
     // wall or a hedge is stepped over)
@@ -57,11 +60,14 @@ export function walkGrid(items, size) {
   // (deep water as the scene lays it: whole squares)
   const deep = new Set(deepSquares(heightRegions({ items, size: { squares: size } }), W, H).map(([x, y]) => y * W + x));
   const rocks = items.filter((i) => i.kind === "rock"), holes = rocks.flatMap((r) => r.holes ?? []);
-  const closed = items.filter((i) => i.kind === "shell" && i.closed && (i.floor ?? 0) === 0);
+  const closed = items.filter((i) => i.kind === "shell" && i.closed && onGround(i));
+  // (a ship's hull outside its rail: its planking's edge, not a place to stand, but where its gangplank crosses)
+  const hulls = items.filter((i) => i.kind === "shell" && i.ship && Array.isArray(i.foot) && Array.isArray(i.ring));
+  const planks = items.filter((i) => i.kind === "building" && Array.isArray(i.gangplank)).map((i) => i.gangplank);
   const open = new Uint8Array(W * H);
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
     const c = [x + 0.5, y + 0.5];
-    open[y * W + x] = deep.has(y * W + x) || (rocks.length && !holes.some((h) => inRing(c, h))) || closed.some((s) => inRing(c, s.ring)) ? 0 : 1;
+    open[y * W + x] = deep.has(y * W + x) || (rocks.length && !holes.some((h) => inRing(c, h))) || closed.some((s) => inRing(c, s.ring)) || hulls.some((s) => inRing(c, s.foot) && !inRing(c, s.ring)) && !planks.some((p) => inRing(c, p)) ? 0 : 1;
   }
   const stopped = (x, y, nx, ny) => {
     const a = [x + OFF[0], y + OFF[1]], b = [nx + OFF[0], ny + OFF[1]];
@@ -134,7 +140,7 @@ export function playOf(items, size, plan) {
   const levels = items.filter((i) => i.kind === "level" && !i.bed && !i.cut && !i.grade), cuts = items.filter((i) => i.kind === "level" && i.cut);
   const inLevel = (L, p) => { let n = 0; for (const r of L.rings ?? []) if (inRing(p, r)) n++; return n % 2 === 1; };
   const edgesOf = items.filter((i) => i.kind === "edge" && i.style === "cliff" && Array.isArray(i.path));
-  const shells = items.filter((i) => i.kind === "shell" && !i.closed && (i.floor ?? 0) === 0);
+  const shells = items.filter((i) => i.kind === "shell" && !i.closed && onGround(i));
   // (a thing by its name, else what it is: "the stable"; a height by its name, else "the high ground")
   const nameOf = (id, what) => { const f = byId.get(id); return f?.name ? `"${f.name}"` : what ? `the ${String(what).replace(/-/g, " ")}` : "the high ground"; };
   const placeOf = (cells) => {

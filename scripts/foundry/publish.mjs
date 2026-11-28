@@ -155,15 +155,7 @@ export async function publish({ plan, image, width, height, folder, layout = nul
   } else {
     try {
       onProgress(0.8, "Placing the floors");
-      // (a castle's 20 ft level is its wall walk as well as its buildings' floors at that height)
-      const walk = layout?.items?.some((i) => i.kind === "wall" && i.curtain);
-      // (a dungeon's deeper levels named Level 2 and down)
-      const deep = layout?.items?.some((i) => i.sublevel);
-      // (a tower's open roof named Roof)
-      // (only where every floor at that height is a roof: a second tower's roof beside the first's floor isn't the level)
-      const ints = (layout?.items ?? []).filter((i) => i.kind === "interior" && i.floor);
-      const roofs = Object.fromEntries(ints.filter((i) => i.roof && ints.every((j) => j.floor !== i.floor || j.roof)).map((i) => [i.floor, "Roof"]));
-      levelOf = await syncLevels(sceneId, image.levels, groundSrc, walk ? { 2: "Wall Walk" } : deep ? { "-1": "Level 2", "-2": "Level 3", "-3": "Level 4", "-4": "Level 5" } : roofs, tagAll);
+      levelOf = await syncLevels(sceneId, image.levels, groundSrc, floorNames(layout), tagAll);
       // (a map given by its path brings no floor images: a scene without its floors' levels gets only the ground's)
       if (!levelOf && !Array.isArray(image.levels) && layout?.items?.some((i) => i.kind === "stairs")) warnings.push("This battle map's floors above and below the ground weren't made: they come only with a map rendered for the scene, so only the ground's walls, furniture and lights were placed.");
     } catch (e) {
@@ -818,6 +810,25 @@ const CORE_PORTCULLIS = "canvas/doors/small/Door_Metal_Gray_E1_1x1.webp";
 const DOOR_BAND = 26, FENCE_THICK = 0.185;
 const doorGrid = (thick) => Math.round(DOOR_BAND / thick);
 
+/**
+ * The names of a battle map's levels that aren't the usual floor names, by floor: a castle's wall walk, a dungeon's
+ * deeper levels, a tower's open roof (only where every floor at that height is a roof), a ship's castles and decks
+ * below.
+ */
+export function floorNames(layout) {
+  const items = layout?.items ?? [];
+  if (items.some((i) => i.kind === "wall" && i.curtain)) return { 2: "Wall Walk" };
+  if (items.some((i) => i.sublevel)) return { "-1": "Level 2", "-2": "Level 3", "-3": "Level 4", "-4": "Level 5" };
+  const ints = items.filter((i) => i.kind === "interior" && i.floor);
+  const names = Object.fromEntries(ints.filter((i) => i.roof && ints.every((j) => j.floor !== i.floor || j.roof)).map((i) => [i.floor, "Roof"]));
+  // (a ship's levels by its decks, where nothing else on the map has a floor at that height)
+  const shipOnly = (f) => ints.some((i) => i.floor === f) && ints.every((i) => i.floor !== f || i.ship);
+  const ship = items.find((i) => i.kind === "building" && i.shipKind);
+  if (ship && shipOnly(1)) names[1] = { cog: "Castles", warship: "Quarterdeck and Forecastle", galley: "Sterncastle" }[ship.shipKind];
+  for (const i of ints.filter((x) => x.ship && x.below && shipOnly(x.floor))) names[i.floor] = i.below === "gun" ? "Gun Deck" : "Hold";
+  return names;
+}
+
 /** A battle layout's walls as Wall data: buildings' walls, doors and windows; fences and low walls; yard gates. */
 export function battleWalls(layout, sceneX, sceneY, pps, plan) {
   // (Foundry 14 names the sense types EDGE_SENSE_TYPES; WALL_SENSE_TYPES is the old, deprecated name)
@@ -833,6 +844,8 @@ export function battleWalls(layout, sceneX, sceneY, pps, plan) {
       const base = { c: c(w.a, w.b), move: M.NORMAL, sight: S.NORMAL, light: S.NORMAL, sound: S.NORMAL };
       // (a street map's roofed neighbor, whose inside isn't drawn, is solid all around: its windows are wall)
       if (w.type === "wall" || (sh.roofed && w.type === "window")) out.push({ ...base, flags: flags("wall") });
+      // (a ship's rail stops movement only)
+      else if (w.type === "rail") out.push({ ...base, sight: S.NONE, light: S.NONE, sound: S.NONE, flags: flags("railing") });
       // (a window: seen through from close by, two squares or less, as Foundry's window walls are)
       else if (w.type === "window") out.push({ ...base, sight: S.PROXIMITY, light: S.PROXIMITY, threshold: { sight: 2 * dist, light: 2 * dist, attenuation: true }, flags: flags("window") });
       else if (w.type === "door") {
@@ -850,6 +863,8 @@ export function battleWalls(layout, sceneX, sceneY, pps, plan) {
     for (const w of it.walls) {
       const base = { c: c(w.a, w.b), move: M.NORMAL, sight: S.NORMAL, light: S.NORMAL, sound: S.NORMAL, ...(_floor ? { _floor } : {}) };
       if (w.type === "wall") out.push({ ...base, flags: flags("inner-wall") });
+      // (a ship's mast, through every deck)
+      else if (w.type === "mast") out.push({ ...base, flags: flags("mast") });
       else if (w.type === "door") out.push({ ...base, door: D.DOOR, doorSound: "woodBasic", animation: swing(CORE_DOORS[0]), flags: flags("inner-door", doorGrid(it.thickness ?? 0.2)) });
       // (a gatehouse's portcullis: a door that stops movement when it's down but not sight, light or sound)
       else if (w.type === "portcullis") out.push({ ...base, sight: S.NONE, light: S.NONE, sound: S.NONE, door: D.DOOR, doorSound: "jailHeavy", flags: flags("portcullis") });
@@ -866,6 +881,7 @@ export function battleWalls(layout, sceneX, sceneY, pps, plan) {
       // (a tower's top: a roof's battlements, a belfry's open arches, a lantern room's glass stop movement only; a
       // fallen top's breach stops nothing)
       else if (w.type === "parapet" || w.type === "opening" || w.type === "glass") out.push({ ...base, sight: S.NONE, light: S.NONE, sound: S.NONE, flags: flags(w.type) });
+      else if (w.type === "rail") out.push({ ...base, sight: S.NONE, light: S.NONE, sound: S.NONE, flags: flags("railing") });
       else if (w.type === "breach") continue;
       else out.push({ ...base, flags: flags("wall") });
     }

@@ -20,7 +20,10 @@ export function boatsAndCranes(ctx) {
     };
     const spans = items.filter((i) => i.kind === "crossing").map((c) => ({ at: c.at, r: (c.length ?? 1) / 2 + 0.6 }));
     const piers = docks.filter((d) => !d.edge);
-    const clear = (p) => spans.every((c) => Math.hypot(c.at[0] - p[0], c.at[1] - p[1]) > c.r) && piers.every((d) => distanceToPath(p, d.path) > d.width / 2 + 0.03);
+    // (a ship on a battle map: boats keep well off its hull, and so off its gangplank, laid later)
+    const hulls = items.filter((i) => i.kind === "building" && i.shipKind && Array.isArray(i.poly)).map((b) => b.poly);
+    const offHulls = (p, d = 2.6) => hulls.every((h) => !pointInPolygon(p, h) && distanceToPath(p, [...h, h[0]]) > d);
+    const clear = (p) => spans.every((c) => Math.hypot(c.at[0] - p[0], c.at[1] - p[1]) > c.r) && piers.every((d) => distanceToPath(p, d.path) > d.width / 2 + 0.03) && offHulls(p);
     const H = harborProps({ docks, waterAt, clear, forkOf: (id) => streamFor(id).fork("boats") });
     const sea = lakeLike.find((b) => b.class === "sea");
     const ar = rng(plan.seed ?? 1, "afloat");
@@ -28,7 +31,7 @@ export function boatsAndCranes(ctx) {
       const near = (p) => Math.min(...docks.map((d) => Math.min(...d.path.map((q) => Math.hypot(q[0] - p[0], q[1] - p[1])))));
       const [x0, y0, x1, y1] = bbox(sea.poly), spots = [];
       for (let k = 0; k < 160; k++) { const p = [x0 + ar.next() * (x1 - x0), y0 + ar.next() * (y1 - y0)], a = ar.next() * 2 * Math.PI; if (pointInPolygon(p, sea.poly) && distanceToPath(p, [...sea.ring, sea.ring[0]]) > 3 && near(p) < 16) spots.push({ p, u: [Math.cos(a), Math.sin(a)], d: near(p) }); }
-      afloat({ spots: spots.sort((a, b) => a.d - b.d), cls: "ship", count: 1 + ar.int(3), kinds: ["sea"], fits: H.fits, add: H.add, r: ar.fork("ships") });
+      afloat({ spots: spots.filter((x) => offHulls(x.p, 6)).sort((a, b) => a.d - b.d), cls: "ship", count: 1 + ar.int(3), kinds: ["sea"], fits: H.fits, add: H.add, r: ar.fork("ships") });
     }
     if (rivers.length && districts.length) {
       const spots = [];

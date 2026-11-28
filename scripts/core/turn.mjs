@@ -86,6 +86,12 @@ function moveFeature(f, t) {
   }
   if (f.shape) g.shape = turns ? moveTurnedShape(f.shape, t) : moveShape(f.shape, t);
   if (turns) g.rot = t.rot(f.rot);
+  // (a ship is the same either side: mirrored, it turns end for end, so its bow keeps to the room ahead of it and its
+  // gangway, now on its other side, to the quay)
+  if (turns && t.mirror && f.shipKind) {
+    g.rot = norm(g.rot + 180);
+    if (f.gangway === "port" || f.gangway === "starboard") g.gangway = f.gangway === "port" ? "starboard" : "port";
+  }
   if (typeof f.angle === "number" && Number.isFinite(f.angle)) g.angle = norm(t.mirror ? 180 - f.angle + 90 * t.q : f.angle + 90 * t.q);
   if (Array.isArray(f.buildings)) g.buildings = f.buildings.map((b) => (b && typeof b === "object" ? moveFeature(b, t) : b));
   return g;
