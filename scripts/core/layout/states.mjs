@@ -44,7 +44,7 @@ export const STATE = {
 /** The battle map sites each state is for (a brief asking another site for one is told, and the map stays intact). */
 export const STATE_SITES = {
   ruined: ["roadside", "street", "castle"], burned: ["roadside", "street", "castle"],
-  flooded: ["wilderness", "roadside", "street", "camp", "castle", "cave", "dungeon"], deep: ["wilderness", "roadside", "street", "camp", "castle", "cave", "dungeon"],
+  flooded: ["wilderness", "roadside", "street", "camp", "castle", "cave", "dungeon", "tower"], deep: ["wilderness", "roadside", "street", "camp", "castle", "cave", "dungeon", "tower"],
   market: ["roadside", "street", "camp", "castle"], quiet: ["roadside", "street", "camp", "castle"],
 };
 

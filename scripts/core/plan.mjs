@@ -162,7 +162,7 @@ export const TYPES = {
       rooms: str(), // its rooms on a battle map, in words ("common room with stage, kitchen, 2 bedrooms"); else from its use
       // Its floors on a battle map (each a level of the scene): how many above the ground floor (else by its use: an
       // inn's guest floor, a keep's two), whether it has a cellar (else by its use), and their rooms in words
-      floors: num(null, { min: 0, max: 3, integer: true }),
+      floors: num(null, { min: 0, max: 7, integer: true }), // (up to 3; a tower of its own, below, 2 to 7)
       cellar: { kind: "boolean", default: null },
       upstairs: str(), // the rooms of each floor above, in words ("7 bedrooms"); else by its use
       cellarRooms: str(), // the cellar's rooms, in words ("cellar, storeroom"); else by its use
@@ -172,6 +172,17 @@ export const TYPES = {
       tower: bool(false), // drawn as a tower: a flat roof inside a parapet, a round one too (a pinned watch post)
       crenels: bool(false), // a tower's parapet notched as battlements
       ruin: bool(false), // drawn as a roofless ruin: its walls broken, rubble inside (a ruined tower out in the country)
+      // A tower of its own on a battle map (layout/tower.mjs): what it's for (its floors' rooms, its top and cellar by
+      // it), its top (an open roof inside battlements, a lighthouse's lantern room, a belfry, a top room under a cone),
+      // the floor with a balcony, an outside stair up to a door on its second floor, how many floors have fallen from
+      // its top, a bridge on a floor across to another tower ({ to, floor }); a round building's sides, drawn many-sided
+      towerUse: { ...oneOf(["watch", "wizard", "lighthouse", "bell", "prison"], null), fallback: "not a tower of its own" },
+      top: { ...oneOf(["roof", "lantern", "belfry", "cone"], null), fallback: "by its use" },
+      balcony: num(null, { min: 1, max: 7, integer: true }),
+      outerStair: bool(false),
+      fallen: num(0, { min: 0, max: 6, integer: true }),
+      bridge: { kind: "data", default: null },
+      sides: num(null, { min: 5, max: 12, integer: true }),
       chimneyAt: { kind: "data", default: null },
       join: { kind: "data", default: null },
       cut: { kind: "data", default: null },

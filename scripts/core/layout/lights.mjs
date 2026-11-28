@@ -37,6 +37,8 @@ export const LIGHTS = {
   fungus: { bright: 0, dim: 15, color: "#7dffb2", alpha: 0.35, animation: { type: "pulse", speed: 1, intensity: 2 } },
   crystal: { bright: 5, dim: 15, color: "#a98bff", alpha: 0.4, animation: { type: "pulse", speed: 2, intensity: 2 } },
   daylight: { bright: 20, dim: 40, color: "#fff1d6", alpha: 0.2, animation: { type: null, speed: 5, intensity: 5 } },
+  // (a lighthouse's great lamp, seen far out to sea)
+  beacon: { bright: 30, dim: 90, color: "#ffe2a0", alpha: 0.45, animation: { type: "torch", speed: 1, intensity: 1 } },
   "hearth.large": { bright: 15, dim: 30, color: "#ff9b50", alpha: 0.35, animation: { type: "flame", speed: 2, intensity: 3 } },
   oven: { bright: 5, dim: 15, color: "#ff8a3c", alpha: 0.35, animation: { type: "flame", speed: 2, intensity: 2 } },
   forge: { bright: 10, dim: 25, color: "#ff6a2a", alpha: 0.4, animation: { type: "flame", speed: 3, intensity: 4 } },
@@ -89,7 +91,9 @@ const CORRIDOR_LANTERN = 7;
  */
 function floorLanterns(it, stairBoxes) {
   const rooms = it.rooms ?? [];
-  const lit = rooms.some((m) => m.kind === "corridor") ? rooms.filter((m) => m.kind === "corridor") : rooms;
+  // (a balcony, a landing, a bridge or a gallery outside the walls carries none)
+  const inside = rooms.filter((m) => !m.outside);
+  const lit = inside.some((m) => m.kind === "corridor") ? inside.filter((m) => m.kind === "corridor") : inside;
   // (each wall with its thickness: an inner wall's, an outer wall's, which a castle's masonry makes thicker)
   const walls = [...(it.walls ?? []).map((w) => ({ ...w, th: it.thickness ?? 0.3 })), ...(it.outer ?? []).map((w) => ({ ...w, th: it.outerThickness ?? it.thickness ?? 0.3 }))];
   const solid = walls.filter((w) => w.type === "wall");

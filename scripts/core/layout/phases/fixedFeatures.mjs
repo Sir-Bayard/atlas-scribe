@@ -12,6 +12,7 @@ import { edgeSpan, iceShelves } from "../terrain.mjs";
 import { roadWaterCrossings, snapCrossings } from "../crossings.mjs";
 import { seasonOf } from "../../roles.mjs";
 import { seedOf } from "../../seeds.mjs";
+import { manySided } from "../tower.mjs";
 
 /** What the plan fixes: its water, roads, crossings, walls, plan buildings, landmarks and props, laid first. */
 export function fixedFeatures(ctx) {
@@ -72,6 +73,11 @@ export function fixedFeatures(ctx) {
       ...(b.upstairs ? { upstairs: b.upstairs } : {}), ...(b.cellarRooms ? { cellarRooms: b.cellarRooms } : {}),
       // (a battle map's castle works: a wall's tower or gatehouse, built by castle.mjs; a gatehouse's passage across)
       ...(b.works ? { works: b.works } : {}), ...(b.passage ? { passage: b.passage } : {}),
+      // (a tower of its own, built by tower.mjs: what it's for, its top, a balcony's floor, an outside stair, the floors
+      // fallen from its top, a bridge to another; a many-sided one's sides, its outline that many-sided)
+      ...(b.towerUse ? { towerUse: b.towerUse } : {}), ...(b.top ? { top: b.top } : {}), ...(b.balcony != null ? { balcony: b.balcony } : {}),
+      ...(b.outerStair ? { outerStair: true } : {}), ...(b.fallen ? { fallen: b.fallen } : {}), ...(b.bridge ? { bridge: b.bridge } : {}),
+      ...(round && Number.isInteger(b.sides) && b.sides >= 5 ? { sides: b.sides, poly: manySided(cx, cy, len / 2, b.sides, b.rot ?? 0) } : {}),
     };
     items.push(item);
     space.buildings.push(item);

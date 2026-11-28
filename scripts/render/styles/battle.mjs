@@ -461,7 +461,7 @@ const castNow = () => ({ color: LIGHT.warm ? SKY.warm.shade : SHADE.color, blur:
 /** Whether a battle map is out of doors: no solid rock over its middle (a cave or a dungeon's), only maybe a cave's mouth or a dungeon drawn on part of it. */
 const outdoors = (L) => { const [MW, MH] = L.size?.squares ?? [0, 0], c = [MW / 2, MH / 2]; return !L.items.some((i) => i.kind === "rock" && Array.isArray(i.ring) && pointInPolygon(c, i.ring)); };
 /** A building's cast shadow's length in squares: as it is tall, its floors above counted. */
-const shadowLen = (b) => ((b.razed ? 2 : b.roofless ? 10 : 20 + (b.tall ?? 0) * 20 + (b.floorsAbove ?? 0) * 10) / 5) * 0.3 * LIGHT.long;
+const shadowLen = (b) => ((b.razed ? 2 : b.roofless && !b.towerUse ? 10 : 20 + (b.tall ?? 0) * 20 + (b.floorsAbove ?? 0) * 10) / 5) * 0.3 * LIGHT.long;
 /** A box grown on the side its shadow falls by d squares: what a fill of a thing's cast shadow can reach. */
 const shadowBox = (bb, d) => [bb[0] + Math.min(0, SHADOW[0] * d), bb[1] + Math.min(0, SHADOW[1] * d), bb[2] + Math.max(0, SHADOW[0] * d), bb[3] + Math.max(0, SHADOW[1] * d)];
 /**
@@ -634,6 +634,7 @@ export function rolesFor(layout) {
     // (a castle's masonry is painted, from the rough stone: no wall art)
     if (i.kind === "shell" && i.material !== "masonry") { roles.add(`wall.${i.material}`); if (i.walls.some((w) => w.type === "window")) roles.add("window.small"); }
     if (i.kind === "wall" && i.curtain) roles.add("surface.flagstone");
+    if (i.kind === "interior" && i.roof) roles.add("surface.flagstone");
     if (i.kind === "interior") {
       if (i.material !== "masonry") roles.add(`wall.${i.material}`);
       for (const r of i.rooms) if (r.floor !== "rock") roles.add(ROOM_FLOOR[r.floor] ?? "floor.wood");
@@ -990,7 +991,7 @@ function brushOf(ctx) {
     for (const w of walls ?? []) {
       const n = w.inward ?? [0, 0], h = T / 2 + 0.03;
       // (a door's gap, a doorway its door gone from, a breach: open through the stone)
-      if (w.type === "door" || w.type === "doorway" || w.type === "breach") fill((k) => { poly(k, [[w.a[0] - n[0] * h, w.a[1] - n[1] * h], [w.b[0] - n[0] * h, w.b[1] - n[1] * h], [w.b[0] + n[0] * h, w.b[1] + n[1] * h], [w.a[0] + n[0] * h, w.a[1] + n[1] * h]]); k.fill(); }, tex("floor.stone"));
+      if (w.type === "door" || w.type === "doorway" || w.type === "breach" || w.type === "opening") fill((k) => { poly(k, [[w.a[0] - n[0] * h, w.a[1] - n[1] * h], [w.b[0] - n[0] * h, w.b[1] - n[1] * h], [w.b[0] + n[0] * h, w.b[1] + n[1] * h], [w.a[0] + n[0] * h, w.a[1] + n[1] * h]]); k.fill(); }, tex("floor.stone"));
       else if (w.type === "window") {
         // (an arrow slit: a dark slot through the wall, splayed a little wider inside)
         const m = [(w.a[0] + w.b[0]) / 2, (w.a[1] + w.b[1]) / 2], L = Math.hypot(w.b[0] - w.a[0], w.b[1] - w.a[1]) || 1, t = [(w.b[0] - w.a[0]) / L, (w.b[1] - w.a[1]) / L];
@@ -1005,9 +1006,11 @@ function brushOf(ctx) {
     const rad = (d) => (d * Math.PI) / 180;
     fill((k) => { poly(k, st.box); k.fill(); }, tex("stone.curb"));
     // (each step a little lighter going up)
+    // (an outside stair that climbs the other way around, its foot at a1, shaded from there)
+    const down = st.curl.up === -1;
     for (let k2 = 0; k2 < steps; k2++) {
       const t0 = rad(a0 + ((a1 - a0) * k2) / steps), t1 = rad(a0 + ((a1 - a0) * (k2 + 1)) / steps);
-      fill((k) => { k.beginPath(); k.arc(X(c[0]), Y(c[1]), r1 * pp, t0, t1); k.arc(X(c[0]), Y(c[1]), r0 * pp, t1, t0, true); k.closePath(); k.fill(); }, "rgb(16,14,12)", 0.04 * (steps - k2));
+      fill((k) => { k.beginPath(); k.arc(X(c[0]), Y(c[1]), r1 * pp, t0, t1); k.arc(X(c[0]), Y(c[1]), r0 * pp, t1, t0, true); k.closePath(); k.fill(); }, "rgb(16,14,12)", 0.04 * (down ? k2 + 1 : steps - k2));
     }
     fill((k) => {
       k.lineWidth = 0.05 * pp;
@@ -1016,6 +1019,104 @@ function brushOf(ctx) {
     }, dark, 0.8);
   }
   const curls = (f) => items("stairs").filter((st) => st.curl && stairFloors(st).includes(f) && meets(bboxOf(st.box), 1));
+
+  /**
+   * A tower's drawn pieces (and a stage): a lighthouse's great lamp, brass around a glowing lens; a belfry's bell from
+   * above, its yoke across it; a wizard's telescope on its tripod; a summoning circle chalked on the floor; a stage's
+   * raised boards. woodV: the floor's wood variant.
+   */
+  function drawnPieces(list, woodV = 0) {
+    for (const f of list.filter((x) => FURNITURE[x.f]?.drawn)) {
+      const [aw, ah] = FURNITURE[f.f].body, c = [f.x, f.y], a = ((f.rot ?? 0) * Math.PI) / 180, u = [Math.cos(a), Math.sin(a)], v = [-u[1], u[0]];
+      const at = (s, t) => [c[0] + u[0] * s + v[0] * t, c[1] + u[1] * s + v[1] * t];
+      const circ = (k, p, r) => { k.beginPath(); k.arc(X(p[0]), Y(p[1]), r * pp, 0, 2 * Math.PI); };
+      if (f.f === "stage" || f.f === "stage.small") {
+        const box = rectAt(f.x, f.y, aw, ah, f.rot);
+        soft((k) => { poly(k, box.map(([x, y]) => [x + SHADOW[0] * 0.11, y + SHADOW[1] * 0.11])); k.fill(); }, "rgb(16,24,40)", { blur: 0.12, alpha: 0.5, box: shadowBox(bboxOf(box), 0.2) });
+        fill((k) => { poly(k, box); k.fill(); }, tex("floor.wood", woodV + 1, f.rot + 90));
+        fill((k) => { k.lineWidth = 0.08 * pp; poly(k, box); k.stroke(); }, "rgba(40,28,18,0.8)");
+      } else if (f.f === "circle") {
+        // (two rings with runes between, a star inside, pale chalk worn in places)
+        fill((k) => { k.lineWidth = 0.07 * pp; circ(k, c, aw / 2); k.stroke(); circ(k, c, aw / 2 - 0.28); k.stroke(); }, "rgba(232,226,214,0.75)");
+        fill((k) => {
+          k.lineWidth = 0.05 * pp; k.beginPath();
+          for (let i = 0; i <= 5; i++) { const t = a + (i * 4 * Math.PI) / 5 - Math.PI / 2, p = [c[0] + Math.cos(t) * (aw / 2 - 0.3), c[1] + Math.sin(t) * (aw / 2 - 0.3)]; i ? k.lineTo(X(p[0]), Y(p[1])) : k.moveTo(X(p[0]), Y(p[1])); }
+          k.stroke();
+          for (let i = 0; i < 12; i++) { const t = a + (i * Math.PI) / 6, p = [c[0] + Math.cos(t) * (aw / 2 - 0.14), c[1] + Math.sin(t) * (aw / 2 - 0.14)]; k.beginPath(); k.arc(X(p[0]), Y(p[1]), 0.045 * pp, 0, 2 * Math.PI); k.fill(); }
+        }, "rgba(232,226,214,0.6)");
+      } else if (f.f === "lamp.great") {
+        soft((k) => { circ(k, c, aw / 2 + 0.5); k.fill(); }, "rgb(255,226,150)", { blur: 0.4, alpha: 0.45 });
+        fill((k) => { circ(k, c, aw / 2); k.fill(); }, "rgb(150,112,52)");
+        fill((k) => { circ(k, c, aw / 2 - 0.16); k.fill(); }, "rgb(255,236,170)");
+        fill((k) => { k.lineWidth = 0.04 * pp; for (let i = 0; i < 8; i++) { const t = a + (i * Math.PI) / 4; k.beginPath(); k.moveTo(X(c[0]), Y(c[1])); k.lineTo(X(c[0] + Math.cos(t) * (aw / 2 - 0.16)), Y(c[1] + Math.sin(t) * (aw / 2 - 0.16))); k.stroke(); } }, "rgba(170,130,60,0.7)");
+        fill((k) => { circ(k, c, 0.22); k.fill(); }, "rgb(255,252,236)");
+        fill((k) => { k.lineWidth = 0.06 * pp; circ(k, c, aw / 2); k.stroke(); }, "rgba(60,42,18,0.9)");
+      } else if (f.f === "bell") {
+        // (its frame's beam across, the bell's mouth from above: bronze darkening to its crown)
+        fill((k) => { poly(k, [at(-aw / 2 - 0.35, -0.16), at(aw / 2 + 0.35, -0.16), at(aw / 2 + 0.35, 0.16), at(-aw / 2 - 0.35, 0.16)]); k.fill(); }, tex("floor.wood", woodV + 3, f.rot ?? 0));
+        soft((k) => { circ(k, [c[0] + SHADOW[0] * 0.15, c[1] + SHADOW[1] * 0.15], aw / 2); k.fill(); }, "rgb(16,24,40)", { blur: 0.15, alpha: 0.5 });
+        for (const [rr, col] of [[aw / 2, "rgb(122,86,40)"], [aw / 2 - 0.12, "rgb(168,124,58)"], [aw * 0.3, "rgb(140,100,46)"], [aw * 0.14, "rgb(96,66,30)"]]) fill((k) => { circ(k, c, rr); k.fill(); }, col);
+        fill((k) => { k.lineWidth = 0.05 * pp; circ(k, c, aw / 2); k.stroke(); }, "rgba(40,26,10,0.9)");
+      } else if (f.f === "telescope") {
+        // (its tripod's legs, then its tube, brass at the eyepiece and the lens)
+        fill((k) => { k.lineWidth = 0.06 * pp; for (const t of [0.3, 2.4, 4.5]) { k.beginPath(); k.moveTo(X(c[0]), Y(c[1])); k.lineTo(X(c[0] + Math.cos(a + t) * 0.45), Y(c[1] + Math.sin(a + t) * 0.45)); k.stroke(); } }, "rgb(70,50,30)");
+        fill((k) => { k.lineCap = "round"; k.lineWidth = 0.22 * pp; k.beginPath(); k.moveTo(X(at(-aw / 2, 0)[0]), Y(at(-aw / 2, 0)[1])); k.lineTo(X(at(aw / 2, 0)[0]), Y(at(aw / 2, 0)[1])); k.stroke(); }, "rgb(60,64,74)");
+        fill((k) => { circ(k, at(aw / 2, 0), 0.14); k.fill(); circ(k, at(-aw / 2, 0), 0.08); k.fill(); }, "rgb(196,160,80)");
+      }
+    }
+  }
+  /**
+   * A tower's railings (a balcony's, a landing's, a bridge's, a gallery's) and a prison's bars and barred doors, over its
+   * floor; and a cell's solid walls between, as masonry.
+   */
+  function towerWalls(it) {
+    const rails = it.walls.filter((w) => w.type === "rail"), bars = it.walls.filter((w) => w.type === "bars" || w.type === "cell");
+    if (rails.length) {
+      fill((k) => { for (const w of rails) line(k, [w.a, w.b], 0.12); }, "rgb(78,58,38)");
+      fill((k) => { for (const w of rails) line(k, [w.a, w.b], 0.05); }, "rgba(160,128,92,0.7)");
+      // (its posts)
+      fill((k) => { for (const w of rails) { const L = Math.hypot(w.b[0] - w.a[0], w.b[1] - w.a[1]); for (let t = 0; t <= L + 1e-6; t += Math.max(0.6, L / Math.max(1, Math.round(L / 0.8)))) { const p = [w.a[0] + ((w.b[0] - w.a[0]) * t) / (L || 1), w.a[1] + ((w.b[1] - w.a[1]) * t) / (L || 1)]; k.beginPath(); k.arc(X(p[0]), Y(p[1]), 0.08 * pp, 0, 2 * Math.PI); k.fill(); } } }, "rgb(60,44,28)");
+    }
+    for (const w of bars) {
+      const L = Math.hypot(w.b[0] - w.a[0], w.b[1] - w.a[1]) || 1, n = [-(w.b[1] - w.a[1]) / L, (w.b[0] - w.a[0]) / L];
+      fill((k) => {
+        line(k, [w.a, w.b], 0.07);
+        for (let t = 0.08; t <= L - 0.04; t += 0.22) { const p = [w.a[0] + ((w.b[0] - w.a[0]) * t) / L, w.a[1] + ((w.b[1] - w.a[1]) * t) / L]; line(k, [[p[0] - n[0] * 0.1, p[1] - n[1] * 0.1], [p[0] + n[0] * 0.1, p[1] + n[1] * 0.1]], 0.05); }
+      }, w.type === "cell" ? "rgb(52,46,40)" : "rgb(34,34,36)");
+    }
+    for (const w of it.walls.filter((x) => x.type === "wall" && it.material === "masonry")) { fill((k) => line(k, [w.a, w.b], it.thickness), tex("stone.curb")); fill((k) => line(k, [w.a, w.b], it.thickness), "rgb(20,18,16)", 0.45); }
+  }
+  /** A tower's open roof: flagstones inside a parapet with its merlons, the parapet's shadow on the roof. */
+  function towerRoof(it, sh) {
+    const foot = it.foot ?? sh.foot, inner = it.rooms[0].poly;
+    fill((k) => { poly(k, inner); k.fill(); }, tex("surface.flagstone"));
+    soft((k) => { k.lineWidth = 0.5 * pp; poly(k, inner); k.stroke(); }, "rgb(10,12,18)", { blur: 0.25, alpha: 0.4 });
+    fill((k) => { k.beginPath(); sub(k, foot); sub(k, inner); k.fill("evenodd"); }, tex("stone.curb"));
+    fill((k) => { k.beginPath(); sub(k, foot); sub(k, inner); k.fill("evenodd"); }, "rgb(20,18,16)", MASONRY_SHADE * 0.6);
+    // (the merlons: blocks along the parapet with gaps between, every square or so)
+    const blocks = [];
+    for (let i = 0; i < foot.length; i++) {
+      const a = foot[i], b = foot[(i + 1) % foot.length], q = inner[i % inner.length], q2 = inner[(i + 1) % inner.length];
+      const L = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      for (let t = 0.1; t + 0.5 <= L + 1e-6; t += 0.95) {
+        const s0 = t / L, s1 = (t + 0.5) / L;
+        const o0 = [a[0] + (b[0] - a[0]) * s0, a[1] + (b[1] - a[1]) * s0], o1 = [a[0] + (b[0] - a[0]) * s1, a[1] + (b[1] - a[1]) * s1];
+        const i0 = [q[0] + (q2[0] - q[0]) * s0, q[1] + (q2[1] - q[1]) * s0], i1 = [q[0] + (q2[0] - q[0]) * s1, q[1] + (q2[1] - q[1]) * s1];
+        blocks.push([o0, o1, i1, i0]);
+      }
+    }
+    fill((k) => { k.beginPath(); for (const q of blocks) sub(k, q); k.fill(); }, tex("stone.curb"));
+    fill((k) => { k.lineWidth = 0.04 * pp; for (const q of blocks) { poly(k, q); k.stroke(); } }, "rgba(22,20,18,0.7)");
+    fill((k) => { k.lineWidth = 0.07 * pp; k.lineJoin = "miter"; poly(k, foot); k.stroke(); poly(k, inner); k.stroke(); }, "rgba(22,20,18,0.85)");
+  }
+  /** A lighthouse's lantern floor: the tower's top in stone, the lantern room's glass around its lamp, the gallery's rail. */
+  function towerLantern(it) {
+    const glass = (it.outer ?? []).filter((w) => w.type === "glass");
+    // (the glass: a pale band, its frame's bars dark across it)
+    fill((k) => { for (const w of glass) line(k, [w.a, w.b], 0.22); }, "rgba(200,226,236,0.85)");
+    fill((k) => { for (const w of glass) line(k, [w.a, w.b], 0.05); }, "rgba(40,46,52,0.9)");
+    fill((k) => { for (const w of glass) { k.beginPath(); k.arc(X(w.a[0]), Y(w.a[1]), 0.09 * pp, 0, 2 * Math.PI); k.fill(); } }, "rgb(40,40,44)");
+  }
 
 
   /**
@@ -1040,24 +1141,37 @@ function brushOf(ctx) {
       const box = boxAround(mine.map((x) => x.bb), 1);
       if (!mine.length) continue;
       // (from above, the floor's edge throws a shadow out onto the ground below)
-      if (f > 0) soft((k) => { for (const { f: fp } of mine) { poly(k, fp); k.fill(); } }, "rgb(10,12,18)", { blur: 0.35, alpha: 0.5, box });
+      if (f > 0) soft((k) => { for (const { f: fp } of mine) { poly(k, fp); k.fill(); } for (const r of it.rooms.filter((x) => x.outside)) { poly(k, r.poly); k.fill(); } }, "rgb(10,12,18)", { blur: 0.35, alpha: 0.5, box: boxAround([box, ...it.rooms.filter((x) => x.outside).map((r) => bboxOf(r.poly))], 1) });
       const works = it.material === "masonry";
       const base = f < 0 || works ? "floor.stone" : "floor.wood";
       for (const { f: fp } of mine) fill((k) => { poly(k, fp); k.fill(); }, tex(base, base === "floor.wood" ? woodV : 0, rot));
       for (const r of it.rooms) {
         const role = ROOM_FLOOR[r.floor] ?? "floor.wood";
-        if (role === base) continue;
+        // (one outside the walls, a balcony or a gallery, isn't under the building's floor)
+        if (role === base && !r.outside) continue;
         fill((k) => { poly(k, r.poly); k.fill(); }, tex(role, role === "floor.wood" ? woodV : 0, rot));
+        // (an edge to a balcony, a landing, a bridge; a gallery's ring has its railing, and its outline a seam across it)
+        if (r.outside && r.kind !== "gallery") fill((k) => { k.lineWidth = 0.06 * pp; poly(k, r.poly); k.stroke(); }, "rgba(30,24,18,0.6)");
       }
       soft((k) => { k.lineWidth = 0.8 * pp; k.lineJoin = "miter"; for (const { f: fp } of mine) { poly(k, fp); k.stroke(); } }, "rgb(10,12,18)", { blur: 0.25, alpha: f < 0 ? 0.5 : 0.35, box });
       const im = art(`wall.${it.material}`, 0);
-      for (const w of it.walls.filter((x) => x.type === "wall" && !x.join)) {
+      if (!it.tower) for (const w of it.walls.filter((x) => x.type === "wall" && !x.join)) {
         if (im) strip(im, w.a, w.b, 0, 0, 0, { width: it.thickness });
         else fill((k) => stroke(k, [w.a, w.b], it.thickness, "butt"), "rgb(110,96,78)");
       }
       const sh = items("shell").find((x) => x.group === it.group);
+      // (a tower's floor: its pieces, its railings and bars, and its top's own walls: a roof's battlements, a lantern's
+      // glass, else its masonry with its doors, slits, arches or breaches)
+      if (it.tower && sh) {
+        if (it.roof) towerRoof(it, sh);
+        else if (it.lantern) towerLantern(it);
+        else if (it.outer) masonry(it.foot ?? sh.foot, it.inner ?? sh.floor, it.outer, sh.thickness);
+        drawnPieces(it.furniture, woodV);
+        towerWalls(it);
+        continue;
+      }
       if (!sh || !it.outer) continue;
-      if (works) { masonry(it.foot ?? sh.foot, it.rooms[0]?.poly ?? sh.floor, it.outer, sh.thickness); continue; }
+      if (works) { masonry(it.foot ?? sh.foot, it.inner ?? it.rooms[0]?.poly ?? sh.floor, it.outer, sh.thickness); continue; }
       const om = art(`wall.${it.material}`, sh.variant), win = art("window.small", sh.variant);
       const half = sh.thickness, phase = (sh.variant % 7) * 0.37 + f * 0.5;
       for (const w of it.outer.filter((x) => x.type === "wall")) {
@@ -1076,7 +1190,7 @@ function brushOf(ctx) {
     progress(1, f < 0 ? "Cellars" : "Upper floors");
   }
   return {
-    ctx, H, L, W, X, Y, art, bboxOf, boxAround, clipNear, seedN, curlStairs, curls, curtains, dark, feet, fill, gb, hashHere, items, line, masonry, meets, noiseMask, paintFloor, poly, pp, progress, q, rectAt, s, snowCap, soft, strip, stripPath, stroke, sub, tex, wallTops, ways, wx1, wy1, x0, y0,
+    ctx, H, L, W, X, Y, art, bboxOf, boxAround, clipNear, seedN, curlStairs, curls, curtains, dark, drawnPieces, feet, fill, gb, hashHere, items, line, masonry, meets, noiseMask, paintFloor, poly, pp, progress, q, rectAt, s, snowCap, soft, strip, stripPath, stroke, sub, tex, towerWalls, wallTops, ways, wx1, wy1, x0, y0,
     get g() { return g; },
     setG(v) { g = v; return v; },
   };
@@ -2542,7 +2656,7 @@ function fountainsPass(brush) {
  * 9. Buildings: their shadows, floors, a contact shadow along their walls, and the walls (from art, or plain)
  */
 function buildingsPass(brush) {
-  const { L, X, Y, art, bboxOf, boxAround, curlStairs, curls, feet, fill, items, line, masonry, meets, poly, pp, progress, rectAt, soft, strip, stroke, sub, tex } = brush;
+  const { L, X, Y, art, bboxOf, boxAround, curlStairs, curls, drawnPieces, feet, fill, items, line, masonry, meets, poly, pp, progress, rectAt, soft, strip, stroke, sub, tex, towerWalls } = brush;
   const g = brush.g;
   progress(0.55, "Buildings");
   // (the exact sweep of its footprint the sun's way: the footprint, its moved copy and each side's band between, so a
@@ -2606,14 +2720,9 @@ function buildingsPass(brush) {
     soft((k) => outlines(k, SHADE.contact * 2), SHADE.color, { blur: 0.02, alpha: SHADE.contactAlpha, box: boxAround(feet.map((x) => x.bb), 0.2) });
   }
   for (const { it, woodV } of interiors) {
-    // (a stage: a raised wooden platform, its edge in shadow)
-    for (const f of it.furniture.filter((x) => FURNITURE[x.f]?.drawn)) {
-      const [aw, ah] = FURNITURE[f.f].body;
-      const box = rectAt(f.x, f.y, aw, ah, f.rot);
-      soft((k) => { poly(k, box.map(([x, y]) => [x + SHADOW[0] * 0.11, y + SHADOW[1] * 0.11])); k.fill(); }, "rgb(16,24,40)", { blur: 0.12, alpha: 0.5, box: shadowBox(bboxOf(box), 0.2) });
-      fill((k) => { poly(k, box); k.fill(); }, tex("floor.wood", woodV + 1, f.rot + 90));
-      fill((k) => { k.lineWidth = 0.08 * pp; poly(k, box); k.stroke(); }, "rgba(40,28,18,0.8)");
-    }
+    // (a stage: a raised wooden platform, its edge in shadow; a tower's pieces, its railings and bars)
+    drawnPieces(it.furniture, woodV);
+    if (it.tower) towerWalls(it);
     const im = art(`wall.${it.material}`, 0);
     for (const w of it.walls.filter((x) => x.type === "wall" && !x.join)) {
       // (a wall runs to the outer wall's middle line and over any inner wall it meets)
@@ -3100,7 +3209,8 @@ function wetPass(brush) {
  */
 function ruinPass(brush) {
   const { L, bboxOf, boxAround, feet, items, meets, noiseMask, poly, pp, s, soft, sub, tex } = brush;
-  const D = BLEND.dust, open = feet.filter(({ b, bb }) => b.roofless && meets(bb, 1));
+  // (a tower's open roof is a floor high above: its ground floor has floors over it, no ruin's dust)
+  const D = BLEND.dust, open = feet.filter(({ b, bb }) => b.roofless && !b.towerUse && meets(bb, 1));
   if (open.length) {
     // (inside its walls: in from the footprint by half the wall's thickness, at least the inset)
     const shellOf = (b) => items("shell").find((sh) => sh.group === (b.group ?? b.id));

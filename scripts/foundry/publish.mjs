@@ -159,7 +159,11 @@ export async function publish({ plan, image, width, height, folder, layout = nul
       const walk = layout?.items?.some((i) => i.kind === "wall" && i.curtain);
       // (a dungeon's deeper levels named Level 2 and down)
       const deep = layout?.items?.some((i) => i.sublevel);
-      levelOf = await syncLevels(sceneId, image.levels, groundSrc, walk ? { 2: "Wall Walk" } : deep ? { "-1": "Level 2", "-2": "Level 3", "-3": "Level 4", "-4": "Level 5" } : {}, tagAll);
+      // (a tower's open roof named Roof)
+      // (only where every floor at that height is a roof: a second tower's roof beside the first's floor isn't the level)
+      const ints = (layout?.items ?? []).filter((i) => i.kind === "interior" && i.floor);
+      const roofs = Object.fromEntries(ints.filter((i) => i.roof && ints.every((j) => j.floor !== i.floor || j.roof)).map((i) => [i.floor, "Roof"]));
+      levelOf = await syncLevels(sceneId, image.levels, groundSrc, walk ? { 2: "Wall Walk" } : deep ? { "-1": "Level 2", "-2": "Level 3", "-3": "Level 4", "-4": "Level 5" } : roofs, tagAll);
       // (a map given by its path brings no floor images: a scene without its floors' levels gets only the ground's)
       if (!levelOf && !Array.isArray(image.levels) && layout?.items?.some((i) => i.kind === "stairs")) warnings.push("This battle map's floors above and below the ground weren't made: they come only with a map rendered for the scene, so only the ground's walls, furniture and lights were placed.");
     } catch (e) {
@@ -849,12 +853,20 @@ export function battleWalls(layout, sceneX, sceneY, pps, plan) {
       else if (w.type === "door") out.push({ ...base, door: D.DOOR, doorSound: "woodBasic", animation: swing(CORE_DOORS[0]), flags: flags("inner-door", doorGrid(it.thickness ?? 0.2)) });
       // (a gatehouse's portcullis: a door that stops movement when it's down but not sight, light or sound)
       else if (w.type === "portcullis") out.push({ ...base, sight: S.NONE, light: S.NONE, sound: S.NONE, door: D.DOOR, doorSound: "jailHeavy", flags: flags("portcullis") });
+      // (a tower's railing along a balcony, landing, bridge or gallery, and a prison cell's bars: they stop movement
+      // only; a cell's barred door, locked, likewise)
+      else if (w.type === "rail" || w.type === "bars") out.push({ ...base, sight: S.NONE, light: S.NONE, sound: S.NONE, flags: flags(w.type === "rail" ? "railing" : "bars") });
+      else if (w.type === "cell") out.push({ ...base, sight: S.NONE, light: S.NONE, sound: S.NONE, door: D.DOOR, ds: CONST.WALL_DOOR_STATES?.LOCKED ?? 2, doorSound: "jailHeavy", flags: flags("cell-door") });
     }
     if (_floor && Array.isArray(it.outer)) for (const w of it.outer) {
       const base = { c: c(w.a, w.b), move: M.NORMAL, sight: S.NORMAL, light: S.NORMAL, sound: S.NORMAL, _floor };
       if (w.type === "window") out.push({ ...base, sight: S.PROXIMITY, light: S.PROXIMITY, threshold: { sight: 2 * dist, light: 2 * dist, attenuation: true }, flags: flags("window") });
       // (a castle tower's door onto the wall walk)
       else if (w.type === "door") out.push({ ...base, door: D.DOOR, doorSound: "woodHeavy", animation: swing(CORE_DOORS[0]), flags: flags("door", doorGrid(0.3)) });
+      // (a tower's top: a roof's battlements, a belfry's open arches, a lantern room's glass stop movement only; a
+      // fallen top's breach stops nothing)
+      else if (w.type === "parapet" || w.type === "opening" || w.type === "glass") out.push({ ...base, sight: S.NONE, light: S.NONE, sound: S.NONE, flags: flags(w.type) });
+      else if (w.type === "breach") continue;
       else out.push({ ...base, flags: flags("wall") });
     }
   }
@@ -1077,7 +1089,7 @@ export function leverUpdates(walls, lever) {
 export const levelFile = (floor) => `${floor === -1 ? "cellar" : floor < 0 ? `level-${1 - floor}` : `floor-${floor}`}.webp`;
 /** A floor's level's name. */
 // (counted as American floors are: the ground floor is the first)
-const FLOOR_NAMES = { "-1": "Cellar", 1: "Second Floor", 2: "Third Floor", 3: "Fourth Floor" };
+const FLOOR_NAMES = { "-1": "Cellar", 1: "Second Floor", 2: "Third Floor", 3: "Fourth Floor", 4: "Fifth Floor", 5: "Sixth Floor", 6: "Seventh Floor", 7: "Eighth Floor", 8: "Ninth Floor" };
 
 /**
  * A battle layout's stairs as Region data: over each flight, Foundry's own Change Level, on every floor it joins

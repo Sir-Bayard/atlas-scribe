@@ -187,6 +187,12 @@ export const FURNITURE = {
   // running down the image, turned along the building)
   stairs: { size: [1, 3], body: [1, 3], back: "none" },
   "stage.small": { size: [3, 2], body: [3, 2], drawn: true },
+  // (a tower's pieces, painted on its floor: a lighthouse's great lamp, a belfry's bell, a wizard's telescope and
+  // summoning circle)
+  "lamp.great": { size: [2, 2], body: [1.6, 1.6], back: "none", drawn: true },
+  bell: { size: [2, 2], body: [1.6, 1.6], back: "none", drawn: true },
+  telescope: { size: [2, 1], body: [1.4, 0.6], back: "none", drawn: true },
+  circle: { size: [3, 3], body: [2.6, 2.6], back: "none", floor: true, drawn: true },
 };
 
 /**

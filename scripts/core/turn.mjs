@@ -77,8 +77,9 @@ function moveFeature(f, t) {
   if (Array.isArray(f.at)) g.at = t.point(f.at);
   if (Array.isArray(f.path)) {
     g.path = f.path.map((p) => (Array.isArray(p) && p.length >= 2 ? t.point(p) : p));
-    // (an open wall's outside side, left or right as it runs: a mirror swaps them)
-    if (t.mirror && f.type === "wall") {
+    // (an open town wall's or palisade's outside side, left or right as it runs: a mirror swaps them; other walls have
+    // none)
+    if (t.mirror && f.type === "wall" && (f.side || f.class === "town" || f.class === "palisade")) {
       const a = f.path[0], b = f.path.at(-1), closed = Array.isArray(a) && Array.isArray(b) && a[0] === b[0] && a[1] === b[1];
       if (!closed) g.side = f.side === "right" ? "left" : "right";
     }

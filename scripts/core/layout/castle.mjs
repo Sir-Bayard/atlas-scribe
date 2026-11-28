@@ -29,20 +29,20 @@ const norm = (v) => { const l = Math.hypot(v[0], v[1]) || 1; return [v[0] / l, v
 const deg = (a) => (a * 180) / Math.PI;
 
 /** A polygon's perimeter as [{ a, b, s0, s1 }], each side with where along the perimeter it starts and ends. */
-function sides(ring) {
+export function sides(ring) {
   const out = [];
   let s = 0;
   ring.forEach((a, i) => { const b = ring[(i + 1) % ring.length], L = Math.hypot(b[0] - a[0], b[1] - a[1]); out.push({ a, b, s0: s, s1: s + L, L }); s += L; });
   return out;
 }
 /** The point at length s around a ring. */
-function atLength(ring, s) {
+export function atLength(ring, s) {
   const sd = sides(ring), P = sd.at(-1).s1, t = ((s % P) + P) % P;
   const e = sd.find((x) => t <= x.s1 + 1e-9) ?? sd.at(-1), u = e.L ? (t - e.s0) / e.L : 0;
   return [e.a[0] + (e.b[0] - e.a[0]) * u, e.a[1] + (e.b[1] - e.a[1]) * u];
 }
 /** Where around a ring a point is nearest, as a length along it. */
-function lengthAt(ring, p) {
+export function lengthAt(ring, p) {
   let best = { d: Infinity, s: 0 };
   for (const e of sides(ring)) {
     const dx = e.b[0] - e.a[0], dy = e.b[1] - e.a[1], l2 = dx * dx + dy * dy;
@@ -58,7 +58,7 @@ function lengthAt(ring, p) {
  * straight segment between its ends (a door's or a window's), the walls between them following the ring. Returns
  * segments [{ type, a, b, inward }] (inward toward the ring's middle).
  */
-function ringWalls(ring, openings, mid) {
+export function ringWalls(ring, openings, mid) {
   const sd = sides(ring), P = sd.at(-1).s1;
   const ops = openings.map((o) => ({ ...o, s0: o.s - o.w / 2, s1: o.s + o.w / 2 })).sort((a, b) => a.s0 - b.s0);
   const inward = (a, b) => { const m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]; return norm([mid[0] - m[0], mid[1] - m[1]]); };
@@ -128,7 +128,7 @@ export function cutOutside(a, b, polys, min = 0.05) {
 }
 
 /** A rectangle w along u by d across around c, turned so its length runs along u, as a polygon. */
-function boxAt(c, u, w, d) {
+export function boxAt(c, u, w, d) {
   const v = [-u[1], u[0]];
   return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([i, j]) => pt([c[0] + u[0] * (i * w) / 2 + v[0] * (j * d) / 2, c[1] + u[1] * (i * w) / 2 + v[1] * (j * d) / 2]));
 }

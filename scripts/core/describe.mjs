@@ -27,6 +27,18 @@ const UNDER_PARTS = ["vault", "crypt", "undercroft", "lair", "grotto"];
 /** A maze's words: a dungeon laid out as a maze, where nothing else said makes the site another. */
 const MAZE_WORDS = ["labyrinth", "labyrinthine", "maze"];
 const SITE_WORDS = { wilderness: ["wilderness", "wild", "wilds"], camp: ["camp", "encampment", "bivouac", "tents", "tent"], street: ["street", "streets", "quarter", "square"], castle: ["castle", "fort", "fortress", "stronghold", "citadel", "bailey", "curtain wall", "ramparts", "rampart"], cave: ["cave", "caves", "cavern", "caverns", "grotto", "lair"], dungeon: ["megadungeon", "mega-dungeon", "dungeon", "dungeons", "crypt", "catacomb", "catacombs", "vault", "undercroft"] };
+/**
+ * A tower of its own: its words by what it's for. A watchtower, a lookout or a plain tower is a roadside building's
+ * unless something only a tower site has is said with it: its floors, a balcony, an outside stair, a bridge, a ruin.
+ */
+const TOWER_WORDS = {
+  wizard: ["wizard's tower", "wizards tower", "wizard tower", "mage tower", "mage's tower", "mages tower", "sorcerer's tower", "sorcerer tower", "arcane tower", "magic tower"],
+  lighthouse: ["lighthouse", "light house", "beacon tower"],
+  bell: ["bell tower", "bell-tower", "belfry", "campanile"],
+  prison: ["prison tower", "tower prison", "gaol tower", "jail tower"],
+  watch: ["watchtower", "watch tower", "lookout tower", "signal tower"],
+};
+const TOWER_SHAPES = { round: ["round tower", "round", "circular", "cylindrical"], square: ["square tower", "square", "four-sided"], many: ["octagonal", "hexagonal", "eight-sided", "six-sided", "many-sided", "polygonal"] };
 /** A castle's size from its own word, when no size is said: a fort small, a fortress or great castle large. */
 const CASTLE_SIZE_WORDS = { small: ["fort", "small castle"], large: ["fortress", "great castle", "great fortress", "citadel"] };
 /** Scattered things, and how much. */
@@ -135,11 +147,30 @@ export function readDescription(text = "") {
   // wilderness, a maze of trails"; "a maze of tunnels" is)
   const mazes = MAZE_WORDS.flatMap((w) => find(w)).filter((m) => !/hedge\s+$|corn\s+$/.test(lower.slice(Math.max(0, m.at - 8), m.at)) && !/^\s+of\s+(?!(?:twisting\s+|winding\s+|dark\s+)?(?:passages|tunnels|corridors|halls|chambers|rooms|cells)\b)/.test(lower.slice(m.end, m.end + 40)));
   const maze = mazes.length > 0 && !castle && !camp && !streetWords && !mentions(SITE_WORDS.wilderness) && !mentions(SITE_WORDS.cave);
+  // (a tower of its own: by its words, or a plain tower or watchtower with something only a tower site has said)
+  const towerUse = (() => { let best = null; for (const [k, words] of Object.entries(TOWER_WORDS)) for (const w of words) for (const m of find(w)) if (!best || m.at < best.at) best = { k, at: m.at }; return best?.k ?? null; })();
+  const towerFloors = lower.match(/\b(one|two|three|four|five|six|seven|eight|nine|ten|[1-9]|10)[\s-]+(?:floors?|stor(?:y|ey|ies|eys))\b/);
+  // (a bridge only when it's said to join towers: "twin towers", "a second tower", "a bridge between", "joined by a
+  // walkway"; not "a tower by a bridge over the river")
+  const BRIDGE_RE = /\b(?:twin towers|two towers|pair of towers|second tower)\b|\b(?:bridge|skybridge|sky bridge|walkway)\s+(?:between|to|joining|linking|connecting)\b|\b(?:joined|linked|connected)\s+by\s+(?:a\s+|an\s+)?(?:bridge|skybridge|sky bridge|walkway)\b/;
+  const towerBridge = BRIDGE_RE.test(lower);
+  const OUTSIDE_RE = /\b(?:outside|outer|external|exterior)\s+(?:stair|stairs|staircase|stairway)\b|\bstairs?\s+(?:up\s+)?(?:the\s+)?outside\b/;
+  const outsideM = lower.match(OUTSIDE_RE);
+  const outsideNo = !!outsideM && /\b(?:no|without|not)\s+(?:a\s+|an\s+|any\s+)?$/.test(lower.slice(Math.max(0, outsideM.index - 16), outsideM.index));
+  const towerOutside = !!outsideM;
+  const towerCue = !!towerFloors || mentions(["balcony"]) || towerOutside || towerBridge || /\b(?:ruined|broken|fallen|crumbling|tumbledown)\s+(?:watch\s?)?tower\b|\btower\s+in\s+ruins\b/.test(lower);
+  // ("square" as a tower's shape isn't a street's square; a building of another kind said, an inn or a chapel, or a
+  // wilderness said, keeps the old reading: its tower is part of it)
+  const squareShape = /\bsquare\s+(?:stone\s+|old\s+)?(?:watch\s?tower|tower|lighthouse|belfry|bell tower|campanile)\b/.test(lower);
+  const streetish = mentions(SITE_WORDS.street.filter((w) => w !== "square")) || (mentions(["square"]) && !squareShape);
+  const otherUse = useHits.some((m) => !WORDS.use.watchtower.some((w) => lower.slice(m.at, m.end).startsWith(w)));
+  const isTower = !castle && !camp && !streetish && !otherUse && !mentions(SITE_WORDS.wilderness) && (towerUse && towerUse !== "watch" || ((towerUse === "watch" || mentions(["tower", "lookout"])) && towerCue));
   if (below(SITE_WORDS.dungeon) || maze) { brief.site = "dungeon"; mark(SITE_WORDS.dungeon); }
   else if (below(SITE_WORDS.cave)) { brief.site = "cave"; mark(SITE_WORDS.cave); }
   else if (castle) { brief.site = "castle"; mark(SITE_WORDS.castle); }
+  else if (isTower) { brief.site = "tower"; mark([...Object.values(TOWER_WORDS).flat(), ...WORDS.use.watchtower]); }
   else if (camp) { brief.site = "camp"; mark(SITE_WORDS.camp); }
-  else if (streetWords || (place && !use)) { brief.site = "street"; mark(SITE_WORDS.street); }
+  else if ((streetWords && !squareShape) || (place && !use)) { brief.site = "street"; mark(SITE_WORDS.street); }
   // (a wilderness said outright wins over a building word: a wilderness map has no building)
   else if (mentions(SITE_WORDS.wilderness)) { brief.site = "wilderness"; mark(SITE_WORDS.wilderness); }
   else if (use) brief.site = "roadside";
@@ -162,6 +193,32 @@ export function readDescription(text = "") {
   }
   if (brief.site === "dungeon" && mentions(["wide corridors", "wide halls", "broad corridors"])) { brief.underground = { ...(brief.underground ?? {}), corridors: "wide" }; mark(["wide corridors", "wide halls", "broad corridors", "corridors", "halls"]); chip("underground.corridors", "wide", BRIEF_LABELS.corridors.wide); }
   const skipped = [];
+  // (a tower's own: what it's for, its shape, how many floors, a ruin, a balcony, an outside stair, a bridge to a second)
+  if (brief.site === "tower") {
+    const t = {};
+    const said = (re) => { const m = lower.match(re); if (m) used.push([m.index, m.index + m[0].length]); return m; };
+    if (towerUse) { t.use = towerUse; chip("tower.use", towerUse, BRIEF_LABELS.towerUse[towerUse]); }
+    let shape = null, at = Infinity;
+    for (const [k, words] of Object.entries(TOWER_SHAPES)) for (const w of words) for (const m of find(w)) if (m.at < at && (k !== "square" || !/\bsquare\s+(?:of|in)\b/.test(lower.slice(m.at, m.at + 12)))) { shape = k; at = m.at; }
+    if (shape) { t.shape = shape; mark(Object.values(TOWER_SHAPES).flat()); chip("tower.shape", shape, { round: "Round", square: "Square", many: "Many-sided" }[shape]); }
+    if (towerFloors) {
+      const n = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 }[towerFloors[1]] ?? Number(towerFloors[1]);
+      const k = Math.max(3, Math.min(8, n));
+      t.floors = String(k); used.push([towerFloors.index, towerFloors.index + towerFloors[0].length]);
+      chip("tower.floors", String(k), `${BRIEF_LABELS.towerFloors[k]} floors`);
+      if (k !== n) skipped.push({ label: towerFloors[0], why: `A tower has three to eight floors, so it has ${BRIEF_LABELS.towerFloors[k].toLowerCase()}` });
+    }
+    // ("ruined", "a broken tower", "in ruins": its top fallen; the state is the tower's own)
+    // ("not ruined", "unruined", "an intact tower": its top intact)
+    if (said(/\bnot\s+(?:\w+\s+)?ruined\b|\bunruined\b|\b(?:intact|unbroken|whole|well-kept|well kept)\s+(?:watch\s?)?tower\b/)) { t.ruin = "no"; if (brief.state === "ruined") delete brief.state; chip("tower.ruin", "no", "Its top intact"); }
+    else if (brief.state === "ruined" || said(/\b(?:ruined|broken|fallen|crumbling|tumbledown)\s+(?:watch\s?)?tower\b|\btower\s+in\s+ruins\b/)) { t.ruin = "yes"; delete brief.state; chip("tower.ruin", "yes", "Its top fallen"); }
+    const bal = find("balcony");
+    if (bal.length) { const no = bal.every((m) => /\b(?:no|without|not)\s+(?:a\s+|any\s+)?$/.test(lower.slice(Math.max(0, m.at - 16), m.at))); t.balcony = no ? "no" : "yes"; mark(["balcony"]); chip("tower.balcony", t.balcony, no ? "No balcony" : "A balcony"); }
+    if (towerOutside) { t.outside = outsideNo ? "no" : "yes"; said(OUTSIDE_RE); chip("tower.outside", t.outside, outsideNo ? "No outside stair" : "An outside stair"); }
+    if (towerBridge) { t.bridge = true; mark(["twin towers", "two towers", "pair of towers", "second tower", "bridge", "skybridge", "sky bridge", "walkway", "joined", "linked", "connected", "between"]); chip("tower.bridge", true, "A bridge to a second tower"); }
+    if (Object.keys(t).length) brief.tower = t;
+    mark(["tower", "towers", "lookout"]);
+  }
   if (place && brief.site !== "street") skipped.push({ label: place, why: brief.site === "camp" ? "A camp stands in the country" : brief.site === "castle" ? "A castle stands on its own" : brief.site === "cave" || brief.site === "dungeon" ? "It's underground" : "A building by a road stands on its own: pick Village or town street for a street" });
   if (brief.weather === "snow" && !brief.season) brief.season = "winter";
 
@@ -179,6 +236,9 @@ export function readDescription(text = "") {
     // (a moat said: "moated", "with a moat"; "no moat" says none)
     const moats = [...find("moat"), ...find("moated")];
     if (moats.length) { const m = moats.some((x) => !/\b(?:no|without|not|never)\s+(?:a\s+|any\s+)?$/.test(lower.slice(Math.max(0, x.at - 16), x.at))) ? "moat" : "none"; brief.castle = { ...(brief.castle ?? {}), moat: m }; chip("castle.moat", m, m === "moat" ? "A moat" : "No moat"); mark(["moat", "moated"]); }
+    // (a bell tower or a wizard's tower said with a castle: one of its own towers, read but not placed)
+    const tw = Object.values(TOWER_WORDS).flat().flatMap((w) => find(w)).filter((m) => !WORDS.use.watchtower.some((w) => lower.slice(m.at, m.end).startsWith(w)))[0];
+    if (tw) { mark(Object.values(TOWER_WORDS).flat()); skipped.push({ label: lower.slice(tw.at, tw.end), why: "A castle's towers come with its walls: pick Tower for a tower of its own" }); }
     // (its towers are its own; any other building is one of its yard's, which come with its size)
     const other = useHits.filter((m) => !WORDS.use.watchtower.some((w) => lower.slice(m.at, m.end).startsWith(w)));
     mark(WORDS.use.watchtower);
@@ -323,6 +383,8 @@ export function readDescription(text = "") {
   }
   // The cellar and the floors above: a building's (by a road), with the rooms said to be there
   for (const f of floorsSaid) {
+    // (a tower's floors are read with it, above; its cellar comes with what it's for)
+    if (brief.site === "tower") { if (f.what === "cellar") skipped.push({ label: f.label, why: "A tower's cellar comes with what it's for (a wizard's or a prison's has one)" }); continue; }
     if (brief.site !== "roadside") { skipped.push({ label: f.label, why: brief.site === "castle" ? "A castle's keep, towers and gatehouse have their floors and the keep its cellar already" : "A cellar or floors above go with a building: pick a building by a road" }); continue; }
     const t = f.text;
     const count = (re) => { const m = t.match(re); return m ? (/^\d+$/.test(m[1]) ? Number(m[1]) : NUMBERS[m[1]] ?? null) : null; };

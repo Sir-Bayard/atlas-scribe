@@ -22,10 +22,11 @@ import { layWall } from "./layout/walls.mjs";
 import { STATES, STATE_NAMES, STATE_SITES } from "./layout/states.mjs";
 import { shapeToPolygon, pointInPolygon, distanceToPath, segmentNearPath } from "./geom.mjs";
 import { THEMES, THEME_LABELS } from "./layout/dungeon.mjs";
+import { TOWER_USES, TOWER_BY_USE } from "./layout/tower.mjs";
 
 /** The choices, the first of each the default. features and scatter levels as below. */
 export const BRIEF = {
-  site: ["wilderness", "roadside", "street", "camp", "castle", "cave", "dungeon"],
+  site: ["wilderness", "roadside", "street", "camp", "castle", "cave", "dungeon", "tower"],
   size: ["medium", "small", "large", "huge"],
   season: ["summer", "spring", "autumn", "winter"],
   time: ["day", "dawn", "dusk", "night", "dark"],
@@ -58,12 +59,20 @@ export const BRIEF = {
   traps: ["few", "none", "some", "many"],
   setPieces: ["none", "one", "two"],
   hazard: ["none", "one"],
+  towerUse: ["seed", "watch", "wizard", "lighthouse", "bell", "prison"],
+  towerFloors: ["use", "3", "4", "5", "6", "7", "8"],
+  towerShape: ["seed", "round", "square", "many"],
+  towerRuin: ["seed", "yes", "no"],
+  towerBalcony: ["seed", "yes", "no"],
+  towerOutside: ["seed", "yes", "no"],
   story: ["one", "none", "two"],
 };
 
 /** How each choice reads in the dialog (and on the Describe box's chips). */
 export const BRIEF_LABELS = {
-  site: { wilderness: "Wilderness", roadside: "Roadside building", street: "Village or town street", camp: "Camp", castle: "Castle", cave: "Cave", dungeon: "Dungeon" },
+  site: { wilderness: "Wilderness", roadside: "Roadside building", street: "Village or town street", camp: "Camp", castle: "Castle", cave: "Cave", dungeon: "Dungeon", tower: "Tower" },
+  towerUse: { seed: "By the seed", watch: "Watchtower", wizard: "Wizard's tower", lighthouse: "Lighthouse", bell: "Bell tower", prison: "Prison tower" },
+  towerFloors: { use: "By its use", 3: "Three", 4: "Four", 5: "Five", 6: "Six", 7: "Seven", 8: "Eight" },
   openness: { tight: "Tight passages", medium: "Passages and chambers", open: "Wide caverns" },
   light: { seed: "By the seed", none: "None", fungus: "Glowing fungus", crystals: "Glowing crystals" },
   corridors: { narrow: "One square", wide: "Two squares" },
@@ -111,6 +120,7 @@ export const SITE_LACKS = {
   castle: { pond: "A castle's walls and yard leave no room for a pond", cliff: "A castle's walls and yard leave no room for a cliff", sheer: "A castle's walls and yard leave no room for a cliff", sunken: "A castle's gate road runs at the ground's level" },
   street: { rise: "A street's houses leave no room for a rise", hollow: "A street's houses leave no room for a hollow", sunken: "A street's houses front it at the ground's level" },
   roadside: { sunken: "Its building fronts the road at the ground's level" },
+  tower: { sunken: "Its path meets the road at the ground's level" },
   cave: Object.fromEntries(["road", "sunken", "stream", "pond", "cliff", "sheer", "rise", "hollow"].map((f) => [f, "Underground, in solid rock"])),
   dungeon: Object.fromEntries(["road", "sunken", "stream", "pond", "cliff", "sheer", "rise", "hollow"].map((f) => [f, "Underground, in solid rock"])),
 };
@@ -139,8 +149,8 @@ const idOf = (b) => {
   const { mapSize, levels, layout, theme, secrets, traps, setPieces, light, ...u } = b.underground ?? {};
   const set = { light: b.site === "cave" && light !== "seed" && light, mapSize: mapSize !== "fit" && mapSize, levels: levels !== "size" && levels, layout: layout !== "graph" && layout, theme: theme !== "seed" && theme, secrets: secrets !== "some" && secrets, traps: traps !== "few" && traps, setPieces: setPieces !== "none" && setPieces };
   if (b.site !== "dungeon") delete set.setPieces;
-  const { hazard, ...rest } = b;
-  return { ...rest, ...(hazard && hazard !== "none" && b.site === "wilderness" ? { hazard } : {}), underground: { ...u, ...Object.fromEntries(Object.entries(set).filter(([, v]) => v)) } };
+  const { hazard, tower, ...rest } = b;
+  return { ...(b.site === "tower" ? { tower } : {}), ...rest, ...(hazard && hazard !== "none" && b.site === "wilderness" ? { hazard } : {}), underground: { ...u, ...Object.fromEntries(Object.entries(set).filter(([, v]) => v)) } };
 };
 
 /** The map in squares, by size. */
@@ -201,6 +211,7 @@ const SITE_DEFAULTS = {
   castle: { ground: "open", trees: "sparse", litter: "few", rocks: "few", brush: "few" },
   cave: { ground: "open", trees: "none", litter: "none", rocks: "none", brush: "none", features: [] },
   dungeon: { ground: "open", trees: "none", litter: "none", rocks: "none", brush: "none", features: [] },
+  tower: { ground: "open", trees: "sparse", features: ["road"] },
 };
 
 /** Scattered props per 100 square squares, by level: stumps and logs, rocks and boulders, bushes and ferns. */
@@ -266,6 +277,9 @@ export function normalizeBrief(input = {}) {
     street: { place: oneOf(BRIEF.place, b.street?.place), quarter: oneOf(BRIEF.quarter, b.street?.quarter), neighbors: oneOf(BRIEF.neighbors, b.street?.neighbors) },
     camp: { kind: oneOf(BRIEF.camp, b.camp?.kind), tents: Number.isFinite(Number(b.camp?.tents)) && Number(b.camp.tents) > 0 ? Math.min(TENTS.most, Math.round(Number(b.camp.tents))) : null },
     castle: { towers: oneOf(BRIEF.towers, b.castle?.towers), moat: oneOf(BRIEF.moat, b.castle?.moat === true ? "moat" : b.castle?.moat), site: oneOf(BRIEF.castleSite, b.castle?.site) },
+    // (a tower's: what it's for and how many floors, Quick Start's; its shape, a ruin, a balcony, an outside stair and a
+    // bridge to a second tower as Describe asks, else by the seed, the bridge only when asked)
+    tower: { use: oneOf(BRIEF.towerUse, b.tower?.use), floors: oneOf(BRIEF.towerFloors, b.tower?.floors == null ? undefined : String(b.tower.floors)), shape: oneOf(BRIEF.towerShape, b.tower?.shape), ruin: oneOf(BRIEF.towerRuin, b.tower?.ruin), balcony: oneOf(BRIEF.towerBalcony, b.tower?.balcony), outside: oneOf(BRIEF.towerOutside, b.tower?.outside), bridge: b.tower?.bridge === true },
     underground: { openness: oneOf(BRIEF.openness, b.underground?.openness), light: oneOf(BRIEF.light, b.underground?.light), corridors: oneOf(BRIEF.corridors, b.underground?.corridors), doors: oneOf(BRIEF.doors, b.underground?.doors), mapSize: oneOf(BRIEF.mapSize, b.underground?.mapSize), levels: oneOf(BRIEF.levels, b.underground?.levels == null ? undefined : String(b.underground.levels)), layout: oneOf(BRIEF.layout, b.underground?.layout), theme: oneOf(BRIEF.theme, b.underground?.theme), secrets: oneOf(BRIEF.secrets, b.underground?.secrets), traps: oneOf(BRIEF.traps, b.underground?.traps), setPieces: oneOf(BRIEF.setPieces, b.underground?.setPieces) },
     name: typeof b.name === "string" ? b.name.trim() : "",
     seed,
@@ -308,7 +322,7 @@ export function briefPlan(input = {}, opts = {}) {
   const free = (p, pad = 0) => p[0] > 1 && p[1] > 1 && p[0] < W - 1 && p[1] < H - 1 && !taken.some((t) => (t.path ? nearPath(p, t.path) < t.half + pad : Math.hypot(p[0] - t.at[0], p[1] - t.at[1]) < t.r + pad));
   const has = (f) => b.features.includes(f);
   // (what's said of a feature left out for want of room: beside what, on which map, and whether a bigger one may have it)
-  const SITE_WORD = { roadside: "the building", camp: "the camp", castle: "the castle", street: "the streets" };
+  const SITE_WORD = { roadside: "the building", camp: "the camp", castle: "the castle", street: "the streets", tower: "the tower" };
   // (a castle's walls and a street's houses fill the map whatever its size: no bigger one is offered as having room)
   const biggest = b.size === "large" || b.site === "castle" || b.site === "street";
   const mapWord = b.site === "castle" ? `on a ${BRIEF_LABELS.castleSize[b.size].replace(/ \(.*$/, "").toLowerCase()}'s map` : `on a ${b.size} map`;
@@ -330,7 +344,7 @@ export function briefPlan(input = {}, opts = {}) {
   }
   // (a roadside's road low enough for its building behind it, and for a cliff above that when one's asked for)
   const roadsideY = () => { const dep = BUILDINGS[b.building.use].dims[b.building.size][1]; return Math.min(H - 2.5, Math.max(H * 0.66, (has("cliff") ? 1 + 3.5 + 4.5 : 1) + dep + 3.5 + 2 + 1.4)); };
-  const roadY = b.site === "roadside" ? roadsideY() : b.site === "camp" ? Math.min(H - 3, Math.max(H * 0.5, campTop + 2 * campDims(b, W, H).span + 4.5 + (has("sunken") && !SITE_LACKS[b.site]?.sunken ? SUNKEN_ROOM : 0) + r.range(0, 2))) : H * r.range(0.42, 0.6);
+  const roadY = b.site === "tower" ? H * r.range(0.74, 0.82) : b.site === "roadside" ? roadsideY() : b.site === "camp" ? Math.min(H - 3, Math.max(H * 0.5, campTop + 2 * campDims(b, W, H).span + 4.5 + (has("sunken") && !SITE_LACKS[b.site]?.sunken ? SUNKEN_ROOM : 0) + r.range(0, 2))) : H * r.range(0.42, 0.6);
   // (a sunken road is a road in a cut ten feet deep, its faces either side kept clear too)
   const sunken = has("sunken") && !SITE_LACKS[b.site]?.sunken;
   // (a wilderness's road, cliff and stream are composed together, around where they meet)
@@ -352,6 +366,7 @@ export function briefPlan(input = {}, opts = {}) {
   if (b.site === "roadside") site = roadside(b, r, W, H, road, features, taken);
   if (b.site === "camp") site = camp(b, r, W, H, road, features, taken, campTop);
   if (b.site === "castle") site = castle(b, r, W, H, features, taken, has("road"));
+  if (b.site === "tower") site = towerSite(b, r, W, H, road, features, taken);
   if (site?.notes) notes.push(...site.notes);
   const sitePts = pointsOf(features.slice(before));
   if (site?.pts) sitePts.push(...site.pts); // (a castle's walls and towers, all around)
@@ -598,11 +613,12 @@ function finish(b, features, notes, W, H, site, opts = {}) {
  * BRIEF where they have one.
  */
 const BRIEF_KEYS = {
-  top: ["site", "size", "season", "time", "weather", "state", "ground", "features", "trees", "litter", "rocks", "brush", "story", "hazard", "building", "street", "camp", "castle", "underground", "name", "seed"],
+  top: ["site", "size", "season", "time", "weather", "state", "ground", "features", "trees", "litter", "rocks", "brush", "story", "hazard", "building", "street", "camp", "castle", "tower", "underground", "name", "seed"],
   building: { use: "use", size: "buildingSize", rooms: null, name: null, floors: null, cellar: null, upstairs: null, cellarRooms: null },
   street: { place: "place", quarter: "quarter", neighbors: "neighbors" },
   camp: { kind: "camp", tents: null },
   castle: { towers: "towers", moat: "moat", site: "castleSite" },
+  tower: { use: "towerUse", floors: "towerFloors", shape: "towerShape", ruin: "towerRuin", balcony: "towerBalcony", outside: "towerOutside", bridge: null },
   underground: { openness: "openness", light: "light", corridors: "corridors", doors: "doors", mapSize: "mapSize", levels: "levels", layout: "layout", theme: "theme", secrets: "secrets", traps: "traps", setPieces: "setPieces" },
 };
 
@@ -628,7 +644,7 @@ function unknownKeys(input, b) {
       if (!Object.hasOwn(BRIEF_KEYS[g], k)) { out.push(`"${g}.${k}" isn't something a brief knows, so it was left out.`); continue; }
       const list = BRIEF_KEYS[g][k], given = v[k], used = b[g]?.[k];
       // (a moat given as yes or no is read as one)
-      if (list && given !== null && given !== "" && typeof given !== "boolean" && given !== used) out.push(`"${given}" isn't a ${g}.${k} the brief knows (${BRIEF[list].join(", ")}), so ${used} was used.`);
+      if (list && given !== null && given !== "" && typeof given !== "boolean" && String(given) !== String(used)) out.push(`"${given}" isn't a ${g}.${k} the brief knows (${BRIEF[list].join(", ")}), so ${used} was used.`);
     }
   }
   if (input.features !== undefined && input.features !== null && !Array.isArray(input.features)) out.push(`"features" is a list (${BRIEF.features.join(", ")}), so the site's own were used.`);
@@ -1253,6 +1269,128 @@ function roadside(b, r, W, H, road, features, taken) {
 }
 
 /**
+ * A tower site (F10): its traits as asked, else by the seed (what it's for, its shape and floors, a cellar, its top; a
+ * fallen top, a balcony, an outside stair now and then), its across by its use, its sizes in squares; a share of each
+ * trait by the seed; the gap to a second tower and the rocky shore below a lighthouse.
+ */
+const TOWER_SITE = {
+  across: { watch: 7, wizard: 8, lighthouse: 7, bell: 7, prison: 9 },
+  shapes: { watch: ["round", "square", "many"], wizard: ["round", "many", "many"], lighthouse: ["round", "round", "many"], bell: ["square", "square", "many"], prison: ["round", "square", "many"] },
+  floors: { watch: [3, 4], wizard: [4, 6], lighthouse: [4, 5], bell: [3, 4], prison: [3, 5] },
+  cellar: { watch: 0.4, wizard: 1, lighthouse: 0, bell: 0.2, prison: 1 },
+  outside: { watch: 0.35, wizard: 0.2, lighthouse: 0.1, bell: 0.1, prison: 0.35 },
+  ruin: 0.18, balcony: 0.3, open: 0.35,
+  names: { watch: "Watchtower", wizard: "Wizard's Tower", lighthouse: "Lighthouse", bell: "Bell Tower", prison: "Prison Tower" },
+  yard: { watch: ["firewood", "crate", "barrel"], wizard: ["barrel"], lighthouse: ["barrel", "barrel", "crate"], bell: [], prison: ["barrel", "crate"] },
+  path: 4, gap: [4, 6], shore: 2.5, yardGap: 3,
+};
+
+/**
+ * A tower site: the tower set back above its road with a path down to it from its front (a lighthouse on its rocky
+ * shore, the sea beyond it; a prison tower in its walled yard), a few things by its foot; a second tower beside it and
+ * a bridge between them when asked. Returns { at, r, pts, name, notes }.
+ */
+function towerSite(b, r, W, H, road, features, taken) {
+  const T = b.tower, notes = [];
+  // (every trait drawn every time, in one order, so choosing one leaves the others as the seed made them)
+  const tr = rng(b.seed, "brief", "tower");
+  const d = { use: tr.pick(TOWER_USES), shape: tr.next(), floors: tr.next(), cellar: tr.next(), open: tr.next(), ruin: tr.next(), fallen: tr.next(), balcony: tr.next(), balconyAt: tr.next(), outside: tr.next(), sides: tr.next(), side: tr.next(), gap: tr.next() };
+  const use = T.use === "seed" ? d.use : T.use;
+  const shapes = TOWER_SITE.shapes[use];
+  const shape = T.shape !== "seed" ? T.shape : shapes[Math.floor(d.shape * shapes.length)];
+  const [lo, hi] = TOWER_SITE.floors[use];
+  const up = (T.floors !== "use" ? Number(T.floors) : lo + Math.floor(d.floors * (hi - lo + 1))) - 1;
+  const cellar = d.cellar < TOWER_SITE.cellar[use];
+  const top = use === "wizard" && d.open < TOWER_SITE.open ? "roof" : TOWER_BY_USE[use].top;
+  const ruined = T.ruin === "yes" || (T.ruin === "seed" && d.ruin < TOWER_SITE.ruin);
+  const fallen = ruined ? 1 + Math.floor(d.fallen * Math.min(2, up - 1)) : 0;
+  const standing = up - fallen, tall = (lantern) => !fallen && (lantern === "lantern" || lantern === "belfry");
+  // (a balcony on a floor between the ground and its top, not a lighthouse's, whose gallery goes around its lantern)
+  const lastBalcony = standing - (tall(top) ? 1 : 0);
+  const wantsBalcony = T.balcony === "yes" || (T.balcony === "seed" && d.balcony < TOWER_SITE.balcony && use !== "lighthouse");
+  const balcony = wantsBalcony && lastBalcony >= 1 ? 1 + Math.floor(d.balconyAt * lastBalcony) : null;
+  if (T.balcony === "yes" && balcony === null) notes.push("The tower has no floor between its ground floor and its top for a balcony, so it has none.");
+  const outerStair = T.outside === "yes" || (T.outside === "seed" && d.outside < TOWER_SITE.outside[use]);
+  // (eight sides with a bridge, so its door comes in the middle of a side facing the other tower)
+  const sides = shape === "many" ? (d.sides < 0.7 || T.bridge ? 8 : 6) : null;
+  const name = `${fallen ? "Ruined " : ""}${TOWER_SITE.names[use]}`;
+
+  // Where it stands: above the road, a path's length back from it, across the map's middle; a lighthouse's shore and
+  // sea above it, a prison's yard around it
+  const R = TOWER_SITE.across[use] / 2;
+  const cx = W * r.range(0.4, 0.6);
+  const roadHalf = road ? road.width / 10 : 0, roadY = road ? roadAt(road.path, cx).p[1] : H * 0.8;
+  const yard = use === "prison" ? TOWER_SITE.yardGap : 0;
+  const least = R + 1.5 + (use === "lighthouse" ? TOWER_SITE.shore + 2.5 : 0) + yard;
+  const cy = Math.max(least, Math.min(H - R - 2, roadY - roadHalf - TOWER_SITE.path - R - yard));
+  const shapeOf = (x, y, rr) => (shape === "square" ? { rect: [r2(x - rr), r2(y - rr), r2(x + rr), r2(y + rr)] } : { circle: [r2(x), r2(y), rr] });
+  // (a turn of its own, so the map's turn takes its front, its door, around with the rest)
+  const tower = { id: "tower", type: "building", rot: 0, towerUse: use, name, roof: "slate", tower: true, height: (standing + 2) * 10, floors: up, cellar, top, ...(balcony ? { balcony } : {}), ...(outerStair ? { outerStair: true } : {}), ...(fallen ? { fallen } : {}), ...(sides ? { sides } : {}), shape: shapeOf(cx, cy, R) };
+  features.push(tower);
+  taken.push({ at: [cx, cy], r: R + 2 });
+  const pts = Array.from({ length: 16 }, (_, k) => [cx + Math.cos((k * Math.PI) / 8) * R, cy + Math.sin((k * Math.PI) / 8) * R, 1]);
+
+  // (a second tower beside it, the bridge between them: its floors one fewer, a top room under a roof, the bridge on
+  // the second floor or the third)
+  if (T.bridge) {
+    const R2 = Math.max(3.5, R - 0.5), gap = TOWER_SITE.gap[0] + d.gap * (TOWER_SITE.gap[1] - TOWER_SITE.gap[0]);
+    const xs = [cx + R + gap + R2, cx - R - gap - R2];
+    if (d.side < 0.5) xs.reverse();
+    const x2 = xs.find((x) => x - R2 >= 1.5 && x + R2 <= W - 1.5);
+    const up2 = Math.max(2, standing - 1), top2 = top === "roof" ? "roof" : "cone";
+    const last = Math.min(standing - (tall(top) ? 1 : 0), up2);
+    if (x2 === undefined) notes.push(`There's no room for a second tower beside it on a ${b.size} map, so it has no bridge${b.size === "large" ? "" : ": a bigger one may have room"}.`);
+    else if (last < 1) notes.push("The tower is too low for a bridge below its top, so it has none.");
+    else {
+      features.push({ id: "tower2", type: "building", rot: 0, towerUse: use, name: "Second Tower", roof: "slate", tower: true, height: (up2 + 2) * 10, floors: up2, cellar: false, top: top2, ...(sides ? { sides } : {}), shape: shapeOf(x2, cy, R2) });
+      tower.bridge = { to: "tower2", floor: Math.min(2, last) };
+      taken.push({ at: [x2, cy], r: R2 + 2 }, { path: [[cx, cy], [x2, cy]], half: 1.5 });
+      for (let k = 0; k < 16; k++) pts.push([x2 + Math.cos((k * Math.PI) / 8) * R2, cy + Math.sin((k * Math.PI) / 8) * R2, 1]);
+    }
+  }
+
+  // A lighthouse's sea: above it past a rocky shore, the coast pushed out around the tower's headland
+  if (use === "lighthouse") {
+    const yc = cy - R - TOWER_SITE.shore, coast = [];
+    for (let x = -2; x <= W + 2 + 1e-9; x += 2) {
+      const head = 1.6 * Math.exp(-(((x - cx) / (R + 4)) ** 2));
+      coast.push(pt([x, Math.max(1.5, yc - head + r.range(-0.6, 0.6))]));
+    }
+    features.push({ id: "sea", type: "water", class: "sea", shore: "rocks", shape: [[-2, -2], [W + 2, -2], ...coast.slice().reverse()] });
+    for (let x = 0; x <= W; x += 2) for (let y = 0; y < yc + 0.5; y += 2) taken.push({ at: [x, y], r: 1.6 });
+    for (const q of coast) pts.push([q[0], q[1]]);
+  }
+  // A prison's walled yard around it, its gate onto the path
+  if (yard) {
+    const h = R + yard, x0 = Math.max(0.6, cx - h), x1 = Math.min(W - 0.6, cx + h), y0 = Math.max(0.6, cy - h), y1 = Math.min(H - 0.6, cy + h);
+    features.push({ id: "yard-wall", type: "wall", class: "stone", height: 10, straight: true, path: [[cx + 1.5, y1], [x1, y1], [x1, y0], [x0, y0], [x0, y1], [cx - 1.5, y1]].map(pt) });
+    taken.push({ path: [[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]], half: 0.8 });
+    pts.push([x0, y0], [x1, y0], [x1, y1], [x0, y1]);
+  }
+  // Its path down to the road from its front (to the foot of an outside stair, which climbs from its front)
+  if (road) {
+    const top0 = [cx, cy + R + 0.3], end = [cx + r.range(-1.5, 1.5), roadY - roadHalf + 0.3];
+    if (end[1] - top0[1] > 1) {
+      const m = [(top0[0] + end[0]) / 2 + r.range(-0.6, 0.6), (top0[1] + end[1]) / 2];
+      features.push({ id: "tower-path", type: "road", class: "path", surface: "dirt", width: 5, path: [top0, m, end].map(pt) });
+      taken.push({ path: [top0, m, end], half: 0.9 });
+    }
+  }
+  // (a few things by its foot, off its front)
+  for (const [k, cls] of TOWER_SITE.yard[use].entries()) {
+    for (let t = 0; t < 30; t++) {
+      // (off the front either side, or round toward the back past where an outside stair climbs)
+      const a = (r.chance(0.5) ? 1 : -1) * (outerStair ? r.range(2.3, 2.9) : r.range(1.1, 2.6)) + Math.PI / 2, out = R + r.range(1, 1.8);
+      const p = [cx + Math.cos(a) * out, cy + Math.sin(a) * out];
+      if (p[0] < 1 || p[1] < 1 || p[0] > W - 1 || p[1] > H - 1 || taken.some((q) => q.path && nearPath(p, q.path) < q.half + 0.4) || features.some((f) => f.type === "prop" && Math.hypot(f.at[0] - p[0], f.at[1] - p[1]) < 1.4)) continue;
+      features.push({ id: `tower-yard${k + 1}`, type: "prop", class: cls, at: pt(p), rot: Math.round(r.range(0, 360)) });
+      break;
+    }
+  }
+  return { at: [cx, cy], r: R + 3, pts, name, notes };
+}
+
+/**
  * A castle: its curtain wall around the map's middle (a closed loop, its towers by the wall's spacing, open or roofed as
  * asked), its road in from the map's foot through the gate in its south wall to its keep, the keep across the yard's top
  * and its buildings down the yard's sides, a well and a few things about the yard; with a road asked for, a track
@@ -1547,6 +1685,7 @@ function defaultName(b, site) {
   if (b.site === "street") return titleCase(`${BRIEF_LABELS.place[b.street.place]} street`);
   if (b.site === "castle") return titleCase(BRIEF_LABELS.castleSize[b.size].replace(/ \(.*$/, ""));
   if (b.site === "cave") return b.underground.openness === "open" ? "Caverns" : "Cave";
+  if (b.site === "tower") return site?.name || "Tower";
   if (b.site === "dungeon") return { small: "Lair", medium: "Dungeon", large: "Sprawling Dungeon", huge: "Megadungeon" }[b.size] ?? "Dungeon";
   return titleCase(`${BRIEF_LABELS.camp[b.camp.kind]} camp`);
 }

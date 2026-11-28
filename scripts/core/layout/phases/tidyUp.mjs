@@ -5,6 +5,7 @@ import { openCourts, streetDressing } from "../street.mjs";
 import { battleYards, footprint } from "../battle.mjs";
 import { bbox, distanceToPath, pointInPolygon } from "../../geom.mjs";
 import { castleWorks } from "../castle.mjs";
+import { towerWorks } from "../tower.mjs";
 import { fordDetail } from "../crossings.mjs";
 import { flankZones, fallFlow, waterBand, ICE } from "../terrain.mjs";
 import { difference } from "../../lots/poly.mjs";
@@ -124,6 +125,8 @@ export function tidyUp(ctx) {
       });
     }
     castleWorks(items, W, H, plan.seed);
+    // (a tower of its own: its shell, floors and stairs, as the castle's towers)
+    towerWorks(items, W, H, plan.seed, notes);
     // (a plan's own scattered rocks, logs and brush that the houses built since have come down on, Quick Start's on a
     // street say, left out: they'd lie on a house's floor)
     {

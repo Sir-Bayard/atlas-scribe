@@ -195,10 +195,12 @@ function mansardFacets(b) {
 /** A round building's cone: wedges around the center, each lit by the way it faces. */
 function coneFacets(b) {
   const R = Math.min(b.len, b.dep) / 2;
-  const n = 16;
+  // (a many-sided building's: a facet a side, its corners where the walls' corners are, a flat side to its front)
+  const sides = Number.isInteger(b.sides) && b.sides >= 5 ? b.sides : 0;
+  const n = sides || 16, start = sides ? Math.PI / 2 + Math.PI / n : 0;
   const out = [];
   for (let k = 0; k < n; k++) {
-    const t0 = (k / n) * 2 * Math.PI, t1 = ((k + 1) / n) * 2 * Math.PI, tm = (t0 + t1) / 2;
+    const t0 = start + (k / n) * 2 * Math.PI, t1 = start + ((k + 1) / n) * 2 * Math.PI, tm = (t0 + t1) / 2;
     const p0 = [R * Math.cos(t0), R * Math.sin(t0)], p1 = [R * Math.cos(t1), R * Math.sin(t1)];
     out.push({ poly: [[0, 0], p0, p1], down: [Math.cos(tm), Math.sin(tm)], eaveAngle: 0, eaves: [[p0, p1]], flat: false });
   }
