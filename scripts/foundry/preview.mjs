@@ -119,6 +119,7 @@ export class AtlasScribeApp extends Base {
       asDelete: AtlasScribeApp.#onDelete,
       asWallIn: AtlasScribeApp.#onWallIn,
       asWard: AtlasScribeApp.#onWard,
+      asBehind: AtlasScribeApp.#onBehind,
       asPlaceMap: AtlasScribeApp.#onPlaceMap,
       asPlaceTowns: AtlasScribeApp.#onPlaceTowns,
       asPlaceRealms: AtlasScribeApp.#onPlaceRealms,
@@ -432,7 +433,7 @@ export class AtlasScribeApp extends Base {
   /** Bridges, fords, props, lights and gradients: points that can be clicked, [{ id, type, at }]. A bridge is where it was drawn (moved onto its road). */
   #points() {
     const drawn = new Map((this.#result?.crossings ?? []).map((c) => [c.id, c.at]));
-    return (this.#plan?.features ?? []).filter((f) => (f?.type === "crossing" || f?.type === "prop" || f?.type === "place" || f?.type === "light" || f?.type === "gradient" || (f?.type === "terrain" && f.class === "peak")) && Array.isArray(f.at))
+    return (this.#plan?.features ?? []).filter((f) => (f?.type === "crossing" || f?.type === "prop" || f?.type === "place" || f?.type === "light" || f?.type === "gradient" || (f?.type === "terrain" && f.class === "peak") || f?.type === "entrance") && Array.isArray(f.at))
       .map((f) => ({ id: f.id, type: f.type, at: drawn.get(f.id) ?? f.at }));
   }
 
@@ -502,7 +503,9 @@ export class AtlasScribeApp extends Base {
         <button type="button" class="as-pv-name" data-action="asPick" data-id="${esc(id)}" aria-pressed="${id === this.#selected}"${labelAttr(`${name}: its settings, and reshape it`)}><strong>${esc(name)}</strong><em>${esc(titleCase(kind))}</em></button>
         ${roll ? rerollButtons(id, name, roll.locked, this.#working) : ""}
       </li>`;
-    const rows = this.#everything ? this.#everythingRows(feats, row) : feats.map((f) => row(f.id, f.name ?? f.id, f.type === "district" ? `${f.kind} district` : f.kind, f)).join("");
+    // (a way down listed too, though a reroll doesn't redraw it: its settings hold Make the Place Behind)
+    const ways = (this.#plan?.features ?? []).filter((f) => f?.type === "entrance").map((f) => row(f.id, f.name ?? f.id, { cave: "cave mouth", adit: "mine adit", stair: "stair down" }[f.class] ?? "way down", null)).join("");
+    const rows = this.#everything ? this.#everythingRows(feats, row) : feats.map((f) => row(f.id, f.name ?? f.id, f.type === "district" ? `${f.kind} district` : f.kind, f)).join("") + ways;
     const notes = (r?.notes ?? []);
     const time = r ? `${sizeWords(this.#plan, r.squares)}, drawn in ${(r.ms / 1000).toFixed(1)} s` : "";
     const problems = this.#host.check(this.#plan).problems;
@@ -1404,6 +1407,39 @@ export class AtlasScribeApp extends Base {
     if (drawn) note.info(`AtlasScribe: made ${res.plan.name}, ${res.plan.size.squares.join(" x ")} squares. Save it to keep it, or Make Scene.`);
   }
 
+  /**
+   * Make the Place Behind (chunk 27): the map behind a way down, a cave's mouth, a mine's adit or a dungeon's entrance,
+   * opened here as a new plan (not saved until Save; this plan's unsaved changes are asked about first). It remembers
+   * where it came from, and once both are scenes they're linked.
+   */
+  static async #onBehind(event, target) {
+    const before = this.#plan, id = target.dataset.id;
+    if (this.#working || !before || !this.#host.behind) return;
+    if (!(await this.#mayDiscard())) return;
+    if (this.#working || !(await this.#mayReplace(before)) || this.#working) return;
+    // (it links back to this plan by its id, which a plan has once it's been saved or made a scene)
+    const from = this.#plan;
+    this.#zooming = true;
+    this.#error = null;
+    this.render();
+    let res = null;
+    try {
+      res = await this.#host.behind(from, id);
+    } catch (e) {
+      this.#error = `The map behind it couldn't be made: ${e.message ?? e}`;
+    }
+    this.#zooming = false;
+    if (!this.rendered) return;
+    if (res?.error) this.#error = res.error;
+    if (res?.error || !res?.plan || this.#plan !== from) {
+      if (this.#queue.length) setTimeout(() => this.#flush(), 0);
+      return this.render();
+    }
+    for (const n of res.notes ?? []) note.info(`AtlasScribe: ${n}`);
+    const drawn = await this.show(res.plan);
+    if (drawn) note.info(from.id ? `AtlasScribe: made ${res.plan.name}. Make Scene: once ${from.name ?? "the map it came from"} is a scene too, the two are linked (a pin each, and a way through a token can walk).` : `AtlasScribe: made ${res.plan.name}. ${from.name ?? "The map it came from"} was never saved, so the two can't be linked: save it and make this again to link them.`);
+  }
+
   /** Pins the picked house or street: copied into the plan as a fixed feature, whose settings then open. */
   static async #onPin() {
     const gen = this.#genOf(this.#inspect);
@@ -1994,13 +2030,16 @@ export class AtlasScribeApp extends Base {
       if (this.#plan !== asked) return;
     }
     const town = townFromPlace(this.#plan, f, { name: shown, facts });
-    if (town) return this.#quickStart({ fill: town });
+    // (the town's map remembers the region it came from, so the two scenes are linked once both are made)
+    const source = this.#plan.id ? { plan: this.#plan.id, name: this.#plan.name ?? null, place: f.id } : null;
+    if (town) return this.#quickStart({ fill: town, source });
     if (!(await this.#mayDiscard())) return;
     const seed = Number(f.seed) || 1 + (Math.abs([...`${this.#plan.seed}:${f.id}`].reduce((h, c) => (h * 31 + c.charCodeAt(0)) | 0, 7)) % 999999);
     const before = this.#plan;
     if (!(await this.#mayReplace(before))) return;
     try {
       const made = briefPlan({ site: "castle", seed, name: f.name ?? shown ?? "" });
+      if (source) made.plan.source = source;
       await this.show(made.plan);
       for (const n of made.notes ?? []) note.info(n);
     } catch (e) {
@@ -2017,7 +2056,7 @@ export class AtlasScribeApp extends Base {
    * Quick Start's dialog and what it makes. fill: a region's place to start from (townFromPlace's { options,
    * directions, facts }): the Settlement tab opens filled in with it.
    */
-  async #quickStart({ fill = null } = {}) {
+  async #quickStart({ fill = null, source = null } = {}) {
     // (from a region's place, its unsaved changes are asked about once the GM makes the town, not before the dialog)
     if (this.#working || (!fill && !(await this.#mayDiscard()))) return;
     const before = this.#plan;
@@ -2076,6 +2115,7 @@ export class AtlasScribeApp extends Base {
     if (!opts.name?.trim()) delete opts.name;
     if (!(await this.#mayReplace(before))) return;
     const { plan, choices, notes: notesOf } = this.#host.quick(opts);
+    if (fill && source) plan.source = source;
     // Land or a river form that couldn't be made (it doesn't go with the water or the other choices, or there's no room
     // for it) is replaced: say so
     for (const [k, what] of [["shape", "land"], ["river", "river"]]) {

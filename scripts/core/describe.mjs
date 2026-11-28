@@ -4,7 +4,7 @@
  * cliff, in summer, littered with trees, stumps and logs" reads as a wilderness with a cliff, in summer, trees thick,
  * stumps and logs lots. Room words go into the building's Rooms, a cellar and floors above into its own. Pure.
  */
-import { BRIEF_LABELS, SITE_LACKS, belowFits, normalizeBrief } from "./brief.mjs";
+import { BRIEF_LABELS, SITE_LACKS, ENTRANCE_SITES, belowFits, normalizeBrief } from "./brief.mjs";
 
 /** Words for each choice (single words or phrases, lowercase; a word's plural and -y forms are matched too). */
 const WORDS = {
@@ -27,6 +27,12 @@ const UNDER_PARTS = ["vault", "crypt", "undercroft", "lair", "grotto"];
 /** A maze's words: a dungeon laid out as a maze, where nothing else said makes the site another. */
 const MAZE_WORDS = ["labyrinth", "labyrinthine", "maze"];
 /** A mine's own words (not "mine" alone, which is as often "of mine" or "it's mine"). */
+/** A way down's words (chunk 27): a cave's mouth, a mine's entrance, a stair down into the ground. */
+const WAY_DOWN = [
+  ["cave", /\b(?:cave|cavern)\s+(?:mouth|entrance|opening)s?\b|\b(?:mouth|entrance|opening)\s+(?:of|to|into)\s+(?:a|an|the)\s+(?:dark\s+|old\s+)?(?:cave|cavern)\b/g],
+  ["adit", /\b(?:mine|mineshaft)\s+(?:entrance|adit|mouth|opening)s?\b|\badits?\b|\b(?:entrance|mouth|opening)\s+(?:of|to|into)\s+(?:a|an|the)\s+(?:old\s+|abandoned\s+|disused\s+)?mine\b/g],
+  ["stair", /\b(?:stairs?|steps|stairway|staircase)\s+(?:lead(?:ing|s)?\s+|going\s+)?down(?:ward)?\b/g],
+];
 const MINE_WORDS = ["a mine", "an old mine", "the mine", "mines", "mineshaft", "mine shaft", "mining tunnels", "colliery", "silver mine", "gold mine", "iron mine", "copper mine", "coal mine", "dwarven mine", "abandoned mine", "old mine", "ore mine"];
 const SITE_WORDS = { wilderness: ["wilderness", "wild", "wilds"], camp: ["camp", "encampment", "bivouac", "tents", "tent"], street: ["street", "streets", "quarter", "square"], castle: ["castle", "fort", "fortress", "stronghold", "citadel", "bailey", "curtain wall", "ramparts", "rampart"], cave: ["cave", "caves", "cavern", "caverns", "grotto", "lair"], dungeon: ["megadungeon", "mega-dungeon", "dungeon", "dungeons", "crypt", "catacomb", "catacombs", "vault", "undercroft"] };
 /**
@@ -93,7 +99,10 @@ export function readDescription(text = "") {
   const chip = (key, value, label) => { if (!chips.some((c) => c.key === key && c.value === value)) chips.push({ key, value, label }); };
   /** Every place a phrase occurs: [{ at, end }]. */
   // (words inside a quoted name aren't read as anything else: "The Night Market" isn't night)
-  const find = (p) => [...lower.matchAll(pattern(p))].map((m) => ({ at: m.index, end: m.index + m[0].length })).filter((m) => !inName(m));
+  // (nor in or touching a way down said of a map out of doors, "a forest with an old mine entrance": not a cave's or a
+  // mine's site)
+  const wayOut = [];
+  const find = (p) => [...lower.matchAll(pattern(p))].map((m) => ({ at: m.index, end: m.index + m[0].length })).filter((m) => !inName(m) && !wayOut.some(([s, e]) => m.at < e && m.end > s));
   // (a size said of a road, water or a dungeon's passages, "a wide road", "a big river", "wide corridors", isn't the
   // map's or the building's)
   const ofWay = (m) => /^\s+(?:dirt\s+|stone\s+|old\s+)?(?:road|roads|street|streets|lane|track|path|highway|river|stream|creek|brook|pond|lake|corridor|corridors|passage|passages|tunnel|tunnels)\b/.test(lower.slice(m.end, m.end + 24));
@@ -147,6 +156,22 @@ export function readDescription(text = "") {
   // What kind of site: a building's words make a roadside, a camp's a camp, a place's a street, else a wilderness (a
   // caravan or soldiers make a camp only with no building or place said; "a village inn" is an inn by its road, the
   // village skipped)
+  // A way down (chunk 27): a cave's mouth, a mine's entrance or a stair down, said of a map out of doors (a wilderness,
+  // a building, a camp, its ground or its features said too); not said with "no", nor a stair down to a cellar
+  const wayKind = (() => {
+    const outdoors = mentions(SITE_WORDS.wilderness) || mentions(SITE_WORDS.camp) || mentions(Object.values(WORDS.use).flat()) || mentions(Object.values(WORDS.ground).flat()) || mentions(Object.values(WORDS.features).flat());
+    if (!outdoors) return null;
+    for (const [k, re] of WAY_DOWN) for (const m of lower.matchAll(re)) {
+      // (one said with "no" isn't a cave's or a mine's site either, and is read)
+      if (/\b(?:no|not|without|never)\s+(?:a\s+|an\s+|any\s+)?$/.test(lower.slice(Math.max(0, m.index - 16), m.index))) { wayOut.push([m.index, m.index + m[0].length]); used.push([m.index, m.index + m[0].length]); continue; }
+      // (a stair down to a cellar or to water isn't one, nor one in a temple or a chapel, whose crypt it leads to)
+      if (k === "stair" && (/\b(?:cellar|cellars|basement|crypt|undercroft|vault|river|stream|water|shore|beach|lake|sea|docks?|quay|harbou?r|valley|ford|road)\b/.test(lower.slice(m.index + m[0].length, m.index + m[0].length + 28)) || mentions(["temple", "chapel", "church", "shrine", "cathedral", "abbey"]))) continue;
+      wayOut.push([m.index, m.index + m[0].length]);
+      used.push([m.index, m.index + m[0].length]);
+      return k;
+    }
+    return null;
+  })();
   const useHits = Object.values(WORDS.use).flat().flatMap((w) => find(w));
   const use = first(WORDS.use);
   const place = first(WORDS.place);
@@ -222,6 +247,7 @@ export function readDescription(text = "") {
   if (brief.time === "night" && WORDS.time.dark.some((w) => find(w).length)) brief.time = "dark";
   if (!brief.site && (brief.ground || mentions(Object.values(WORDS.features).flat()))) brief.site = "wilderness";
   if (brief.site) chip("site", brief.site, BRIEF_LABELS.site[brief.site]);
+  if (wayKind && ENTRANCE_SITES.includes(brief.site ?? "wilderness")) { brief.entrance = wayKind; chip("entrance", wayKind, BRIEF_LABELS.entrance[wayKind]); }
   // (a cave's open ground, a dungeon's corridors, from their own words)
   if (brief.site === "cave") {
     const o = mentions(["tight", "cramped", "narrow", "twisting"]) ? "tight" : mentions(["wide", "vast", "huge", "open caverns", "wide open", "great caverns"]) ? "open" : null;

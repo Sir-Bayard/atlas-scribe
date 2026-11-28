@@ -22,6 +22,7 @@ import { parseNameSet, sampleNames } from "./core/land/namesets.mjs";
 import { namer } from "./core/land/names.mjs";
 import { withNameSet } from "./core/edit.mjs";
 import { publish, stamp, levelFile, shiftUpdates, leverUpdates } from "./foundry/publish.mjs";
+import { onActivateNote, linkScene } from "./foundry/links.mjs";
 import { AtlasScribeApp } from "./foundry/preview.mjs";
 import { filesWindow } from "./foundry/files-view.mjs";
 import { listPlans, loadPlan, savePlan, planExists, fileFor } from "./foundry/plans.mjs";
@@ -1024,6 +1025,13 @@ const host = {
     const checked = planOrThrow(plan);
     return worker.run("zoom", { plan: checked.plan, rect, zoom });
   }),
+  // The map behind one of a battle map's ways through (Make the Place Behind, chunk 27): { plan, notes } or { error }
+  behind: (plan, key = null) => exclusive(async () => {
+    const checked = planOrThrow(plan);
+    return worker.run("behind", { plan: checked.plan, key });
+  }),
+  // A scene's links to the scenes it was made from or that were made from it, made again: { links, notes }
+  linkScene: async (scene) => { const sc = typeof scene === "string" ? game.scenes.get(scene) : scene; if (!sc) throw new Error(`AtlasScribe: there's no scene "${scene}".`); return linkScene(sc); },
   // One ward of a block-level city as a map of its own (a district's Make This Ward): { plan, notes } or { error }
   ward: (plan, id) => exclusive(async () => {
     const checked = planOrThrow(plan);
@@ -1269,6 +1277,9 @@ Hooks.on("updateWall", (wall, change) => {
   const updates = leverUpdates(wall.parent.walls.contents, wall);
   if (updates.length) wall.parent.updateEmbeddedDocuments("Wall", updates).catch((e) => console.warn(`AtlasScribe | a lever's doors couldn't be worked: ${e.message}`));
 });
+
+// A link's pin double-clicked (chunk 27): the scene it leads to viewed, rather than its page opened
+Hooks.on("activateNote", (note) => onActivateNote(note));
 
 Hooks.once("ready", () => {
   setUseHere((set) => theWindow().useNameSet(set));

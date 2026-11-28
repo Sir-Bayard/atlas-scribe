@@ -165,6 +165,7 @@ export const FIELD_TEXT = {
   "area.stands": { label: "Stands", help: "An arena: how deep its stands are from the sand's edge to the outer wall, in squares: five at least, for its stair halls, and as many as leave its sand three squares across." },
   "area.boxAt": { hidden: true },
   "area.downAt": { hidden: true },
+  "area.mouth": { label: "Way Out", names: { n: "north", e: "east", s: "south", w: "west" }, help: "The side of the map a chambered cave's mouth or a mine's adit runs out to, when a chamber or the entrance is near enough to it; else the side nearest one" },
   "area.track": { label: "Mine Works", help: "A dungeon laid from its graph, as a working mine: a gallery from its entrance out to the map's edge, open to daylight; a cart track from there along its main way to its goal, a spur to its ore store; ore carts; timber props across its galleries. Best with the Mine theme and wide corridors", more: true },
   "place.name": { label: "Name" },
   "place.seed": { label: "Its map's seed", help: "The seed Make This Town gives the place's own map; else one from the region's", more: true },
@@ -230,6 +231,10 @@ export const FIELD_TEXT = {
   "gradient.name": { label: "Name", help: "What it is, for the GM (\"The Burned Quarter\")" },
   "gradient.reach": { label: "Reach", help: "How far out it reaches, in squares, fading to nothing there" },
   "gradient.strength": { label: "Strength", help: "How strong it is at its point, 0 to 1" },
+  "entrance.class": { names: { cave: "cave mouth", adit: "mine adit", stair: "stair down" } },
+  "entrance.name": { label: "Name", help: "Its name, on the GM's pin once it's linked to the map behind it" },
+  "entrance.rot": { label: "Facing", help: "The way it faces, in degrees (0 south, 90 west, 180 north, 270 east); a cave's mouth or an adit near a cliff faces the cliff's low ground whatever this says" },
+  "entrance.width": { label: "Width", help: "How wide it is, in squares" },
   "story.name": { label: "Name", help: "A few words on its pin, which only the GM sees (\"Overturned cart\")" },
   "story.note": { label: "Note", help: "What happened here, for the GM: shown when its pin is opened, and in the map's notes" },
   "region.note": { label: "Note", help: "Shown to the GM when a token moves into it: what it is and what it does (\"Squeezing between the wagons\")" },
@@ -421,6 +426,8 @@ export function fieldsOf(plan, id) {
     if (f.type === "district" && (name === "anchor" || name === "anchorAt") && (!ANCHORED.has(characterOf(f)) || f.profile === "hamlet" || f.profile === "roadside")) continue;
     if (f.type === "district" && name === "anchorAt" && f.anchor === false) continue; // (no centerpiece, no place for it)
     if (shaped && (name === "width" || name === "straight")) continue;
+    // (a way out's side only where there's one: a chambered cave's mouth, a mine's adit)
+    if (f.type === "area" && name === "mouth" && !(f.class === "cave" ? f.design === "chambers" : f.track === true)) continue;
     // (a green's feature only on a green, a formal garden's parts only on one)
     if (f.type === "area" && f.class === "park" && (name === "feature" ? f.style === "formal" : FORMAL_FIELDS.has(name) && f.style !== "formal")) continue;
     const kind = txt.kind ?? (spec.kind === "enum" ? "enum" : spec.kind);

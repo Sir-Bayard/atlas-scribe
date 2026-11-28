@@ -8,6 +8,8 @@
  */
 import { pointInPolygon, polygonsOverlap, distanceToPath } from "../geom.mjs";
 
+/** The compass side a direction square to the map runs to. */
+const sideOf = (d) => (d[0] > 0 ? "e" : d[0] < 0 ? "w" : d[1] > 0 ? "s" : "n");
 /** Sizes in squares: the adit's width and its most length; a rail's offset from the track's middle; timbers' spacing. */
 export const MINE = { adit: 2, aditMost: 14, gauge: 0.32, timbers: 3 };
 
@@ -19,10 +21,11 @@ const centerOf = (q) => [(q.rect[0] + q.rect[2]) / 2, (q.rect[1] + q.rect[3]) / 
 /**
  * A mine's adit: from the side of its entrance room nearest the area's edge, a gallery straight out to that edge,
  * clear of every other room and corridor by a square's half at least, so no wall between them goes. laid: layDungeon's;
- * box: the area's [x0, y0, x1, y1], a box square to the map. Returns { poly, mouth: { at, dir, width }, from } (from:
+ * box: the area's [x0, y0, x1, y1], a box square to the map; side: "n", "e", "s" or "w", tried first when it reaches
+ * that side. Returns { poly, mouth: { at, dir, width }, from } (from:
  * where it meets the room), or null when no side has a clear way out.
  */
-export function aditOf(laid, box) {
+export function aditOf(laid, box, side = null) {
   const ent = laid.rooms.find((q) => q.role === "entrance" || q.role === "arrival");
   if (!ent) return null;
   const [x0, y0, x1, y1] = box, [rx0, ry0, rx1, ry1] = ent.rect, w = MINE.adit;
@@ -32,7 +35,7 @@ export function aditOf(laid, box) {
     { d: y1 - ry1, dir: [0, 1], at: (c) => [c + w / 2, y1], from: (c) => [c + w / 2, ry1], poly: (c) => [[c, ry1], [c + w, ry1], [c + w, y1], [c, y1]] },
     { d: rx0 - x0, dir: [-1, 0], at: (c) => [x0, c + w / 2], from: (c) => [rx0, c + w / 2], poly: (c) => [[x0, c], [rx0, c], [rx0, c + w], [x0, c + w]] },
     { d: x1 - rx1, dir: [1, 0], at: (c) => [x1, c + w / 2], from: (c) => [rx1, c + w / 2], poly: (c) => [[rx1, c], [x1, c], [x1, c + w], [rx1, c + w]] },
-  ].filter((s) => s.d >= 1 && s.d <= MINE.aditMost).sort((a, b) => a.d - b.d);
+  ].filter((s) => s.d >= 1 && s.d <= MINE.aditMost).sort((a, b) => (side ? (sideOf(b.dir) === side) - (sideOf(a.dir) === side) : 0) || a.d - b.d);
   const cellSq = (c, k) => [[c[0], c[1]], [c[0] + k, c[1]], [c[0] + k, c[1] + k], [c[0], c[1] + k]];
   // (its way out widened by half a square either side, so a room or corridor beside it, even only touching, counts:
   // the floors would join and the wall between go; shortened a hair at its ends)

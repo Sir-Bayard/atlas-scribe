@@ -281,6 +281,7 @@ export const TYPES = {
       stands: { ...num(6, { min: 5, max: 12 }), only: ["arena"] }, // how deep its stands are, from the podium to the outer wall, in squares (5 holds a stair hall)
       boxAt: { kind: "data", default: null, only: ["arena"] }, // a point on the side its box is on
       downAt: { kind: "data", default: null, only: ["arena"] }, // a point at the end whose gate has the stair down to the undercroft
+      mouth: { ...oneOf(["n", "e", "s", "w"], null), only: ["cave", "dungeon"], fallback: "the side nearest it" }, // the map's side a chambered cave's mouth or a mine's adit runs out to (a map made behind a way down faces it), if it can reach it
       track: { ...bool(false), only: ["dungeon"] }, // a graph mine's works (layout/mine.mjs): an adit out to the daylight, a cart track along its main way, timbers, ore carts
       system: { ...oneOf(["patchwork", "strips"], null), only: ["fields"] }, // a fields area's: enclosed fields or open strips; else picked from its seed
       fieldSize: num(null, { unit: "ft", min: 50, max: 5000, only: ["fields"] }), // a fields area's: about how big a field (patchwork) or furlong (strips) is
@@ -350,6 +351,15 @@ export const TYPES = {
     // opening its line in a journal entry, and the line in the map's notes. name: a few words for the pin; note: the line
     geometry: "point",
     fields: { name: str(), note: str("") },
+  },
+  entrance: {
+    // On a battle map: a way down into a place under it (chunk 27): a cave's mouth or a mine's adit cut into the foot
+    // of a cliff (at a point on the cliff's edge, facing its low ground; with no cliff by it, in a knoll of rock), or a
+    // stair down into the ground (at its middle). rot: the way it faces, its front; width in squares. The window's Make
+    // the Place Behind makes the map it leads to, and the two scenes are linked when both are made
+    geometry: "point",
+    classes: ["cave", "adit", "stair"],
+    fields: { name: str(), rot: num(0, { unit: "deg" }), width: num(null, { min: 1, max: 6, byClass: { cave: 3, adit: 2, stair: 2 } }) },
   },
   region: {
     // On a battle map: a region of the plan's own, set on the scene. difficult and greater: walking there costs twice

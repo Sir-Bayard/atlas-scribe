@@ -88,6 +88,7 @@ export const TOOLS = [
   { id: "sledge", label: "Sledge", icon: "fa-sleigh", geometry: "point", make: { type: "prop", class: "sledge" } },
   { id: "cave", label: "Cave", icon: "fa-dungeon", geometry: "shape", make: { type: "area", class: "cave" } },
   { id: "dungeon", label: "Dungeon", icon: "fa-door-closed", geometry: "shape", make: { type: "area", class: "dungeon" } },
+  { id: "entrance", label: "Way down", icon: "fa-door-open", geometry: "point", make: { type: "entrance", class: "cave" } },
   { id: "mountains", label: "Mountains", icon: "fa-mountain", geometry: "shape", make: { type: "area", class: "mountains" } },
   // (painted terrain on an overland map: the land is made again to follow it)
   { id: "t-range", base: "range", label: "Mountain range", icon: "fa-mountain", geometry: "path", how: "range", make: { type: "terrain", class: "range" } },

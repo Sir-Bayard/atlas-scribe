@@ -8,8 +8,8 @@
 
 import { bbox, pointInPolygon, distanceToPath } from "../geom.mjs";
 
-/** The cave's shape: how much of the area its chambers and tunnels open (aimed for), a cell's squares, a tunnel's width. */
-export const CAVE = { open: 0.33, cell: 0.5, tunnel: [3, 3.8], tight: [1.8, 2.6], mouth: 3.2, chamber: [3, 6.5] };
+/** The cave's shape: how much of the area its chambers and tunnels open (aimed for), a cell's squares, a tunnel's width; the most a chamber may lie from the side its mouth is asked for. */
+export const CAVE = { open: 0.33, cell: 0.5, tunnel: [3, 3.8], tight: [1.8, 2.6], mouth: 3.2, chamber: [3, 6.5], reach: 14 };
 
 /**
  * The cave's open cells and what's in it. poly: the area; f: the cave area ({ openness, light, water }); r: its
@@ -81,9 +81,12 @@ export function layCave(poly, r, f = {}) {
       return { path, width: w0 + rr.next() * (w1 - w0), from: i, to: j };
     });
     // (the mouth: from the chamber nearest an edge, straight out past it)
-    const edgeDist = (c) => Math.min(c[0] - bx0, bx1 - c[0], c[1] - by0, by1 - c[1]);
+    // (or, asked for a side, from the chamber nearest that side, when one is within CAVE.reach of it)
+    const toSide = { w: (c) => c[0] - bx0, e: (c) => bx1 - c[0], n: (c) => c[1] - by0, s: (c) => by1 - c[1] };
+    const want = toSide[f.mouth] && Math.min(...chambers.map((q) => toSide[f.mouth](q.c))) <= CAVE.reach ? toSide[f.mouth] : null;
+    const edgeDist = want ?? ((c) => Math.min(c[0] - bx0, bx1 - c[0], c[1] - by0, by1 - c[1]));
     const mi = chambers.reduce((m, q, i) => (edgeDist(q.c) < edgeDist(chambers[m].c) ? i : m), 0), mc = chambers[mi].c;
-    const dirs = [[mc[0] - bx0, [-1, 0]], [bx1 - mc[0], [1, 0]], [mc[1] - by0, [0, -1]], [by1 - mc[1], [0, 1]]].sort((a, b) => a[0] - b[0]);
+    const dirs = [[mc[0] - bx0, [-1, 0], "w"], [bx1 - mc[0], [1, 0], "e"], [mc[1] - by0, [0, -1], "n"], [by1 - mc[1], [0, 1], "s"]].filter((d) => !want || d[2] === f.mouth).sort((a, b) => a[0] - b[0]);
     const dir = dirs[0][1], far = [mc[0] + dir[0] * (dirs[0][0] + 3), mc[1] + dir[1] * (dirs[0][0] + 3)];
     const mouth = { path: [mc, far], width: CAVE.mouth, dir, chamber: mi, at: [mc[0] + dir[0] * (dirs[0][0] - 1), mc[1] + dir[1] * (dirs[0][0] - 1)] };
     // Cells: open in a chamber or along a tunnel; the area's edge rock but at the mouth; then smoothed once

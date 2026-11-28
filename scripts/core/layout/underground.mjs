@@ -289,11 +289,19 @@ export function layUnderground(f, r, given = null) {
     const sides = (x1 - x0) * (y1 - y0) < 1000 ? 1 : null;
     // (twenty-four tries at each size of graph, the first with every loop laid kept, else the first that fits at all; then a
     // smaller graph)
+    // (a mine whose adit is asked to run out to a side: the first of a size's tries whose entrance reaches it, else the
+    // first that fits)
     let first = null;
-    for (let n = fit; n >= 3 && !laid && !first; n--) for (let t = 0; t < 24 && !laid; t++) {
-      const one = layDungeon(missionGraph(r.fork("graph", n, t), n, { sides }), inner, r.fork("lay", n, t), { theme, wide: f.corridors === "wide", outside, secrets: f.secrets ?? "some" });
-      if (one && !one.missing) laid = one;
-      else first ??= one;
+    const side = f.track && ["n", "e", "s", "w"].includes(f.mouth) ? f.mouth : null;
+    for (let n = fit; n >= 3 && !laid && !first; n--) {
+      let spare = null;
+      // (more tries when a side is wanted and none of the first reaches it)
+      for (let t = 0; t < (side && spare ? 240 : 24) && !laid; t++) {
+        const one = layDungeon(missionGraph(r.fork("graph", n, t), n, { sides }), inner, r.fork("lay", n, t), { theme, wide: f.corridors === "wide", outside, secrets: f.secrets ?? "some" });
+        if (one && !one.missing) { if (!side || reachesSide(one, poly, side)) laid = one; else spare ??= one; }
+        else first ??= one;
+      }
+      laid ??= spare;
     }
     laid ??= first;
     // (no graph fits, as on a small map with wide corridors or an odd shape: split into rooms, as a dungeon not designed
@@ -308,7 +316,9 @@ export function layUnderground(f, r, given = null) {
     // (only from a box square to the map, its edge the map's: a turned or odd shape's edge isn't where the box's is)
     const [bx0, by0, bx1, by1] = bbox(poly), square = poly.length === 4 && poly.every(([x, y]) => (x === bx0 || x === bx1) && (y === by0 || y === by1));
     if (f.track && !given?.level && !laid.maze) {
-      adit = square ? aditOf(laid, [bx0, by0, bx1, by1]) : null;
+      adit = square ? aditOf(laid, [bx0, by0, bx1, by1], f.mouth ?? null) : null;
+      // (asked to run out to a side, as a mine made behind a way down is, and laid out to another: said)
+      if (adit && ["n", "e", "s", "w"].includes(f.mouth) && !reachesSide(laid, poly, f.mouth)) { const W2 = { n: "north", e: "east", s: "south", w: "west" }, dd = adit.mouth.dir; mineSaid.push(`The mine's adit runs out to the ${W2[dd[0] > 0 ? "e" : dd[0] < 0 ? "w" : dd[1] > 0 ? "s" : "n"]}, not the ${W2[f.mouth]} asked for: no entrance near enough to that side could be laid.`); }
       if (!adit) mineSaid.push(square ? "No side of the entrance has a clear way out to the map's edge, so the mine has no adit; its track starts in the entrance." : "The mine's area isn't a box square to the map, so it has no adit out to its edge; its track starts in the entrance.");
     }
     if (adit) rings = union([...rings, adit.poly]);
@@ -495,6 +505,12 @@ export function layUnderground(f, r, given = null) {
   return { items, floor: rings, notes: [...said, ...(f.track && !laid && !cave ? ["Mine Works is laid only on a dungeon laid out from its graph, so this one has none."] : [])] };
 }
 
+/** Whether a laid mine's adit (aditOf) would run out to a side of its area's box. */
+function reachesSide(laid, poly, side) {
+  const a = aditOf(laid, bbox(poly), side), d = a?.mouth.dir;
+  return !!d && (d[0] > 0 ? "e" : d[0] < 0 ? "w" : d[1] > 0 ? "s" : "n") === side;
+}
+
 /** A graph dungeon's levels: as asked (1 to 5), else three for a Megadungeon and one otherwise. */
 export const levelsOf = (f) => (Number.isFinite(f.levels) && f.levels >= 1 ? Math.min(5, Math.round(f.levels)) : f.scale === "mega" ? 3 : 1);
 
@@ -573,7 +589,13 @@ function layLevels(f, r, poly) {
     if (k) theme = DEEPER[theme] ?? theme;
     const upper = levels[k - 1]?.laid;
     const goal = upper?.rooms.find((q) => q.role === "goal");
-    const got = pickLevel(f, r, inner, theme, scale, { below: k > 0, above: k < want - 1, accept: upper ? (one) => !!stairBetween(upper, one) : null, anchor: goal ? [(goal.rect[0] + goal.rect[2]) / 2, (goal.rect[1] + goal.rect[3]) / 2] : null, tag: k ? `level${k + 1}` : "" });
+    let got = pickLevel(f, r, inner, theme, scale, { below: k > 0, above: k < want - 1, accept: upper ? (one) => !!stairBetween(upper, one) : null, anchor: goal ? [(goal.rect[0] + goal.rect[2]) / 2, (goal.rect[1] + goal.rect[3]) / 2] : null, tag: k ? `level${k + 1}` : "" });
+    // (a mine's first level whose adit is asked to run out to a side: tried again for one whose entrance reaches it,
+    // kept when it's as big)
+    if (!k && got && f.track && ["n", "e", "s", "w"].includes(f.mouth) && !reachesSide(got.laid, poly, f.mouth)) {
+      const alt = pickLevel(f, r, inner, theme, scale, { above: want > 1, accept: (one) => reachesSide(one, poly, f.mouth), tag: "side" });
+      if (alt && alt.scale === got.scale && alt.laid.rooms.length >= got.laid.rooms.length) got = alt;
+    }
     if (!got) {
       if (!k) { const alt = layUnderground({ ...f, design: "rooms" }, r); return { ...alt, notes: [`${f.theme === "mine" && f.track && !f.name ? "The mine" : `"${name}"`} has no room to lay out its graph${isBox ? (f.corridors === "wide" ? " with corridors two squares wide" : "") : " in its shape"}, so it's split into rooms.`, ...(alt.notes ?? [])] }; }
       notes.push(`Only ${k} of the ${want} levels could be laid out and lined up by their stairs on this map.`);

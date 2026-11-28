@@ -3597,7 +3597,95 @@ function hazardPass(brush) {
   }
 }
 
-const PASSES = [groundPass, undergroundPass, reliefPass, wornPass, waterPass, farmsAndDocksPass, waysPass, fordsPass, hillsPass, dropsPass, hazardPass, ditchesPass, squaresPass, gardensPass, yardsPass, fountainsPass, wetPass, arenaPass, buildingsPass, shipPass, ruinPass, propsPass, perchPass, glowPass, roofsPass, gradePass];
+/**
+ * A battle map's ways down (chunk 27), over the cliffs they're cut into: a cave's mouth as a dark notch in the cliff's
+ * face, its rim of rock lit on the sun's side, rubble at its foot and trodden earth in front; a mine's adit a square-cut
+ * notch framed in timber, its rails running out of it; with no cliff, the opening cut into a knoll of rock; a stair
+ * down as steps darkening into the ground inside a broken curb, open at the top. In the way's own frame: u along the
+ * way it faces (0 the cliff's edge, depth its foot), v across it.
+ */
+function entrancePass(brush) {
+  const { X, Y, fill, soft, tex, poly, items, meets, hashHere, pp, s } = brush;
+  for (const e of items("entrance")) {
+    const a = ((e.rot ?? 0) * Math.PI) / 180, d = [-Math.sin(a), Math.cos(a)], n = [-d[1], d[0]];
+    const L = (u, v) => [e.at[0] + d[0] * u + n[0] * v, e.at[1] + d[1] * u + n[1] * v];
+    const w = e.width ?? 2, D = e.depth ?? 0;
+    const box = [e.at[0] - w - 4, e.at[1] - w - 4, e.at[0] + w + 4, e.at[1] + w + 4];
+    if (!meets(box, 1)) continue;
+    const curve = (pts) => pts.map(([u, v]) => L(u, v));
+    if (e.class === "stair") {
+      const half = w / 2, len = (e.length ?? 3) / 2, steps = 6;
+      // (the curb: broken stone on three sides, open at the top of the steps)
+      const curb = 0.28;
+      for (const side of [[[-len - curb, -half - curb], [len, -half - curb], [len, -half], [-len, -half]], [[-len - curb, half], [len, half], [len, half + curb], [-len - curb, half + curb]], [[-len - curb, -half - curb], [-len, -half - curb], [-len, half + curb], [-len - curb, half + curb]]]) {
+        fill((k) => { poly(k, curve(side)); k.fill(); }, tex(`stone.rough.${s}`, 2));
+        fill((k) => { poly(k, curve(side)); k.fill(); }, "rgb(120,112,102)", 0.35);
+      }
+      // (gaps knocked out of it)
+      for (let i = 0; i < 3; i++) { const u = -len + hashHere(e.at[0], e.at[1], i) * 2 * len, sd = i % 2 ? 1 : -1; fill((k) => { poly(k, curve([[u - 0.25, sd * half], [u + 0.25, sd * half], [u + 0.25, sd * (half + curb)], [u - 0.25, sd * (half + curb)]])); k.fill(); }, "rgb(96,90,80)", 0.8); }
+      // (the steps, each lower and darker toward the bottom, its nosing lit)
+      for (let k0 = 0; k0 < steps; k0++) {
+        const u1 = len - (k0 * 2 * len) / steps, u0 = len - ((k0 + 1) * 2 * len) / steps, shade = 0.12 + (k0 / (steps - 1)) * 0.72;
+        const step = curve([[u0, -half], [u1, -half], [u1, half], [u0, half]]);
+        // (each tread plain dressed stone, a little worn, darker the lower it lies; the riser's shadow at its back, its
+        // nosing lit)
+        fill((k) => { poly(k, step); k.fill(); }, "rgb(152,146,136)");
+        fill((k) => { poly(k, step); k.fill(); }, tex("floor.stone", 6), 0.25);
+        fill((k) => { poly(k, step); k.fill(); }, "rgb(14,12,10)", shade);
+        fill((k) => { poly(k, curve([[u0, -half], [u0 + 0.12, -half], [u0 + 0.12, half], [u0, half]])); k.fill(); }, "rgba(10,9,8,0.5)");
+        fill((k) => { k.lineWidth = 0.04 * pp; const q = curve([[u1 - 0.02, -half], [u1 - 0.02, half]]); k.beginPath(); k.moveTo(X(q[0][0]), Y(q[0][1])); k.lineTo(X(q[1][0]), Y(q[1][1])); k.stroke(); }, `rgba(230,224,210,${(0.5 * (1 - k0 / steps)).toFixed(2)})`);
+      }
+      // (the side walls' shadow down the steps, from the sun)
+      soft((k) => { poly(k, curve([[-len, -half], [len, -half], [len, -half + 0.35], [-len, -half + 0.35]])); k.fill(); }, "rgb(8,8,12)", { blur: 0.15, alpha: 0.35, box });
+      continue;
+    }
+    // A cave's mouth or an adit: the rock it's cut into (a knoll where no cliff is by it)
+    // (cut into the face from its foot to just short of the edge, or into the knoll's front)
+    const back = e.knoll ? -1.0 : Math.min(0.12, (e.depth ?? 0) * 0.2);
+    if (e.knoll) {
+      const rx = w / 2 + 1.1, ry = 1.25, c = L(-0.45, 0);
+      const knoll = Array.from({ length: 28 }, (_, i) => { const t = (i / 28) * 2 * Math.PI, j = 0.86 + 0.14 * hashHere(e.at[0], e.at[1], i); return [c[0] + (n[0] * Math.cos(t) * rx + d[0] * Math.sin(t) * ry) * j, c[1] + (n[1] * Math.cos(t) * rx + d[1] * Math.sin(t) * ry) * j]; });
+      soft((k) => { poly(k, knoll.map(([x, y]) => [x + SHADOW[0] * 0.6, y + SHADOW[1] * 0.6])); k.fill(); }, "rgb(10,12,18)", { blur: 0.35, alpha: 0.4, box });
+      fill((k) => { poly(k, knoll); k.fill(); }, tex(`stone.rough.${s}`, 3));
+      soft((k) => { poly(k, knoll.map(([x, y]) => [c[0] + (x - c[0]) * 0.7 - SHADOW[0] * 0.3, c[1] + (y - c[1]) * 0.7 - SHADOW[1] * 0.3])); k.fill(); }, "rgb(255,248,230)", { blur: 0.5, alpha: 0.18, box });
+    }
+    const foot = e.knoll ? 0.15 : D;
+    if (e.class === "adit") {
+      // (square-cut, framed in timber; its rails running out over the trodden ground)
+      const hole = curve([[back, -w / 2], [foot, -w / 2], [foot, w / 2], [back, w / 2]]);
+      fill((k) => { poly(k, hole); k.fill(); }, "rgb(12,10,9)");
+      // (the daylight a little way in, and a set of timbers holding the roof)
+      soft((k) => { poly(k, curve([[Math.max(back, foot - 0.7), -w / 2], [foot, -w / 2], [foot, w / 2], [Math.max(back, foot - 0.7), w / 2]])); k.fill(); }, "rgb(70,58,46)", { blur: 0.25, alpha: 0.55, box });
+      const inner = Math.max(back + 0.1, foot - 0.75);
+      fill((k) => { poly(k, curve([[inner - 0.1, -w / 2], [inner + 0.06, -w / 2], [inner + 0.06, w / 2], [inner - 0.1, w / 2]])); k.fill(); }, "rgba(70,50,32,0.8)");
+      soft((k) => { poly(k, curve([[foot, -w / 2 - 0.2], [foot + 1.9, -w / 2 - 0.5], [foot + 1.9, w / 2 + 0.5], [foot, w / 2 + 0.2]])); k.fill(); }, s === "winter" ? "rgb(150,140,130)" : "rgb(120,100,76)", { blur: 0.4, alpha: 0.5, box });
+      for (let t = foot + 0.15; t < foot + 1.7; t += 0.45) fill((k) => { poly(k, curve([[t, -0.55], [t + 0.16, -0.55], [t + 0.16, 0.55], [t, 0.55]])); k.fill(); }, "rgb(86,62,40)");
+      for (const v of [-0.32, 0.32]) fill((k) => { k.lineWidth = 0.06 * pp; const q = curve([[foot - 0.6, v], [foot + 1.75, v]]); k.beginPath(); k.moveTo(X(q[0][0]), Y(q[0][1])); k.lineTo(X(q[1][0]), Y(q[1][1])); k.stroke(); }, "rgb(110,110,116)");
+      const timber = (pts) => { fill((k) => { poly(k, curve(pts)); k.fill(); }, "rgb(104,74,46)"); fill((k) => { k.lineWidth = 0.025 * pp; poly(k, curve(pts)); k.stroke(); }, "rgb(52,36,22)"); };
+      timber([[foot - 0.28, -w / 2 - 0.22], [foot, -w / 2 - 0.22], [foot, w / 2 + 0.22], [foot - 0.28, w / 2 + 0.22]]);
+      for (const sd of [-1, 1]) timber([[foot - 0.5, sd * (w / 2) - 0.14], [foot, sd * (w / 2) - 0.14], [foot, sd * (w / 2) + 0.14], [foot - 0.5, sd * (w / 2) + 0.14]]);
+      continue;
+    }
+    // (a cave's mouth: a rounded notch, darkest at its back, its rim lit on the sun's side, rubble at its foot)
+    const arch = [];
+    for (let i = 0; i <= 20; i++) { const t = Math.PI * (i / 20), j = 0.9 + 0.1 * hashHere(e.at[0], e.at[1], i + 40); arch.push([foot - (foot - back) * Math.sin(t) * j, -Math.cos(t) * (w / 2) * j]); }
+    const mouth = curve(arch);
+    soft((k) => { poly(k, curve([[foot, -w / 2 - 0.3], [foot + 1.8, -w / 2 - 0.6], [foot + 1.8, w / 2 + 0.6], [foot, w / 2 + 0.3]])); k.fill(); }, s === "winter" ? "rgb(150,140,130)" : "rgb(112,96,74)", { blur: 0.45, alpha: 0.45, box });
+    fill((k) => { poly(k, mouth); k.fill(); }, "rgb(16,14,13)");
+    soft((k) => { poly(k, curve(arch.map(([u, v]) => [foot - (foot - u) * 0.55, v * 0.62]))); k.fill(); }, "rgb(2,2,3)", { blur: 0.3, alpha: 0.85, box });
+    // (its rim: lit on the side toward the sun, dark on the other)
+    const line = (pts) => (k) => { k.beginPath(); pts.forEach(([x, y], i) => (i ? k.lineTo(X(x), Y(y)) : k.moveTo(X(x), Y(y)))); k.stroke(); };
+    const lit = (q) => (q[0] - e.at[0]) * -SHADOW[0] + (q[1] - e.at[1]) * -SHADOW[1] > 0;
+    for (let i = 1; i < mouth.length; i++) fill((k) => { k.lineWidth = 0.08 * pp; line([mouth[i - 1], mouth[i]])(k); }, lit(mouth[i]) ? "rgba(214,204,186,0.6)" : "rgba(34,30,26,0.75)");
+    for (let i = 0; i < 9; i++) {
+      const u = foot + 0.15 + hashHere(e.at[0], i, 61) * 0.8, v = (hashHere(e.at[1], i, 62) - 0.5) * (w + 0.6), r = 0.05 + hashHere(u, v, 63) * 0.08, q = L(u, v);
+      fill((k) => { k.beginPath(); k.arc(X(q[0] + SHADOW[0] * r * 0.6), Y(q[1] + SHADOW[1] * r * 0.6), r * pp, 0, 2 * Math.PI); k.fill(); }, "rgba(20,18,16,0.45)");
+      fill((k) => { k.beginPath(); k.arc(X(q[0]), Y(q[1]), r * pp, 0, 2 * Math.PI); k.fill(); k.lineWidth = 0.015 * pp; k.stroke(); }, "rgb(104,98,90)");
+    }
+  }
+}
+
+const PASSES = [groundPass, undergroundPass, reliefPass, wornPass, waterPass, farmsAndDocksPass, waysPass, fordsPass, hillsPass, dropsPass, entrancePass, hazardPass, ditchesPass, squaresPass, gardensPass, yardsPass, fountainsPass, wetPass, arenaPass, buildingsPass, shipPass, ruinPass, propsPass, perchPass, glowPass, roofsPass, gradePass];
 
 /**
  * An arena on the ground: its paved square, the vaults under its stands in solid masonry, the sand inside the podium

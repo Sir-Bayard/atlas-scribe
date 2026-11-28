@@ -8,6 +8,7 @@ import { forgetLand } from "../core/layout/overland.mjs";
 import { pinnables } from "../core/pin.mjs";
 import { zoomPlan } from "../core/zoom.mjs";
 import { wardPlan } from "../core/ward.mjs";
+import { behindPlan } from "../core/links.mjs";
 import { placeTowns, keepNames, untouched } from "../core/land/places.mjs";
 import { placeRealms, REALM_COUNTS } from "../core/land/realms.mjs";
 import { placeCultures } from "../core/land/cultures.mjs";
@@ -139,6 +140,15 @@ export const jobs = {
     return zoomPlan(plan, layout, rect, { zoom });
   },
 
+  /**
+   * The map behind one of a battle map's ways through (links.mjs, Make the Place Behind): the plan laid out, and the
+   * map behind made a plan of its own. key: the way through's, else the map's first. Returns { plan, notes } or { error }.
+   */
+  async behind({ plan, key }, progress) {
+    const layout = layoutPlan(plan, { onProgress: (p, label) => progress(p * 0.9, label) });
+    progress(0.95, "Making the map behind it");
+    return behindPlan(plan, layout, key ?? null);
+  },
   /**
    * One ward of a block-level city drawn house by house as a map of its own (ward.mjs): the plan laid out, and the
    * ward made a plan of its own. id: the district's. Returns { plan, notes } or { error }.

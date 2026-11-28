@@ -16,7 +16,7 @@ import { titleCase } from "./titles.mjs";
 import { rng, hash128 } from "./rng.mjs";
 import { PLAN_VERSION, normalize } from "./plan.mjs";
 import { CHARACTERS } from "./character.mjs";
-import { turnOf, turnPlan } from "./turn.mjs";
+import { turnOf, turnPlan, turner } from "./turn.mjs";
 import { edgeSpan } from "./layout/terrain.mjs";
 import { layWall } from "./layout/walls.mjs";
 import { STATES, STATE_NAMES, STATE_SITES } from "./layout/states.mjs";
@@ -74,7 +74,13 @@ export const BRIEF = {
   // attic in a manor, or both)
   below: ["none", "sewers", "building", "both"],
   story: ["one", "none", "two"],
+  // (a way down into a place under the map, chunk 27: a cave's mouth or a mine's adit at a cliff's foot, a stair down)
+  entrance: ["none", "cave", "adit", "stair"],
+  // (the side a map made behind a way through opens on, from the map it leads from: not a Quick Start choice)
+  face: ["n", "e", "s", "w"],
 };
+/** The sites a way down can be cut into. */
+export const ENTRANCE_SITES = ["wilderness", "roadside", "camp"];
 
 /** How each choice reads in the dialog (and on the Describe box's chips). */
 export const BRIEF_LABELS = {
@@ -123,6 +129,7 @@ export const BRIEF_LABELS = {
   // (a castle's size names the castle, its map sized to hold it)
   castleSize: { small: "Fort (40 by 38)", medium: "Castle (48 by 46)", large: "Great castle (58 by 54)" },
   story: { none: "None", one: "One", two: "Two" },
+  entrance: { none: "None", cave: "Cave mouth", adit: "Mine adit", stair: "Stair down" },
 };
 
 /**
@@ -275,7 +282,9 @@ export function normalizeBrief(input = {}) {
   const seed = Number.isFinite(Number(b.seed)) && Number(b.seed) >= 1 ? Math.floor(Number(b.seed)) : 1;
   // (a sheer cliff is a cliff: asking for it alone asks for the cliff)
   const asked = Array.isArray(b.features) ? b.features : d.features ?? [];
-  const features = BRIEF.features.filter((f) => asked.includes(f) || (f === "cliff" && asked.includes("sheer")));
+  // (a cave's mouth or a mine's adit is cut into a cliff's foot: asking for one asks for the cliff)
+  const entrance = ENTRANCE_SITES.includes(site) ? oneOf(BRIEF.entrance, b.entrance) : "none";
+  const features = BRIEF.features.filter((f) => asked.includes(f) || (f === "cliff" && (asked.includes("sheer") || entrance === "cave" || entrance === "adit")));
   const bl = b.building ?? {};
   return {
     site,
@@ -293,6 +302,10 @@ export function normalizeBrief(input = {}) {
     hazard: oneOf(BRIEF.hazard, b.hazard),
     // (what's under the map, chunk 26: kept only when there's something, so a brief from before keeps its plan's id)
     ...(oneOf(BRIEF.below, b.below) !== "none" && (site === "street" || site === "roadside") ? { below: oneOf(BRIEF.below, b.below) } : {}),
+    // (a way down and the side a map made behind one opens on, chunk 27: kept only when there's one, so a brief from
+    // before keeps its plan's id)
+    ...(entrance !== "none" ? { entrance } : {}),
+    ...(BRIEF.face.includes(b.face) && (entrance !== "none" || site === "cave" || site === "mine") ? { face: b.face } : {}),
     // (its state, chunk 11: kept only when it isn't intact, so a brief from before keeps its plan's id)
     ...(oneOf(BRIEF.state, b.state) !== "intact" && STATE_SITES[oneOf(BRIEF.state, b.state)]?.includes(site) ? { state: oneOf(BRIEF.state, b.state) } : {}),
     building: {
@@ -339,6 +352,7 @@ export function briefPlan(input = {}, opts = {}) {
     if (v !== undefined && v !== null && v !== "" && v !== b[k] && !(k === "size" && hugeOff)) notes.push(`"${v}" isn't a ${k} the brief knows (${BRIEF[k].join(", ")}), so ${b[k]} was used.`);
   }
   if (input.state !== undefined && input.state !== null && input.state !== "" && input.state !== (b.state ?? "intact")) notes.push(STATES.includes(input.state) ? `${/^[aeiou]/.test(b.site) ? "An" : "A"} ${b.site} map can't be ${STATE_NAMES[input.state].toLowerCase()} (that's for ${STATE_SITES[input.state].join(", ")}), so it's intact.` : `"${input.state}" isn't a state the brief knows (${BRIEF.state.join(", ")}), so the map is intact.`);
+  if (input.entrance !== undefined && input.entrance !== null && input.entrance !== "" && input.entrance !== "none" && input.entrance !== b.entrance) notes.push(BRIEF.entrance.includes(input.entrance) ? `A way down is cut into a wilderness, a roadside or a camp map, so this ${b.site} map has none.` : `"${input.entrance}" isn't a way down the brief knows (${BRIEF.entrance.join(", ")}), so there's none.`);
   notes.push(...unknownKeys(input, b));
   if (hugeOff) notes.push(`A huge map is for a dungeon only, so this ${b.site} map is large.`);
   notes.push(...belowNotes(b, input));
@@ -348,12 +362,12 @@ export function briefPlan(input = {}, opts = {}) {
   // its main way (layout/mine.mjs), its doors as a dungeon's
   if (b.site === "mine") {
     const u = b.underground;
-    features.push({ id: "mine", type: "area", class: "dungeon", shape: { rect: [0, 0, W, H] }, corridors: "wide", doors: u.doors, design: "graph", theme: "mine", track: true, scale: DUNGEON_SCALES[b.size], ...(u.levels !== "size" ? { levels: Number(u.levels) } : {}), secrets: u.secrets, traps: u.traps, setPieces: "none" });
+    features.push({ id: "mine", type: "area", class: "dungeon", shape: { rect: [0, 0, W, H] }, corridors: "wide", doors: u.doors, design: "graph", theme: "mine", track: true, scale: DUNGEON_SCALES[b.size], ...(u.levels !== "size" ? { levels: Number(u.levels) } : {}), secrets: u.secrets, traps: u.traps, setPieces: "none", ...(b.face ? { mouth: b.face } : {}) });
     return finish(b, features, notes, W, H, null, opts);
   }
   if (b.site === "cave" || b.site === "dungeon") {
     const u = b.underground;
-    features.push({ id: b.site, type: "area", class: b.site, shape: { rect: [0, 0, W, H] }, ...(b.site === "cave" ? caveOf(u, b.seed) : { corridors: u.corridors, doors: u.doors, design: u.layout, scale: DUNGEON_SCALES[b.size], ...(u.levels !== "size" ? { levels: Number(u.levels) } : {}), ...(u.theme !== "seed" ? { theme: u.theme } : {}), secrets: u.secrets, traps: u.traps, setPieces: u.setPieces }) });
+    features.push({ id: b.site, type: "area", class: b.site, shape: { rect: [0, 0, W, H] }, ...(b.site === "cave" ? { ...caveOf(u, b.seed), ...(b.face ? { mouth: b.face } : {}) } : { corridors: u.corridors, doors: u.doors, design: u.layout, scale: DUNGEON_SCALES[b.size], ...(u.levels !== "size" ? { levels: Number(u.levels) } : {}), ...(u.theme !== "seed" ? { theme: u.theme } : {}), secrets: u.secrets, traps: u.traps, setPieces: u.setPieces }) });
     return finish(b, features, notes, W, H, null, opts);
   }
   const taken = []; // (places kept clear of scatter, woods and each other: { at, r } circles, or { path, half } bands)
@@ -442,9 +456,9 @@ export function briefPlan(input = {}, opts = {}) {
       const shape = cliffShape(edge, [], top, W, H).shape;
       cliffFeat = { id: "cliff", type: "height", name: "The Cliff", height: cliffFt, edge: "cliff", shape: shape.map(pt), ...(has("sheer") ? { sheer: true } : {}) };
       features.push(cliffFeat);
-      taken.push({ path: edge, half: 2.5 });
+      taken.push({ path: edge, half: 2.5, cliff: true });
       const mid = top ? depth * 0.5 : H - depth * 0.5;
-      for (let x = 0; x <= W; x += 2) taken.push({ at: [x, mid], r: depth * 0.5 + 0.5 });
+      for (let x = 0; x <= W; x += 2) taken.push({ at: [x, mid], r: depth * 0.5 + 0.5, cliff: true });
     }
   }
 
@@ -508,6 +522,10 @@ export function briefPlan(input = {}, opts = {}) {
     // (no room for any way up: said, and the cliff is sheer, so the layout doesn't say its top can't be reached)
     if (!cliff.ways.length) { cliff.feature.sheer = true; notes.push(`There's no room for a way up the cliff clear of the ${b.site === "camp" ? "camp" : b.site === "roadside" ? "building" : "stream"} on a ${b.size} map, so it's sheer: a bigger one may have room.`); }
   }
+  // 4b. A way down (chunk 27): a cave's mouth or a mine's adit cut into the cliff's foot, clear of its ways up, the
+  // water and the site; a stair down in open ground. The window's Make the Place Behind makes the map it leads to
+  const askedCliff = (Array.isArray(input.features) ? input.features : SITE_DEFAULTS[b.site].features ?? []).some((f) => f === "cliff" || f === "sheer");
+  if (b.entrance) notes.push(...wayDown(b, rng(b.seed, "brief", "entrance"), W, H, features, taken, cliff, askedCliff));
   // (a copse may stand at the map's edge, half off it, and come nearer what's placed: the woods keep their trees off
   // roads and buildings themselves)
   // (avoid: circles { at, r } it mustn't reach into, a tree village's platforms for raised or sunken ground)
@@ -659,7 +677,16 @@ function finish(b, features, notes, W, H, site, opts = {}) {
   };
   // (turned or mirrored as a whole, one of the eight ways by the seed, so a site isn't always laid one way: a quarter
   // turn makes a wide map tall; opts.turn, 0 to 7, picks one, for a test)
-  const k = Number.isInteger(opts.turn) && opts.turn >= 0 && opts.turn < 8 ? opts.turn : turnOf(rng(b.seed, "brief-turn", b.site));
+  let k = Number.isInteger(opts.turn) && opts.turn >= 0 && opts.turn < 8 ? opts.turn : turnOf(rng(b.seed, "brief-turn", b.site));
+  // (a map made behind a way through, its way down facing the side the way through opens on: one of the turns that
+  // face it that way, by the seed)
+  const wd = features.find((f) => f.type === "entrance");
+  if (!Number.isInteger(opts.turn) && b.face && wd) {
+    const side = (d) => (Math.abs(d[0]) > Math.abs(d[1]) ? (d[0] > 0 ? "e" : "w") : d[1] > 0 ? "s" : "n");
+    const facing = (rot) => [-Math.sin((rot * Math.PI) / 180), Math.cos((rot * Math.PI) / 180)];
+    const ok = [0, 1, 2, 3, 4, 5, 6, 7].filter((j) => side(facing(turner(j, W, H).rot(wd.rot ?? 0))) === b.face);
+    if (ok.length) k = ok[rng(b.seed, "brief-face").int(ok.length)];
+  }
   return { plan: k ? turnPlan(plan, k) : plan, brief: b, notes };
 }
 
@@ -668,7 +695,7 @@ function finish(b, features, notes, W, H, site, opts = {}) {
  * BRIEF where they have one.
  */
 const BRIEF_KEYS = {
-  top: ["site", "size", "season", "time", "weather", "state", "below", "ground", "features", "trees", "litter", "rocks", "brush", "story", "hazard", "building", "street", "camp", "castle", "tower", "dwellings", "ship", "underground", "name", "seed"],
+  top: ["site", "size", "season", "time", "weather", "state", "below", "ground", "features", "trees", "litter", "rocks", "brush", "story", "hazard", "entrance", "face", "building", "street", "camp", "castle", "tower", "dwellings", "ship", "underground", "name", "seed"],
   building: { use: "use", size: "buildingSize", rooms: null, name: null, floors: null, cellar: null, upstairs: null, cellarRooms: null },
   street: { place: "place", quarter: "quarter", neighbors: "neighbors" },
   camp: { kind: "camp", tents: null },
@@ -1132,8 +1159,8 @@ function composeWild(b, base, W, H, has, noRoom) {
     const feature = { id: "cliff", type: "height", name: "The Cliff", height: cliffFt, edge: "cliff", shape: shape.map(pt), ...(edges.length ? { edges } : {}), ...(sheer ? { sheer: true } : {}) };
     out.features.push(feature);
     out.cliff = { feature, edge, top: true, ways };
-    out.taken.push({ path: line, half: 2.5 });
-    for (let x = 0; x <= W; x += 2) out.taken.push({ at: [x, depth * 0.5], r: depth * 0.5 + 0.5 });
+    out.taken.push({ path: line, half: 2.5, cliff: true });
+    for (let x = 0; x <= W; x += 2) out.taken.push({ at: [x, depth * 0.5], r: depth * 0.5 + 0.5, cliff: true });
     edge = line;
   }
 
@@ -1235,6 +1262,57 @@ function crossingOf(a, b) {
   return null;
 }
 /** The road's point and direction at x (its path runs left to right). */
+/**
+ * A way down (chunk 27): a cave's mouth or a mine's adit cut into the cliff's foot, facing its low ground, clear of its
+ * ways up, the water, the site and the map's edges; a stair down in open ground, square to the map. Pushes the feature
+ * (id way-down, type entrance) and what it takes; returns what couldn't be made, said.
+ */
+function wayDown(b, r, W, H, features, taken, cliff, askedCliff = true) {
+  const kind = b.entrance, word = { cave: "cave's mouth", adit: "mine's adit", stair: "stair down" }[kind];
+  const name = { cave: "Cave Mouth", adit: "Mine Adit", stair: "Stair Down" }[kind];
+  // (clear of what's taken but the cliff's own room, which a mouth is cut into)
+  const clear = (p, pad) => p[0] > 2 && p[1] > 2 && p[0] < W - 2 && p[1] < H - 2 && !taken.some((t) => !t.cliff && (t.path ? nearPath(p, t.path) < t.half + pad : Math.hypot(p[0] - t.at[0], p[1] - t.at[1]) < t.r + pad));
+  if (kind === "stair") {
+    for (let k = 0; k < 300; k++) {
+      const p = [r.range(4, W - 4), r.range(4, H - 4)];
+      if (!clear(p, 2.6)) continue;
+      features.push({ id: "way-down", type: "entrance", class: "stair", name, at: pt(p), rot: 90 * r.int(4), width: 2 });
+      taken.push({ at: p, r: 2.6 });
+      return [];
+    }
+    return [`There's no room in open ground for the stair down on this ${b.size} map, so there's no way down: a bigger one may have room.`];
+  }
+  const w = kind === "cave" ? 3 : 2;
+  // (no cliff, as when the site leaves no room for one: cut into a knoll of rock in open ground, the layout's)
+  if (!cliff) {
+    for (let k = 0; k < 300; k++) {
+      const p = [r.range(5, W - 5), r.range(5, H - 5)];
+      if (!clear(p, w / 2 + 2.6)) continue;
+      features.push({ id: "way-down", type: "entrance", class: kind, name, at: pt(p), rot: 90 * r.int(4), width: w });
+      taken.push({ at: p, r: w / 2 + 2.6 });
+      return [`With no cliff on the map, the ${word} is cut into a knoll of rock.`];
+    }
+    return [`There's no room for the ${word} on this ${b.size} map, so there's no way down: a bigger one may have room.`];
+  }
+  const face = edgeSpan({ drop: cliff.feature.height ?? 20, style: "cliff" }), low = cliff.top ? 1 : -1;
+  const xs = r.shuffle(Array.from({ length: Math.max(0, Math.floor((W - 8) * 2)) + 1 }, (_, k) => 4 + k / 2));
+  for (const x of xs) {
+    const e = roadAt(cliff.edge, x).p, a = roadAt(cliff.edge, x - 0.5).p, c = roadAt(cliff.edge, x + 0.5).p;
+    const l = Math.hypot(c[0] - a[0], c[1] - a[1]) || 1, t = [(c[0] - a[0]) / l, (c[1] - a[1]) / l];
+    let n = [-t[1], t[0]];
+    if (n[1] * low < 0) n = [-n[0], -n[1]];
+    const front = [e[0] + n[0] * (face + 1.2), e[1] + n[1] * (face + 1.2)];
+    if (!clear(front, 1.6)) continue;
+    // (both sides of the opening at the face's foot clear too: no way up's flank or the stream beside it)
+    if (![-1, 1].every((s) => clear([e[0] + t[0] * s * (w / 2 + 0.6) + n[0] * face, e[1] + t[1] * s * (w / 2 + 0.6) + n[1] * face], 0.4))) continue;
+    const rot = r2((((Math.atan2(-n[0], n[1]) * 180) / Math.PI) % 360 + 360) % 360);
+    features.push({ id: "way-down", type: "entrance", class: kind, name, at: pt(e), rot, width: w });
+    taken.push({ at: front, r: 2 }, { at: [e[0] + n[0] * face * 0.5, e[1] + n[1] * face * 0.5], r: w / 2 + 0.6 });
+    return askedCliff ? [] : [`A ${word} is cut into the foot of a cliff, so the map has one.`];
+  }
+  return [`There's no room along the cliff's foot for the ${word} clear of its ways up and the water on this ${b.size} map, so there's no way down: a bigger one may have room.`];
+}
+
 function roadAt(path, x) {
   for (let i = 1; i < path.length; i++) {
     const a = path[i - 1], c = path[i];

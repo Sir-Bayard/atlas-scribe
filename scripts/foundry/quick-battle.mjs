@@ -26,7 +26,7 @@ export function battleTabHTML() {
       ${select("site", "Site", "site", b.site)}${select("size", "Size", "size", b.size)}
       ${select("season", "Season", "season", b.season)}${select("time", "Time of Day", "time", b.time)}
       ${select("weather", "Weather", "weather", b.weather)}${select("ground", "Ground", "ground", b.ground)}
-      ${select("state", "State", "state", b.state ?? "intact")}<span data-sites="street roadside" hidden>${select("below", "Below", "below", b.below ?? "none")}</span>
+      ${select("state", "State", "state", b.state ?? "intact")}<span data-sites="street roadside" hidden>${select("below", "Below", "below", b.below ?? "none")}</span><span data-sites="wilderness roadside camp" hidden>${select("entrance", "Way Down", "entrance", b.entrance ?? "none")}</span>
     </div>
     <div class="form-group"><label id="as-qb-features">Features</label><div class="as-qs-features" role="group" aria-labelledby="as-qb-features">${BRIEF.features.map((f) => `<label><input type="checkbox" name="b-f-${f}" ${b.features.includes(f) ? "checked" : ""}> ${esc(titleCase(BRIEF_LABELS.features[f]))}<span class="as-why"></span></label>`).join("")}</div></div>
     <h4>Scatter</h4>
@@ -112,7 +112,7 @@ export function briefFromForm(form, seed) {
     site: v("site"), size: v("size"), season: v("season"), time: v("time"), weather: v("weather"), state: v("state"), ground: v("ground"),
     features: BRIEF.features.filter((f) => form.elements[`b-f-${f}`]?.checked && !form.elements[`b-f-${f}`]?.disabled),
     trees: v("trees"), litter: v("litter"), rocks: v("rocks"), brush: v("brush"), story: v("story"), hazard: v("hazard"),
-    below: v("below"),
+    below: v("below"), entrance: v("entrance"),
     building: { use: v("use"), size: v("bsize"), rooms: v("rooms"), name: v("bname"), floors: v("floors"), cellar: v("cellar"), upstairs: v("upstairs"), cellarRooms: v("crooms") },
     street: { place: v("place"), quarter: v("quarter"), neighbors: v("neighbors") },
     camp: { kind: v("camp"), tents: v("tents") ? Number(v("tents")) : null },
@@ -129,7 +129,7 @@ export function briefFromForm(form, seed) {
 function setForm(form, b) {
   const set = (n, value) => { const el = form.elements[`b-${n}`]; if (el) el.value = value ?? ""; };
   for (const k of ["site", "size", "season", "time", "weather", "ground", "trees", "litter", "rocks", "brush", "story", "hazard"]) set(k, b[k]);
-  set("state", b.state ?? "intact"); set("below", b.below ?? "none");
+  set("state", b.state ?? "intact"); set("below", b.below ?? "none"); set("entrance", b.entrance ?? "none");
   for (const f of BRIEF.features) if (form.elements[`b-f-${f}`]) form.elements[`b-f-${f}`].checked = b.features.includes(f);
   set("use", b.building.use); set("bsize", b.building.size); set("rooms", b.building.rooms); set("bname", b.building.name);
   set("floors", b.building.floors ?? ""); set("cellar", b.building.cellar === true ? "yes" : b.building.cellar === false ? "no" : ""); set("upstairs", b.building.upstairs); set("crooms", b.building.cellarRooms);

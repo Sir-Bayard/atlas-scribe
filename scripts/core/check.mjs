@@ -150,7 +150,7 @@ export function checkPlan(raw) {
     // (a rise or a hollow is drawn on a battle map only: a settlement map's squares are too big for one)
     if (f?.type === "place" && plan.kind !== "region") warn(f.id ?? null, "type", `"${where}" is a place, which only a region map draws; it's left off this map.`);
     if (f?.type === "height" && plan.kind !== "battle") warn(f.id ?? null, "type", `"${where}" is a rise or hollow, which only a battle map draws; it's left off this map.`);
-    if ((f?.type === "light" || f?.type === "region" || f?.type === "trail" || f?.type === "tether" || f?.type === "story") && plan.kind !== "battle") warn(f.id ?? null, "type", `"${where}" is a ${f.type}, which only a battle map places; it's left off this map.`);
+    if ((f?.type === "light" || f?.type === "region" || f?.type === "trail" || f?.type === "tether" || f?.type === "story" || f?.type === "entrance") && plan.kind !== "battle") warn(f.id ?? null, "type", `"${where}" is ${f.type === "entrance" ? "a way down" : `a ${f.type}`}, which only a battle map places; it's left off this map.`);
     if (f?.type === "gradient" && plan.kind === "battle") warn(f.id ?? null, "type", `"${where}" is a gradient, which only a town or city map reads; it's left off this map.`);
     if (f?.type === "light" && typeof f.color === "string" && !/^#[0-9a-f]{6}$/i.test(f.color)) warn(f.id ?? null, "color", `"${where}": color "${f.color}" should be a color like #ffc56b; a lantern's warm yellow will be used.`);
     if (f?.type === "light" && Number.isFinite(f.bright) && Number.isFinite(f.dim) && f.dim < f.bright) warn(f.id ?? null, "dim", `"${where}": its dim light (${f.dim} ft) is less than its bright light (${f.bright} ft); it will reach as far as its bright light.`);

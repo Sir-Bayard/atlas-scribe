@@ -4,6 +4,7 @@
  * republish replaces only its own labels, tiles, walls, regions and lights and leaves the GM's alone. A battle map
  * follows the game system's rules through its adapter (rules.mjs).
  */
+import { linkFlags, linkScene, pruneLinks } from "./links.mjs";
 import { upload, freeName } from "./files.mjs";
 import { LABEL_SIZES, isObj } from "../core/plan.mjs";
 import { labelsOf, useLabelsOf } from "../core/labels.mjs";
@@ -485,8 +486,24 @@ export async function publish({ plan, image, width, height, folder, layout = nul
     try { stories = await storyNotes(layout, sceneById(sceneId), plan, levelOf?.get(0) ?? null, levelOf, { numbers, extra, keep }); } catch (e) { warnings.push(`The stories' pins couldn't all be placed (${e.message}); their lines are in the map's notes.`); }
   }
 
+  // Its links (chunk 27): where its ways through are and what it was made from kept on the scene, then a pin (and a
+  // way through) each end of every link to a scene it was made from or that was made from it
+  let links = 0;
+  try {
+    const sc = sceneById(sceneId), lf = linkFlags(layout, plan, levelOf?.get(0) ?? null);
+    // (a battle map published with no layout, from its image alone, keeps the ways through it had; the source is
+    // replaced whole, not merged into the last one)
+    const FD = globalThis.foundry?.data?.operators?.ForcedDeletion;
+    if (FD) await sc.update({ [`flags.${MOD}.source`]: new FD() });
+    await sc.update({ ...(layout || plan.kind !== "battle" ? { [`flags.${MOD}.entrances`]: lf.entrances } : {}), [`flags.${MOD}.source`]: lf.source });
+    await pruneLinks(sc);
+    const res = await linkScene(sceneById(sceneId));
+    links = res.links;
+    warnings.push(...res.notes);
+  } catch (e) { warnings.push(`The map's links to other scenes couldn't all be made (${e.message}).`); }
+
   onProgress(1, "Published");
-  return { sceneId, created, backup, thumb, labels: labels.length, title, notables, parts, overheads, layers, furniture, props, animals, mist, walls, roofs, heights, lights, stairs, zones, traps, stories, levels: levelOf ? levelOf.size : 1, rules: R.id, ruled, warnings };
+  return { sceneId, links, created, backup, thumb, labels: labels.length, title, notables, parts, overheads, layers, furniture, props, animals, mist, walls, roofs, heights, lights, stairs, zones, traps, stories, levels: levelOf ? levelOf.size : 1, rules: R.id, ruled, warnings };
 }
 
 /**
