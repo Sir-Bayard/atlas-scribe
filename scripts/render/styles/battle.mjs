@@ -21,6 +21,7 @@ import { tiersOf, shelfOf, edgeSpan, shiftRight, resample, waterBand, TERRAIN, C
 export { CASCADE, rampFlanks };
 import { fieldOf } from "../../core/layout/ground.mjs";
 import { TRUNK } from "../../core/layout/trunks.mjs";
+import { ARENA } from "../../core/layout/arena.mjs";
 import { firesOf } from "../../core/layout/paths.mjs";
 import { paintRoof } from "./textured.mjs";
 import { groundOf, levelAt, deckOf, SQUARES } from "../../core/height.mjs";
@@ -635,6 +636,7 @@ export function rolesFor(layout) {
     if (i.kind === "shell" && i.material !== "masonry") { roles.add(`wall.${i.material}`); if (i.walls.some((w) => w.type === "window")) roles.add("window.small"); }
     if (i.kind === "wall" && i.curtain) roles.add("surface.flagstone");
     if (i.kind === "interior" && i.roof) roles.add("surface.flagstone");
+    if (i.kind === "interior" && i.arena) for (const r of ["surface.flagstone", "floor.stone", "floor.wood", `stone.rough.${s}`, `surface.trodden.${s}`]) roles.add(r);
     if (i.kind === "dock" && Array.isArray(i.edge)) roles.add(i.material === "wood" ? "floor.wood" : "surface.flagstone");
     if (i.kind === "interior") {
       if (i.material !== "masonry") roles.add(`wall.${i.material}`);
@@ -1451,6 +1453,73 @@ function brushOf(ctx) {
     // (snow on the ledge and the rock in winter, none inside)
     if (s === "winter") soft((k) => { k.beginPath(); sub(k, band); for (const r of it.rooms.filter((x) => x.kind !== "ledge")) sub(k, r.poly); k.fill("evenodd"); }, "rgb(240,244,248)", { alpha: 0.5, box, noise: () => noiseMask("ledge-snow", 0.6, 0.5, 0.35) });
   }
+  /** An arena's walls of a level: thick masonry, a lighter top; portcullises as bars, doors as planks, cell doors barred. */
+  function arenaWalls(it, w0) {
+    const walls = it.walls.filter((w) => w.type === "wall");
+    const thick = (w) => (it.arena.level === 0 && w.outer ? 0.9 : w0);
+    fill((k) => { k.lineCap = "square"; for (const w of walls) { k.lineWidth = thick(w) * pp; k.beginPath(); k.moveTo(X(w.a[0]), Y(w.a[1])); k.lineTo(X(w.b[0]), Y(w.b[1])); k.stroke(); } }, "rgb(96,84,70)");
+    fill((k) => { k.lineCap = "square"; for (const w of walls) { k.lineWidth = thick(w) * 0.45 * pp; k.beginPath(); k.moveTo(X(w.a[0] - SHADOW[0] * 0.05), Y(w.a[1] - SHADOW[1] * 0.05)); k.lineTo(X(w.b[0] - SHADOW[0] * 0.05), Y(w.b[1] - SHADOW[1] * 0.05)); k.stroke(); } }, "rgb(176,162,138)");
+    for (const w of it.walls.filter((x) => x.type === "portcullis" || x.type === "cell")) {
+      const L = Math.hypot(w.b[0] - w.a[0], w.b[1] - w.a[1]), n = Math.max(3, Math.round(L / 0.25));
+      fill((k) => { k.lineWidth = 0.07 * pp; k.beginPath(); k.moveTo(X(w.a[0]), Y(w.a[1])); k.lineTo(X(w.b[0]), Y(w.b[1])); k.stroke(); k.lineWidth = 0.05 * pp; for (let i = 0; i <= n; i++) { const p = [w.a[0] + ((w.b[0] - w.a[0]) * i) / n, w.a[1] + ((w.b[1] - w.a[1]) * i) / n]; k.beginPath(); k.arc(X(p[0]), Y(p[1]), 0.06 * pp, 0, 2 * Math.PI); k.fill(); } }, "rgb(40,40,44)");
+    }
+    for (const w of it.walls.filter((x) => x.type === "door")) fill((k) => { k.lineWidth = 0.18 * pp; k.lineCap = "butt"; k.beginPath(); k.moveTo(X(w.a[0]), Y(w.a[1])); k.lineTo(X(w.b[0]), Y(w.b[1])); k.stroke(); }, "rgb(110,74,40)");
+  }
+  /**
+   * An arena's level: its stands (stone rows rising outward from the podium's parapet, aisles at the stairs, the
+   * openings the stairs come up through, the outer wall's top, the box with its cloth and braziers, the stands' shadow
+   * on the sand), or its undercroft (the corridor and cells in stone, barred doors, the lift).
+   */
+  function arenaFloor(it) {
+    const A = it.arena, box = boxAround([bboxOf(A.outer)], 2);
+    if (A.level === 1) {
+      const rows = it.rooms.filter((r) => r.kind === "stands");
+      for (const r of rows) fill((k) => { poly(k, r.poly); k.fill(); }, tex("floor.stone", 2));
+      for (const r of rows) fill((k) => { poly(k, r.poly); k.fill(); }, s === "winter" ? "rgb(200,196,190)" : "rgb(196,178,146)", 0.45);
+      // (the rows: an oval every step from the podium out, each lit along its front, the outer ones a shade lighter)
+      const n = Math.max(2, Math.floor((A.B - A.b) / ARENA.step));
+      const ring = (f) => A.podium.map((p, i) => [p[0] + (A.outer[i][0] - p[0]) * f, p[1] + (A.outer[i][1] - p[1]) * f]);
+      for (let k2 = 1; k2 < n; k2++) {
+        const f = k2 / n, rr = ring(f);
+        fill((k) => { k.lineWidth = 0.06 * pp; poly(k, rr); k.stroke(); }, "rgba(60,48,36,0.55)");
+        fill((k) => { k.lineWidth = 0.04 * pp; poly(k, rr.map(([x, y]) => [x - SHADOW[0] * 0.05, y - SHADOW[1] * 0.05])); k.stroke(); }, "rgba(240,226,196,0.4)");
+      }
+      soft((k) => { k.beginPath(); sub(k, A.outer); sub(k, ring(0.5)); k.fill("evenodd"); }, "rgb(255,246,226)", { blur: 0.8, alpha: 0.12, box });
+      // (aisles out from each stair's opening, the opening dark)
+      for (const st of items("stairs").filter((x) => x.arena && x.from === it.from && x.floors.includes(1))) {
+        const a = (st.rot * Math.PI) / 180, u = [Math.cos(a), Math.sin(a)];
+        fill((k) => { k.lineWidth = 1.1 * pp; k.lineCap = "butt"; k.beginPath(); k.moveTo(X(st.at[0] - u[0] * 3), Y(st.at[1] - u[1] * 3)); k.lineTo(X(st.at[0] + u[0] * 2), Y(st.at[1] + u[1] * 2)); k.stroke(); }, "rgba(226,212,182,0.55)");
+        fill((k) => { poly(k, st.box); k.fill(); }, "rgb(24,20,16)", 0.85);
+      }
+      // (the podium's parapet and the outer wall's top)
+      fill((k) => { k.lineWidth = 0.3 * pp; poly(k, A.podium); k.stroke(); }, "rgb(150,138,118)");
+      fill((k) => { k.lineWidth = 0.12 * pp; poly(k, A.podium); k.stroke(); }, "rgb(214,204,184)");
+      fill((k) => { k.lineWidth = 0.9 * pp; poly(k, A.outer); k.stroke(); }, "rgb(110,98,82)");
+      fill((k) => { k.lineWidth = 0.35 * pp; poly(k, A.outer.map(([x, y]) => [x - SHADOW[0] * 0.08, y - SHADOW[1] * 0.08])); k.stroke(); }, "rgb(186,172,148)");
+      // (the box: planks under a red cloth, its walls)
+      const bx = it.rooms.find((r) => r.kind === "box")?.poly;
+      if (bx) {
+        soft((k) => { poly(k, bx.map(([x, y]) => [x + SHADOW[0] * 0.5, y + SHADOW[1] * 0.5])); k.fill(); }, "rgb(10,12,18)", { blur: 0.3, alpha: 0.4, box: boxAround([bboxOf(bx)], 1) });
+        fill((k) => { poly(k, bx); k.fill(); }, tex("floor.wood", 4));
+        const c = bx.reduce((q, p) => [q[0] + p[0] / 4, q[1] + p[1] / 4], [0, 0]), sh = bx.map(([x, y]) => [c[0] + (x - c[0]) * 0.7, c[1] + (y - c[1]) * 0.6]);
+        fill((k) => { poly(k, sh); k.fill(); }, "rgb(122,28,32)", 0.75);
+        fill((k) => { k.lineWidth = 0.06 * pp; poly(k, sh); k.stroke(); }, "rgb(214,170,70)");
+      }
+      arenaWalls({ ...it, walls: it.walls.filter((w) => !w.outer) }, 0.3);
+      for (const w of it.walls.filter((x) => x.type === "rail" && bx && bx.some((p) => Math.hypot(p[0] - x.a[0], p[1] - x.a[1]) < 0.01))) fill((k) => { k.lineWidth = 0.2 * pp; k.beginPath(); k.moveTo(X(w.a[0]), Y(w.a[1])); k.lineTo(X(w.b[0]), Y(w.b[1])); k.stroke(); }, "rgb(214,204,184)");
+      if (s === "winter") for (const r of rows) soft((k) => { k.beginPath(); sub(k, r.poly); if (bx) sub(k, bx); k.fill("evenodd"); }, "rgb(240,244,248)", { alpha: 0.4, box, noise: () => noiseMask("stands-snow", 0.6, 0.5, 0.35) });
+      return;
+    }
+    // (the undercroft)
+    for (const r of it.rooms) fill((k) => { poly(k, r.poly); k.fill(); }, tex("floor.stone", r.kind === "corridor" ? 3 : 5));
+    for (const r of it.rooms.filter((x) => x.kind !== "corridor")) fill((k) => { poly(k, r.poly); k.fill(); }, "rgb(40,32,24)", 0.3);
+    arenaWalls(it, 0.35);
+    for (const st of items("stairs").filter((x) => x.arena && x.lift && x.from === it.from)) {
+      fill((k) => { poly(k, st.box); k.fill(); }, tex("floor.wood", 6));
+      fill((k) => { k.lineWidth = 0.08 * pp; poly(k, st.box); k.stroke(); }, "rgb(60,40,24)");
+      fill((k) => { for (const p of st.box) { k.beginPath(); k.arc(X(p[0]), Y(p[1]), 0.12 * pp, 0, 2 * Math.PI); k.fill(); } }, "rgb(50,50,54)");
+    }
+  }
   /**
    * A floor above or below the ground (1 and up, -1 a cellar) as a level of its own: empty but for the buildings with
    * that floor (a cellar dark rock all around), each with its floors, a shadow inside its walls and, from above, on
@@ -1474,6 +1543,7 @@ function brushOf(ctx) {
     // (a tree village's crowns under its bridges and platforms)
     if (f === 1) groveCrowns();
     for (const it of its) {
+      if (it.arena) { arenaFloor(it); continue; }
       if (it.grove) { groveFloor(it); continue; }
       if (it.ledge) { ledgeFloor(it); continue; }
       if (it.ship) { shipFloor(it, f); continue; }
@@ -1537,7 +1607,7 @@ function brushOf(ctx) {
     progress(1, f < 0 ? "Cellars" : "Upper floors");
   }
   return {
-    ctx, H, L, W, X, Y, art, bboxOf, boxAround, clipNear, seedN, curlStairs, curls, curtains, dark, drawnPieces, feet, fill, gb, hashHere, items, line, masonry, meets, noiseMask, paintFloor, poly, pp, progress, q, rectAt, s, segHit, shipHull, shipLadders, shipMasts, greatTrunk, snowCap, soft, strip, stripPath, stroke, sub, tex, towerWalls, wallTops, ways, wx1, wy1, x0, y0,
+    ctx, H, L, W, X, Y, art, bboxOf, boxAround, clipNear, seedN, curlStairs, curls, curtains, dark, drawnPieces, feet, fill, gb, hashHere, items, line, masonry, meets, noiseMask, paintFloor, poly, pp, progress, q, rectAt, s, segHit, shipHull, shipLadders, shipMasts, greatTrunk, arenaWalls, snowCap, soft, strip, stripPath, stroke, sub, tex, towerWalls, wallTops, ways, wx1, wy1, x0, y0,
     get g() { return g; },
     setG(v) { g = v; return v; },
   };
@@ -3045,7 +3115,8 @@ function buildingsPass(brush) {
   }
   // Interiors: each room's floor where it differs from the building's, a stage, and the walls between rooms (the
   // building's wall art, thinner, with gaps for doors). Furniture isn't painted: it lies over the map as tiles
-  const interiors = items("interior").filter((it) => !it.floor && meets(bboxOf(it.rooms.flatMap((r) => r.poly)), 1)).map((it) => {
+  // (an arena's ground is its own pass's)
+  const interiors = items("interior").filter((it) => !it.floor && !it.arena && meets(bboxOf(it.rooms.flatMap((r) => r.poly)), 1)).map((it) => {
     const b = feet.find(({ b }) => (b.group ?? b.id) === it.group)?.b;
     return { it, b, rot: b?.rot ?? 0, woodV: b ? Math.round(b.cx * 3 + b.cy) : 0 };
   });
@@ -3526,7 +3597,44 @@ function hazardPass(brush) {
   }
 }
 
-const PASSES = [groundPass, undergroundPass, reliefPass, wornPass, waterPass, farmsAndDocksPass, waysPass, fordsPass, hillsPass, dropsPass, hazardPass, ditchesPass, squaresPass, gardensPass, yardsPass, fountainsPass, wetPass, buildingsPass, shipPass, ruinPass, propsPass, perchPass, glowPass, roofsPass, gradePass];
+const PASSES = [groundPass, undergroundPass, reliefPass, wornPass, waterPass, farmsAndDocksPass, waysPass, fordsPass, hillsPass, dropsPass, hazardPass, ditchesPass, squaresPass, gardensPass, yardsPass, fountainsPass, wetPass, arenaPass, buildingsPass, shipPass, ruinPass, propsPass, perchPass, glowPass, roofsPass, gradePass];
+
+/**
+ * An arena on the ground: its paved square, the vaults under its stands in solid masonry, the sand inside the podium
+ * (raked, the stands' shadow on it, the lift's trapdoor), its gate passages and stair halls in stone, their walls.
+ */
+function arenaPass(brush) {
+  const { bboxOf, boxAround, fill, items, poly, soft, sub, tex, X, Y, pp, arenaWalls, noiseMask, s } = brush;
+  for (const it of items("interior").filter((x) => x.arena?.level === 0)) {
+    const A = it.arena, box = boxAround([bboxOf(A.outer)], 4);
+    const grow = (ring, d) => ring.map(([x, y]) => { const v = [x - A.c[0], y - A.c[1]], l = Math.hypot(...v) || 1; return [x + (v[0] / l) * d, y + (v[1] / l) * d]; });
+    const square = grow(A.outer, 3);
+    // (the square around it, paved, its edge softened into the ground)
+    soft((k) => { poly(k, square); k.fill(); }, "rgb(150,140,124)", { blur: 0.4, alpha: 0.5, box });
+    fill((k) => { poly(k, grow(A.outer, 2.6)); k.fill(); }, tex("surface.flagstone", 1));
+    // (the vaults under the stands: solid masonry seen from above, darker)
+    fill((k) => { poly(k, A.outer); k.fill(); }, tex(`stone.rough.${s}`, 4));
+    fill((k) => { poly(k, A.outer); k.fill(); }, "rgb(70,62,54)", 0.55);
+    soft((k) => { poly(k, A.outer); k.fill(); }, "rgb(40,34,30)", { alpha: 0.3, box, noise: () => noiseMask("vault-stone", 0.8, 0.5, 0.4) });
+    // (the sand: raked, a shade warmer toward the middle; the stands' shadow along it)
+    const sand = it.rooms.find((r) => r.kind === "sand").poly;
+    fill((k) => { poly(k, sand); k.fill(); }, tex(`surface.trodden.${s}`, 7));
+    fill((k) => { poly(k, sand); k.fill(); }, s === "winter" ? "rgb(222,220,214)" : "rgb(214,188,136)", 0.62);
+    soft((k) => { poly(k, sand); k.fill(); }, "rgb(176,144,96)", { alpha: 0.3, box, noise: () => noiseMask("sand-rake", 0.5, 0.5, 0.4) });
+    soft((k) => { poly(k, sand); k.fill(); }, "rgb(236,214,170)", { alpha: 0.25, box, noise: () => noiseMask("sand-light", 0.25, 0.55, 0.3) });
+    const g = brush.g;
+    g.save(); poly(g, sand); g.clip();
+    fill((k) => { k.lineWidth = 0.03 * pp; for (let f = 0.25; f < 1; f += 0.12) { poly(k, sand.map(([x, y]) => [A.c[0] + (x - A.c[0]) * f, A.c[1] + (y - A.c[1]) * f])); k.stroke(); } }, "rgba(120,96,60,0.25)");
+    soft((k) => { k.beginPath(); sub(k, sand.map(([x, y]) => [x + SHADOW[0] * 1.6, y + SHADOW[1] * 1.6])); sub(k, grow(sand, 6)); k.fill("evenodd"); }, "rgb(10,12,18)", { blur: 0.6, alpha: 0.35, box });
+    g.restore();
+    // (the passages and halls in stone)
+    for (const r of it.rooms.filter((x) => x.kind !== "sand")) { fill((k) => { poly(k, r.poly); k.fill(); }, tex("floor.stone", 2)); fill((k) => { poly(k, r.poly); k.fill(); }, "rgb(30,26,22)", 0.25); }
+    // (the lift's trapdoor in the sand)
+    for (const st of items("stairs").filter((x) => x.arena && x.lift && x.from === it.from)) { fill((k) => { poly(k, st.box); k.fill(); }, tex("floor.wood", 6)); fill((k) => { k.lineWidth = 0.08 * pp; poly(k, st.box); k.stroke(); }, "rgb(60,40,24)"); }
+    arenaWalls(it, 0.4);
+    if (s === "winter") soft((k) => { poly(k, square); k.fill(); }, "rgb(240,244,248)", { alpha: 0.35, box, noise: () => noiseMask("square-snow", 0.6, 0.5, 0.35) });
+  }
+}
 
 /**
  * A tree village and a cliff's dwellings on the ground: the dappled shade of the platforms, bridges and crowns above,

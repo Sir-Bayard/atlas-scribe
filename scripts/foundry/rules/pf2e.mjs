@@ -64,7 +64,7 @@ export const pf2e = {
     // decks below aren't, where they're all that level holds)
     const cellars = (layout?.items ?? []).filter((i) => i.kind === "interior" && i.floor === -1);
     if (levels?.has?.(-1) && W > 0 && H > 0 && !layout?.items?.some((i) => i.sublevel) && !(cellars.length && cellars.every((i) => i.ship))) out.push({
-      name: layout?.items?.some((i) => i.below === "sewer") ? "Sewers (Underground)" : "Cellar (Underground)", color: "#5a4a3a",
+      name: layout?.items?.some((i) => i.below === "sewer") ? "Sewers (Underground)" : layout?.items?.some((i) => i.arena?.level === -1) ? "Undercroft (Underground)" : "Cellar (Underground)", color: "#5a4a3a",
       shapes: [{ type: "rectangle", x: sceneX, y: sceneY, width: Math.round(W * pps), height: Math.round(H * pps), rotation: 0, hole: false }],
       visibility: CONST.REGION_VISIBILITY.LAYER, locked: true,
       behaviors: [environment(["underground"], "override")],

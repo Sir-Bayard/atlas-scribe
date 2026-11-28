@@ -830,6 +830,8 @@ export function floorNames(layout) {
   if (ints.some((i) => i.floor === -1 && i.below === "sewer")) names[-1] = "Sewers";
   else if (ints.some((i) => i.floor === -1) && ints.every((i) => i.floor !== -1 || i.crypt || i.below === "crypt")) names[-1] = "Crypt";
   for (const i of ints.filter((x) => x.attic && ints.every((j) => j.floor !== x.floor || j.attic))) names[i.floor] = "Attic";
+  // (an arena's stands and its undercroft)
+  if (ints.some((i) => i.arena)) { if (ints.every((i) => i.floor !== 1 || i.arena)) names[1] = "Stands"; if (ints.every((i) => i.floor !== -1 || i.arena)) names[-1] = "Undercroft"; }
   // (a tree village's platforms; a cliff's ledges, lowest to highest)
   if (ints.some((i) => i.floor === 1 && i.grove) && ints.every((i) => i.floor !== 1 || i.grove)) names[1] = "Platforms";
   const tiers = Math.max(0, ...ints.filter((i) => i.ledge).map((i) => i.ledge.tiers ?? 0));
@@ -877,6 +879,8 @@ export function battleWalls(layout, sceneX, sceneY, pps, plan) {
       else if (w.type === "trunk") out.push({ ...base, sound: S.NONE, flags: flags("trunk") });
       // (a window in a wall between rooms or in a room's own outer wall on a level: a hut's, a cliff room's)
       else if (w.type === "window") out.push({ ...base, sight: S.PROXIMITY, light: S.PROXIMITY, threshold: { sight: 2 * dist, light: 2 * dist, attenuation: true }, flags: flags("window") });
+      // (an arena's great gates and hall doors: heavy, the gates double)
+      else if (w.type === "door" && it.arena) out.push({ ...base, door: D.DOOR, doorSound: "woodHeavy", animation: swing(CORE_DOORS[0], Math.hypot(w.b[0] - w.a[0], w.b[1] - w.a[1]) > 2.4), flags: flags("door", doorGrid(it.thickness ?? 0.4)) });
       else if (w.type === "door") out.push({ ...base, door: D.DOOR, doorSound: "woodBasic", animation: swing(CORE_DOORS[0]), flags: flags("inner-door", doorGrid(it.thickness ?? 0.2)) });
       // (a gatehouse's portcullis: a door that stops movement when it's down but not sight, light or sound)
       else if (w.type === "portcullis") out.push({ ...base, sight: S.NONE, light: S.NONE, sound: S.NONE, door: D.DOOR, doorSound: "jailHeavy", flags: flags("portcullis") });
@@ -1077,13 +1081,15 @@ export function battleRoofs(layout, sceneX, sceneY, pps, plan) {
       _floors: [-1],
     });
   }
-  // (a sewer, a crypt's galleries: under the ground, out past every building, as dark as a cellar under one)
-  for (const it of (layout?.items ?? []).filter((i) => i.kind === "interior" && (i.below === "sewer" || i.below === "crypt") && i.rooms?.length)) out.push({
-    name: it.below === "sewer" ? "Sewer" : "Crypt",
+  // (a sewer, a crypt's galleries, an arena's undercroft: under the ground, out past every building, as dark as a
+  // cellar under one)
+  const under = (i) => i.below === "sewer" ? "Sewer" : i.below === "crypt" ? "Crypt" : "Undercroft";
+  for (const it of (layout?.items ?? []).filter((i) => i.kind === "interior" && (i.below === "sewer" || i.below === "crypt" || i.arena?.level === -1) && i.rooms?.length)) out.push({
+    name: under(it),
     color: "#3a2e22",
     shapes: it.rooms.map((r) => ({ type: "polygon", points: pts(r.poly), hole: false })),
     visibility: CONST.REGION_VISIBILITY.LAYER,
-    behaviors: [{ type: "adjustDarknessLevel", name: it.below === "sewer" ? "Sewer" : "Crypt", system: { mode: globalThis.CONFIG?.RegionBehavior?.dataModels?.adjustDarknessLevel?.MODES?.DARKEN ?? 2, modifier: Math.min(1, INDOOR_DARK + CELLAR_DARK) } }],
+    behaviors: [{ type: "adjustDarknessLevel", name: under(it), system: { mode: globalThis.CONFIG?.RegionBehavior?.dataModels?.adjustDarknessLevel?.MODES?.DARKEN ?? 2, modifier: Math.min(1, INDOOR_DARK + CELLAR_DARK) } }],
     locked: true,
     flags: { [MOD]: { built: plan, kind: "cellar" } },
     _floors: [it.floor ?? -1],
@@ -1147,11 +1153,11 @@ export function battleStairs(layout, sceneX, sceneY, pps, plan) {
     if (Array.isArray(st.levels)) floors.push(...st.levels);
     else for (let f = st.floors[0]; f <= st.floors[1]; f++) floors.push(f);
     return {
-      name: st.ladder ? "Ladder" : "Stairs",
+      name: st.ladder ? "Ladder" : st.lift ? "Lift" : "Stairs",
       color: "#c8a060",
       shapes: [{ type: "polygon", points: pts(st.box), hole: false }],
       visibility: CONST.REGION_VISIBILITY.LAYER,
-      behaviors: [{ type: "changeLevel", name: "Stairs", system: {} }],
+      behaviors: [{ type: "changeLevel", name: st.lift ? "Lift" : "Stairs", system: {} }],
       locked: true,
       flags: { [MOD]: { built: plan, kind: "stairs" } },
       _floors: floors,

@@ -87,6 +87,10 @@ export function battleTabHTML() {
       <p class="hint">Ledges along a cliff's face, one behind and above another, each a level of the scene, with rooms cut into the rock behind them: dwellings with fire pits, a granary, a shrine. Ladders climb from the canyon floor; a stair through the rock climbs from ledge to ledge.</p>
       <div class="as-qs-two">${select("tiers", "Tiers", "tiers", b.dwellings.tiers)}</div>
     </div>
+    <div data-site="arena" hidden>
+      <h4>Arena</h4>
+      <p class="hint">An oval of sand inside a podium wall, tiered stands rising around it with a box for its patron, two great gates with portcullises, stair halls up through the vaults to the stands, and below the sand an undercroft of pens and cells with a lift up to the sand. Its stands and its undercroft are levels of the scene. Its size sets how big it is.</p>
+    </div>
     <div data-site="tower" hidden>
       <h4>Tower</h4>
       <p class="hint">A stone tower of its own, each floor a level of the scene, one stair through them all: its rooms, its top and any cellar by what it's for. Its shape, a balcony, an outside stair and a fallen top come by the seed; describe a bridge to have a second tower beside it.</p>

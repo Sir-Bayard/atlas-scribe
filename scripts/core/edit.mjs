@@ -161,6 +161,10 @@ export const FIELD_TEXT = {
   "area.face": { hidden: true },
   "area.rock": { hidden: true },
   "area.tiers": { label: "Tiers", help: "Cliff dwellings: how many ledges, one behind and above another, each a level of the scene, as many as the cliff's rock has room for." },
+  // (an arena's stands; the points saying where its box and its stair down are)
+  "area.stands": { label: "Stands", help: "An arena: how deep its stands are from the sand's edge to the outer wall, in squares: five at least, for its stair halls, and as many as leave its sand three squares across." },
+  "area.boxAt": { hidden: true },
+  "area.downAt": { hidden: true },
   "area.track": { label: "Mine Works", help: "A dungeon laid from its graph, as a working mine: a gallery from its entrance out to the map's edge, open to daylight; a cart track from there along its main way to its goal, a spur to its ore store; ore carts; timber props across its galleries. Best with the Mine theme and wide corridors", more: true },
   "place.name": { label: "Name" },
   "place.seed": { label: "Its map's seed", help: "The seed Make This Town gives the place's own map; else one from the region's", more: true },

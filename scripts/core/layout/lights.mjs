@@ -182,7 +182,7 @@ export function lightsOf(items, seed, { size = null } = {}) {
     }
     // (no lanterns hung in a sewer or a crypt's galleries: they're dark but for what's brought; a tree village's
     // platforms and a cliff's ledges have their own)
-    if (onFloor && it.below !== "sewer" && it.below !== "crypt" && !it.grove && !it.ledge) for (const [q, rot] of floorLanterns(it, stairBoxes)) add("lantern-indoor", it.from ?? it.id, q, piece("lantern.wall", q[0], q[1], rot, r.int(8)));
+    if (onFloor && it.below !== "sewer" && it.below !== "crypt" && !it.grove && !it.ledge && !it.arena) for (const [q, rot] of floorLanterns(it, stairBoxes)) add("lantern-indoor", it.from ?? it.id, q, piece("lantern.wall", q[0], q[1], rot, r.int(8)));
   }
 
   onFloor = 0; onLedge = false;

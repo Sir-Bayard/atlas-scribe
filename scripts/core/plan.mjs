@@ -240,7 +240,7 @@ export const TYPES = {
   },
   area: {
     geometry: "shape",
-    classes: ["yard", "farmstead", "woods", "trodden", "fields", "park", "cemetery", "cave", "dungeon", "mountains", "hills", "marsh", "grove", "dwellings"],
+    classes: ["yard", "farmstead", "woods", "trodden", "fields", "park", "cemetery", "cave", "dungeon", "mountains", "hills", "marsh", "grove", "dwellings", "arena"],
     fields: {
       name: str(), // what the window and the outlines call it; else its id
       surface: { ...oneOf(SURFACES, null), only: ["yard"] },
@@ -277,6 +277,10 @@ export const TYPES = {
       face: { kind: "data", default: null, only: ["dwellings"] }, // the cliff's edge, two points along it
       rock: { kind: "data", default: null, only: ["dwellings"] }, // a point on the cliff's high ground, so which side of the face the rock is
       tiers: { ...num(2, { min: 1, max: 3, integer: true }), only: ["dwellings"] }, // how many ledges, one above another, each a level
+      // An arena (layout/arena.mjs): its shape an ellipse, the outer wall; the sand inside the stands
+      stands: { ...num(6, { min: 5, max: 12 }), only: ["arena"] }, // how deep its stands are, from the podium to the outer wall, in squares (5 holds a stair hall)
+      boxAt: { kind: "data", default: null, only: ["arena"] }, // a point on the side its box is on
+      downAt: { kind: "data", default: null, only: ["arena"] }, // a point at the end whose gate has the stair down to the undercroft
       track: { ...bool(false), only: ["dungeon"] }, // a graph mine's works (layout/mine.mjs): an adit out to the daylight, a cart track along its main way, timbers, ore carts
       system: { ...oneOf(["patchwork", "strips"], null), only: ["fields"] }, // a fields area's: enclosed fields or open strips; else picked from its seed
       fieldSize: num(null, { unit: "ft", min: 50, max: 5000, only: ["fields"] }), // a fields area's: about how big a field (patchwork) or furlong (strips) is

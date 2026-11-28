@@ -10,6 +10,7 @@ import { shipWorks } from "../ship.mjs";
 import { belowWorks } from "../below.mjs";
 import { groveWorks } from "../grove.mjs";
 import { dwellingWorks } from "../dwellings.mjs";
+import { arenaWorks } from "../arena.mjs";
 import { fordDetail } from "../crossings.mjs";
 import { flankZones, fallFlow, waterBand, ICE } from "../terrain.mjs";
 import { difference } from "../../lots/poly.mjs";
@@ -133,9 +134,11 @@ export function tidyUp(ctx) {
     towerWorks(items, W, H, plan.seed, notes);
     // (a ship: its decks, ladders and masts)
     shipWorks(items, W, H, plan.seed, notes);
-    // (a tree village's platforms, bridges and ladders; a cliff's dwellings on their ledges)
+    // (a tree village's platforms, bridges and ladders; a cliff's dwellings on their ledges; an arena's sand, stands and
+    // undercroft)
     for (const f of plan.features.filter((x) => x.type === "area" && x.class === "grove")) groveWorks(items, f, plan.seed, notes);
     for (const f of plan.features.filter((x) => x.type === "area" && x.class === "dwellings")) dwellingWorks(items, f, plan.seed, notes);
+    for (const f of plan.features.filter((x) => x.type === "area" && x.class === "arena")) arenaWorks(items, f, plan.seed, notes);
     // (a plan's own scattered rocks, logs and brush that the houses built since have come down on, Quick Start's on a
     // street say, left out: they'd lie on a house's floor)
     {

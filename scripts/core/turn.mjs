@@ -97,6 +97,9 @@ function moveFeature(f, t) {
   if (Array.isArray(f.perches)) g.perches = f.perches.map((p) => (Array.isArray(p) && p.length >= 2 ? [...t.point(p), ...p.slice(2)] : p));
   if (Array.isArray(f.face)) g.face = f.face.map((p) => (Array.isArray(p) && p.length >= 2 ? t.point(p) : p));
   if (Array.isArray(f.rock)) g.rock = t.point(f.rock);
+  // (an arena's box side and the end with its stair down)
+  if (Array.isArray(f.boxAt)) g.boxAt = t.point(f.boxAt);
+  if (Array.isArray(f.downAt)) g.downAt = t.point(f.downAt);
   if (Array.isArray(f.buildings)) g.buildings = f.buildings.map((b) => (b && typeof b === "object" ? moveFeature(b, t) : b));
   return g;
 }

@@ -63,13 +63,16 @@ export function walkGrid(items, size) {
   const deep = new Set(deepSquares(heightRegions({ items, size: { squares: size } }), W, H).map(([x, y]) => y * W + x));
   const rocks = items.filter((i) => i.kind === "rock"), holes = rocks.flatMap((r) => r.holes ?? []);
   const closed = items.filter((i) => i.kind === "shell" && i.closed && onGround(i));
+  // (an arena's vaults under its stands: solid but for its gate passages and stair halls)
+  const vaults = items.filter((i) => i.kind === "interior" && i.arena?.level === 0 && Array.isArray(i.arena.outer));
+  const inVault = (c) => vaults.some((v) => inRing(c, v.arena.outer) && !v.rooms.some((r) => inRing(c, r.poly)));
   // (a ship's hull outside its rail: its planking's edge, not a place to stand, but where its gangplank crosses)
   const hulls = items.filter((i) => i.kind === "shell" && i.ship && Array.isArray(i.foot) && Array.isArray(i.ring));
   const planks = items.filter((i) => i.kind === "building" && Array.isArray(i.gangplank)).map((i) => i.gangplank);
   const open = new Uint8Array(W * H);
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
     const c = [x + 0.5, y + 0.5];
-    open[y * W + x] = deep.has(y * W + x) || (rocks.length && !holes.some((h) => inRing(c, h))) || closed.some((s) => inRing(c, s.ring)) || hulls.some((s) => inRing(c, s.foot) && !inRing(c, s.ring)) && !planks.some((p) => inRing(c, p)) ? 0 : 1;
+    open[y * W + x] = deep.has(y * W + x) || (rocks.length && !holes.some((h) => inRing(c, h))) || closed.some((s) => inRing(c, s.ring)) || inVault(c) || hulls.some((s) => inRing(c, s.foot) && !inRing(c, s.ring)) && !planks.some((p) => inRing(c, p)) ? 0 : 1;
   }
   const stopped = (x, y, nx, ny) => {
     const a = [x + OFF[0], y + OFF[1]], b = [nx + OFF[0], ny + OFF[1]];
