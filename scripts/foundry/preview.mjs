@@ -19,6 +19,7 @@ import { BATTLE, toolFor, snapFor, battleState, placeBox } from "./drawing.mjs";
 import { roleLabel } from "./art-browser.mjs";
 import { NO_ART } from "./art/index.mjs";
 import { briefPlan } from "../core/brief.mjs";
+import { setPlans } from "../core/sets.mjs";
 import { offsetLine, lowSign, cliffWidth } from "../core/cliffs.mjs";
 import { zoomSize, ZOOMS } from "../core/zoom.mjs";
 import { titleCase } from "../core/titles.mjs";
@@ -28,7 +29,7 @@ import { regionPlan } from "../core/quick-region.mjs";
 import { landPlan } from "../core/quick-land.mjs";
 import { townFromPlace } from "../core/place-town.mjs";
 import { storedNameSets } from "./name-sets.mjs";
-import { quickDialog, openDialog, importDialog, confirmSaveOver, confirmDrop, confirmDraft, summaryDialog } from "./plan-files-ui.mjs";
+import { quickDialog, openDialog, importDialog, confirmSaveOver, confirmSetOver, confirmDrop, confirmDraft, summaryDialog } from "./plan-files-ui.mjs";
 import { rememberWindow } from "../kit/window-memory.mjs";
 import { keyboardWindow } from "../kit/keyboard.mjs";
 import { storage } from "../kit/storage.mjs";
@@ -564,7 +565,7 @@ export class AtlasScribeApp extends Base {
         </div>
         <div class="as-pv-tools as-pv-scene">
           <button type="button" data-action="asScene" class="as-primary" ${this.#working ? "disabled" : ""} data-tooltip-text="${scene ? "Draw the map and update the scene made from this plan (backed up as the Scene Backups setting says)" : "Draw the map and make it a scene"}"><i class="fa-solid fa-image"></i> ${this.#publishing ? "Painting..." : scene ? "Update Scene" : "Make Scene"}</button>
-          ${this.#publishing ? `<button type="button" data-action="asCancel" data-tooltip-text="Stop painting (no scene is made or changed)"><i class="fa-solid fa-xmark"></i> Cancel</button>` : ""}
+          ${this.#publishing ? `<button type="button" data-action="asCancel" data-tooltip-text="${this.#makingSet ? "Stop making the set (the scenes made so far stay)" : "Stop painting (no scene is made or changed)"}"><i class="fa-solid fa-xmark"></i> Cancel</button>` : ""}
           ${scene && !this.#publishing ? `<button type="button" data-action="asView" data-tooltip-text="Go to the scene"><i class="fa-solid fa-eye"></i></button>` : ""}
           ${scene && !this.#publishing && scene.walls.some((w) => w.flags?.[MOD]?.kind === "shifting-door") ? `<button type="button" data-action="asShift" data-tooltip-text="Swap the maze's shifting doors on its scene: the shut group opens, the other shuts"><i class="fa-solid fa-shuffle"></i> Shift the Maze</button>` : ""}
           ${scene && !this.#publishing && scene.regions.some((r) => r.flags?.[MOD]?.trap) ? `<button type="button" data-action="asResetTraps" data-tooltip-text="Set the scene's traps again: each that went off works once more"><i class="fa-solid fa-rotate-left"></i> Reset Traps</button>` : ""}
@@ -2098,6 +2099,11 @@ export class AtlasScribeApp extends Base {
       }
       return;
     }
+    // A set of maps along a road (chunk 27B): every plan made and saved and every scene made at once, the first opened
+    if (chosen.battle && chosen.set > 1) {
+      if (!(await this.#mayReplace(before))) return;
+      return this.#makeSet(chosen.battle, chosen.set);
+    }
     // A battle map: its plan from the brief, into the window (not saved until Save)
     if (chosen.battle) {
       if (!(await this.#mayReplace(before))) return;
@@ -2141,6 +2147,50 @@ export class AtlasScribeApp extends Base {
     } catch (e) {
       note.error(e.message);
     }
+  }
+
+  /**
+   * A set of maps along a road (core/sets.mjs): each plan saved and made a scene in turn, in a scene folder of the
+   * set's name, so each links to the one before it as it's made; then the first opens here. A map that can't be made
+   * stops the set, said, the scenes made so far kept.
+   */
+  /** Whether the scenes being made are a set's. */
+  #makingSet = false;
+
+  async #makeSet(brief, count) {
+    let made;
+    try { made = setPlans(brief, count); } catch (e) { return note.error(e.message); }
+    if (made.error) return note.error(`AtlasScribe: ${made.error}`);
+    // (a set made before with the same seed has the same plan files: asked about once, not overwritten unasked)
+    const there = [];
+    for (const plan of made.plans) if (await this.#host.plans.exists(this.#host.plans.fileFor(plan.id)).catch(() => false)) there.push(plan);
+    if (there.length && !(await confirmSetOver(made.name, there.length))) return;
+    for (const n of made.notes ?? []) note.info(`AtlasScribe: ${n}`);
+    const folder = await Folder.create({ name: made.name, type: "Scene" }).catch(() => null);
+    this.#publishing = this.#makingSet = true;
+    this.render();
+    let done = 0, firstPath = null, pinsOnly = 0;
+    try {
+      for (const plan of made.plans) {
+        note.info(`AtlasScribe: making ${plan.name} (${done + 1} of ${made.plans.length}).`);
+        const path = await this.#host.plans.save(plan);
+        if (!done) firstPath = path;
+        const res = await this.#host.publish(plan, { scene: null });
+        const sc = game.scenes.get(res?.scene?.sceneId);
+        if (sc && folder) await sc.update({ folder: folder.id });
+        for (const w of res?.warnings ?? []) note.warn(`AtlasScribe: ${plan.name}: ${w}`);
+        if ((res?.warnings ?? []).some((w) => /pins only/.test(w))) pinsOnly++;
+        done++;
+      }
+      note.info(`AtlasScribe: made the set ${made.name}: ${done} scenes in its folder, each linked to the next where the road runs off its east edge${pinsOnly ? ` (${pinsOnly} by the GM's pins only, as said)` : ""}.`);
+    } catch (e) {
+      if (!e.canceled) note.error(`AtlasScribe: ${made.plans[done]?.name ?? "A map"} couldn't be made (${e.message ?? e}); the set stops at ${done} of ${made.plans.length} scenes.`, { permanent: true });
+      else note.info(`AtlasScribe: stopped making the set at ${done} of ${made.plans.length} scenes${e.result?.path ? `; the next map's picture had already been saved, to ${e.result.path}` : ""}. The plans made are saved.`);
+    } finally {
+      this.#publishing = this.#makingSet = false;
+    }
+    // (the first opens as saved, its file the one just written)
+    if (this.rendered && made.plans[0]) await this.show(made.plans[0], null, { path: firstPath, saved: !!firstPath });
   }
 
   /** Open a plan saved in this world. */

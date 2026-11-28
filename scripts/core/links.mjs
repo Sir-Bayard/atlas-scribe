@@ -64,8 +64,32 @@ export function entrancesOf(layout) {
       out.push({ key: `${i.from}/entrance`, kind: "entrance", name: "Entrance", at: middle(poly), poly, floor: 0, walk: true, ...(items.some((t) => t.kind === "track" && t.from === i.from) ? { mine: true } : {}) });
     }
   }
-  // (the way out of a place under the ground first: a mine's adit before its entrance room)
-  return out.sort((a, b) => (a.kind === "entrance") - (b.kind === "entrance"));
+  // (a battle map's main road where it runs off the map: the ground just inside each edge it crosses, as wide as the
+  // road, its key and kind "road-" and the side, a set's maps linked by them)
+  const [W, H] = layout?.size?.squares ?? [0, 0], road = items.find((i) => i.kind === "way" && i.id === "road" && Array.isArray(i.path) && i.path.length >= 2);
+  if (road && W && H) for (const end of [road.path[0], road.path.at(-1)]) {
+    const side = end[0] < 0 ? "w" : end[0] > W ? "e" : end[1] < 0 ? "n" : end[1] > H ? "s" : null;
+    if (!side) continue;
+    // (where the road crosses that edge, by the run along the path from its end)
+    const at = crossing(road.path, side, W, H, end === road.path[0]);
+    if (!at) continue;
+    const d = { w: [1, 0], e: [-1, 0], n: [0, 1], s: [0, -1] }[side], c = [at[0] + d[0] * LINK.mouth / 2, at[1] + d[1] * LINK.mouth / 2];
+    out.push({ key: `road-${side}`, kind: `road-${side}`, name: "The Road", at: c.map(r3), poly: boxAt(c, d, LINK.mouth, (road.width ?? 3) + 1), floor: 0, walk: true, edge: true });
+  }
+  // (the way out of a place under the ground first: a mine's adit before its entrance room; a road's ends last)
+  const rank = (e) => (e.edge ? 2 : e.kind === "entrance" ? 1 : 0);
+  return out.sort((a, b) => rank(a) - rank(b));
+}
+
+/** Where a path first crosses one edge of a W by H map, walking from its start (or its end): [x, y], or null. */
+function crossing(path, side, W, H, fromStart) {
+  const pts = fromStart ? path : [...path].reverse();
+  const v = (p) => (side === "w" ? p[0] : side === "e" ? W - p[0] : side === "n" ? p[1] : H - p[1]);
+  for (let k = 1; k < pts.length; k++) {
+    const a = pts[k - 1], b = pts[k], va = v(a), vb = v(b);
+    if (va <= 0 && vb > 0) { const t = -va / (vb - va); return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]; }
+  }
+  return null;
 }
 
 /**
@@ -123,7 +147,8 @@ const BEHIND = {
  */
 export function behindPlan(plan, layout, key = null) {
   // (a key: a way through's own, or a cave's or a dungeon's area, whose first way out is taken)
-  const all = entrancesOf(layout), e = key ? all.find((x) => x.key === key) ?? all.find((x) => x.key.startsWith(`${key}/`)) : all[0];
+  // (only ways into another place: a road's ends lead on to a set's next map, not behind)
+  const all = entrancesOf(layout).filter((x) => BEHIND[x.kind]), e = key ? all.find((x) => x.key === key) ?? all.find((x) => x.key.startsWith(`${key}/`)) : all[0];
   if (!e) return { error: key ? `"${key}" isn't a way into another place on this map.` : "This map has no way into another place: a way down (Draw, Ground), a cave's mouth, a mine's adit or a dungeon's entrance." };
   // (a mine with no adit: the ground outside it has an adit all the same)
   const B = BEHIND[e.kind === "entrance" && e.mine ? "mine" : e.kind], b0 = plan.brief ?? {};

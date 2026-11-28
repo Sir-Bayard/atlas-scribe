@@ -3,6 +3,7 @@
  * writing over a plan, dropping unsaved changes or bringing back a draft. Each resolves to what was chosen (null when
  * the dialog was closed or canceled); the window does the rest.
  */
+import { SET_SITES } from "../core/sets.mjs";
 import { battleTabHTML, wireBattleTab, briefFromForm } from "./quick-battle.mjs";
 import { settlementTabHTML, wireSettlementTab } from "./quick-settlement.mjs";
 import { windowKeys } from "../kit/keyboard.mjs";
@@ -79,7 +80,9 @@ export async function quickDialog({ tab = "settlement", seed, fill = null, onTab
           return { ...settlementTab?.options(), name: name.value, seed: s.value, ...(follow ? { directions: fill.directions } : {}) };
         }
         battleTab?.flush();
-        return { battle: briefFromForm(button.form, Number(button.form.elements.seed.value) || seed) };
+        // (a set of maps along a road, chunk 27B: its count, when the site can have one)
+        const brief = briefFromForm(button.form, Number(button.form.elements.seed.value) || seed), count = Number(button.form.elements["b-set"]?.value) || 1;
+        return { battle: brief, ...(count > 1 && SET_SITES.includes(brief.site) ? { set: count } : {}) };
       } },
       { action: "cancel", label: "Cancel" },
     ],
@@ -194,6 +197,11 @@ export async function importDialog() {
 }
 
 /** Whether to save over another plan's file. */
+/** Whether to save a set's plans over plans of the same names already saved. */
+export function confirmSetOver(name, n) {
+  return Dialog().confirm({ window: { title: "AtlasScribe: Save Over Plans" }, content: `<p>${n === 1 ? "A plan" : `${n} plans`} of the set ${esc(name)} ${n === 1 ? "is" : "are"} already saved (a set made before with the same seed). Make the set again, saving over ${n === 1 ? "it" : "them"} and making new scenes?</p>`, rejectClose: false });
+}
+
 export function confirmSaveOver(file) {
   return Dialog().confirm({ window: { title: "AtlasScribe: Save Over a Plan" }, content: `<p>A plan is already saved as ${esc(file)}. Save this one over it?</p>`, rejectClose: false });
 }

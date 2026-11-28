@@ -125,7 +125,8 @@ export async function linkScene(scene) {
       const region = (s, o, end) => ({ name: end.name || "Way Through", color: "#2e86c1", shapes: [{ type: "polygon", points: end.poly.flatMap((p) => px(s, p)), hole: false }], visibility: CONST.REGION_VISIBILITY.LAYER ?? 0, behaviors: [], locked: true, ...(end.level ? { levels: [end.level] } : {}), flags: { [MOD]: { link: { to: o.id } } } });
       const [ra] = await a.scene.createEmbeddedDocuments("Region", [region(a.scene, b.scene, a.end)]);
       const [rb] = await b.scene.createEmbeddedDocuments("Region", [region(b.scene, a.scene, b.end)]);
-      const go = (o) => ({ type: "teleportToken", name: `To ${o.name}`, system: { destinations: [], placement: "center", snap: true, choice: true } });
+      // (along a road, where across it a token steps in is where it comes out, so a party arrives as it walked)
+      const go = (o) => ({ type: "teleportToken", name: `To ${o.name}`, system: { destinations: [], placement: String(a.end.kind ?? "").startsWith("road-") ? "relative" : "center", snap: true, choice: true } });
       await ra.createEmbeddedDocuments("RegionBehavior", [{ ...go(b.scene), system: { ...go(b.scene).system, destinations: [rb.uuid] } }]);
       await rb.createEmbeddedDocuments("RegionBehavior", [{ ...go(a.scene), system: { ...go(a.scene).system, destinations: [ra.uuid] } }]);
     } else if (walk && a.end.walk !== b.end.walk) notes.push(`${a.scene.name} and ${b.scene.name} are linked by the GM's pins only: ${a.end.walk ? b.scene.name : a.scene.name} has no way through back.`);
