@@ -93,6 +93,10 @@ function moveFeature(f, t) {
     if (f.gangway === "port" || f.gangway === "starboard") g.gangway = f.gangway === "port" ? "starboard" : "port";
   }
   if (typeof f.angle === "number" && Number.isFinite(f.angle)) g.angle = norm(t.mirror ? 180 - f.angle + 90 * t.q : f.angle + 90 * t.q);
+  // (a tree village's great trees, and a cliff's face and a point on its rock, for its dwellings)
+  if (Array.isArray(f.perches)) g.perches = f.perches.map((p) => (Array.isArray(p) && p.length >= 2 ? [...t.point(p), ...p.slice(2)] : p));
+  if (Array.isArray(f.face)) g.face = f.face.map((p) => (Array.isArray(p) && p.length >= 2 ? t.point(p) : p));
+  if (Array.isArray(f.rock)) g.rock = t.point(f.rock);
   if (Array.isArray(f.buildings)) g.buildings = f.buildings.map((b) => (b && typeof b === "object" ? moveFeature(b, t) : b));
   return g;
 }

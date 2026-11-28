@@ -44,6 +44,8 @@ function barriers(items) {
     if (i.kind === "cliff" && Array.isArray(i.path)) line(i.path);
     // (a tree's trunk, large or small: both stop movement on the scene)
     if (i.kind === "tree" && i.trunk) { const r = trunkRing(i); line([...r, r[0]]); }
+    // (a tree village's great trunk likewise)
+    if (i.kind === "greattree" && Number.isFinite(i.r)) { const r = Array.from({ length: 8 }, (_, k) => [i.x + Math.cos(((k + 0.5) / 8) * 2 * Math.PI) * i.r, i.y + Math.sin(((k + 0.5) / 8) * 2 * Math.PI) * i.r]); line([...r, r[0]]); }
   }
   return segs;
 }

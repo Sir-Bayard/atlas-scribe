@@ -54,6 +54,7 @@ export function wornPaths(items, W, H) {
   const shells = items.filter((i) => i.kind === "shell" && ((i.floor ?? 0) === 0 || !!i.ship) && Array.isArray(i.ring) && i.ring.length >= 3);
   for (const s of shells) mark(boxOf(s.ring, 0.3), (p) => pointInPolygon(p, s.ring) || distanceToPath(p, [...s.ring, s.ring[0]]) < 0.2, Infinity);
   for (const t of items.filter((i) => i.kind === "tree" && i.trunk)) { const ring = trunkRing(t); mark(boxOf(ring, 0.3), (p) => Math.hypot(p[0] - t.x, p[1] - t.y) < t.trunk.r + 0.15, Infinity); }
+  for (const t of items.filter((i) => i.kind === "greattree" && Number.isFinite(i.r))) mark([t.x - t.r - 0.5, t.y - t.r - 0.5, t.x + t.r + 0.5, t.y + t.r + 0.5], (p) => Math.hypot(p[0] - t.x, p[1] - t.y) < t.r + 0.15, Infinity);
   // (and the walls and fences that stop a walker on the scene, as the play check has them: a hedge or garden wall
   // is stepped over)
   for (const w of items.filter((i) => Array.isArray(i.path) && i.path.length >= 2 && ((i.kind === "wall" && (["stone", "palisade"].includes(i.class) || i.curtain || (i.height ?? 0) >= 1)) || (i.kind === "boundary" && i.class === "fence"))))

@@ -228,7 +228,7 @@ export function fixedFeatures(ctx) {
           const made = layRelief(f, streamFor(f.id), { sq });
           items.push(...made.items);
           for (const poly of made.reserve) { space.reserved.push(poly); space.zones.push(poly); }
-        } else if (f.class !== "farmstead" && f.class !== "woods" && f.class !== "fields" && f.class !== "cave" && f.class !== "dungeon" && !NOT_DRAWN_YET.area.includes(f.class)) {
+        } else if (f.class !== "farmstead" && f.class !== "woods" && f.class !== "fields" && f.class !== "cave" && f.class !== "dungeon" && f.class !== "grove" && f.class !== "dwellings" && !NOT_DRAWN_YET.area.includes(f.class)) {
           notes.push({ level: "warning", id: f.id, message: `"${f.id}": areas of class "${f.class}" aren't drawn yet.` }); // (the checker already says so for a class not drawn yet)
         }
         break;

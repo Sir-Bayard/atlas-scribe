@@ -240,7 +240,7 @@ export const TYPES = {
   },
   area: {
     geometry: "shape",
-    classes: ["yard", "farmstead", "woods", "trodden", "fields", "park", "cemetery", "cave", "dungeon", "mountains", "hills", "marsh"],
+    classes: ["yard", "farmstead", "woods", "trodden", "fields", "park", "cemetery", "cave", "dungeon", "mountains", "hills", "marsh", "grove", "dwellings"],
     fields: {
       name: str(), // what the window and the outlines call it; else its id
       surface: { ...oneOf(SURFACES, null), only: ["yard"] },
@@ -272,6 +272,11 @@ export const TYPES = {
       setPieces: { ...oneOf(["none", "one", "two"], "none"), only: ["dungeon"] }, // a designed dungeon's set pieces (layout/setpieces.mjs): a lever opening a far door, a vault door opened by two levers, a two-way portal pair
       tells: { ...oneOf(["faint", "shown", "none"], "faint"), only: ["dungeon"] }, // the marks painted near its traps: faint, shown plainly, or none
       wear: { ...oneOf(["some", "none"], "some"), only: ["cave", "dungeon"] }, // cracks, rubble, moss and puddles on the floor
+      perches: { kind: "data", default: null, only: ["grove"] }, // a tree village's great trees (layout/grove.mjs): [x, y, trunk radius, platform radius, hut 1 or 0] each, a platform around each trunk a level up, rope bridges between, ladders up
+      // A cliff's dwellings (layout/dwellings.mjs): ledges along its face, rooms cut into the rock behind, each tier a level
+      face: { kind: "data", default: null, only: ["dwellings"] }, // the cliff's edge, two points along it
+      rock: { kind: "data", default: null, only: ["dwellings"] }, // a point on the cliff's high ground, so which side of the face the rock is
+      tiers: { ...num(2, { min: 1, max: 3, integer: true }), only: ["dwellings"] }, // how many ledges, one above another, each a level
       track: { ...bool(false), only: ["dungeon"] }, // a graph mine's works (layout/mine.mjs): an adit out to the daylight, a cart track along its main way, timbers, ore carts
       system: { ...oneOf(["patchwork", "strips"], null), only: ["fields"] }, // a fields area's: enclosed fields or open strips; else picked from its seed
       fieldSize: num(null, { unit: "ft", min: 50, max: 5000, only: ["fields"] }), // a fields area's: about how big a field (patchwork) or furlong (strips) is

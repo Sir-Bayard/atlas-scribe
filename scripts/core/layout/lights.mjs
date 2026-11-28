@@ -151,8 +151,8 @@ export function lightsOf(items, seed, { size = null } = {}) {
   const out = [];
   const ground = (p) => levelAt(items, p);
   // (a light on a floor above or below the ground: its floor, and its elevation that floor's)
-  let onFloor = 0;
-  const add = (cls, from, at, prop = null, id = null) => out.push({ kind: "light", id: id ?? `${from}/light${out.length + 1}`, from, class: cls, at: [r3(at[0]), r3(at[1])], elevation: ground(at) + onFloor * FLOOR_FT, ...(onFloor ? { floor: onFloor } : {}), prop: prop && onFloor ? { ...prop, floor: onFloor } : prop });
+  let onFloor = 0, onLedge = false;
+  const add = (cls, from, at, prop = null, id = null) => out.push({ kind: "light", id: id ?? `${from}/light${out.length + 1}`, from, class: cls, at: [r3(at[0]), r3(at[1])], elevation: (onLedge ? 0 : ground(at)) + onFloor * FLOOR_FT, ...(onFloor ? { floor: onFloor } : {}), prop: prop && onFloor ? { ...prop, floor: onFloor } : prop });
   const piece = (f, x, y, rot, variant) => ({ f, x: r3(x), y: r3(y), rot: r3(rot), variant });
   const onMap = (q) => !Array.isArray(size) || (q[0] > 0.5 && q[1] > 0.5 && q[0] < size[0] - 0.5 && q[1] < size[1] - 0.5);
   const feet = items.filter((i) => i.kind === "building").map((b) => footprint(b));
@@ -164,6 +164,8 @@ export function lightsOf(items, seed, { size = null } = {}) {
   // Indoor fires and candles
   for (const it of items.filter((i) => i.kind === "interior")) {
     onFloor = it.floor ?? 0;
+    // (a cliff's ledge stands over its high ground in the plan, but its level is its floor's height from the canyon)
+    onLedge = !!it.ledge;
     for (const p of it.furniture ?? []) {
       if (FIRES[p.f]) add(FIRES[p.f], it.from ?? it.id, [p.x, p.y]);
       const a = ((p.rot ?? 0) * Math.PI) / 180, c = Math.cos(a), s = Math.sin(a);
@@ -178,11 +180,12 @@ export function lightsOf(items, seed, { size = null } = {}) {
         add("lamp", it.from ?? it.id, q, piece("lamp.table", q[0], q[1], 0, r.int(8)));
       }
     }
-    // (no lanterns hung in a sewer or a crypt's galleries: they're dark but for what's brought)
-    if (onFloor && it.below !== "sewer" && it.below !== "crypt") for (const [q, rot] of floorLanterns(it, stairBoxes)) add("lantern-indoor", it.from ?? it.id, q, piece("lantern.wall", q[0], q[1], rot, r.int(8)));
+    // (no lanterns hung in a sewer or a crypt's galleries: they're dark but for what's brought; a tree village's
+    // platforms and a cliff's ledges have their own)
+    if (onFloor && it.below !== "sewer" && it.below !== "crypt" && !it.grove && !it.ledge) for (const [q, rot] of floorLanterns(it, stairBoxes)) add("lantern-indoor", it.from ?? it.id, q, piece("lantern.wall", q[0], q[1], rot, r.int(8)));
   }
 
-  onFloor = 0;
+  onFloor = 0; onLedge = false;
   // Door lanterns: beside the street door of a building that serves the street, on its outer face
   const ways = items.filter((i) => i.kind === "way" && Array.isArray(i.path) && i.path.length >= 2 && !i.faint);
   const squares = items.filter((i) => i.kind === "surface" && SQUARES.has(i.class) && Array.isArray(i.poly) && i.poly.length >= 3);

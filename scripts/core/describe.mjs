@@ -47,6 +47,9 @@ const SHIP_WORDS = {
   galley: ["war galley", "galley", "longship", "trireme", "bireme"],
 };
 const SHIP_ANY = ["ship", "ships", "boat deck"];
+/** A tree village's words, and cliff dwellings'. */
+const GROVE_WORDS = ["tree village", "treetop village", "tree-top village", "treehouses", "tree houses", "tree platforms", "platforms in the trees", "village in the trees", "canopy village", "village in the canopy"];
+const CLIFF_WORDS = ["cliff dwellings", "cliff dwelling", "cliff houses", "cliff village", "cliffside village", "cliff-side village", "dwellings in the cliff", "dwellings cut into the cliff", "rooms cut into the cliff", "pueblo"];
 const SHIP_SETTING = { docked: ["docked", "at the docks", "at the dock", "in the harbor", "in harbor", "in port", "moored", "at a quay", "at the quay", "by the quay", "alongside a quay", "tied up"], sea: ["at sea", "on the open sea", "open sea", "on the sea", "under sail", "sailing", "on the waves", "adrift", "at anchor"] };
 const TOWER_SHAPES = { round: ["round tower", "round", "circular", "cylindrical"], square: ["square tower", "square", "four-sided"], many: ["octagonal", "hexagonal", "eight-sided", "six-sided", "many-sided", "polygonal"] };
 /** A castle's size from its own word, when no size is said: a fort small, a fortress or great castle large. */
@@ -190,6 +193,8 @@ export function readDescription(text = "") {
   const mineBare = (m) => /\b(?:a|an|the|my|our|his|her|their|old|abandoned|disused|deep|flooded|haunted|collapsed|worked-out|dwarven|silver|gold|iron|copper|coal|salt|gem|tin|ore|crystal|forgotten|ruined|lost)\s+$/.test(lower.slice(Math.max(0, m.at - 14), m.at));
   const mineAt = Math.min(...[...MINE_WORDS.flatMap((w) => said(w)), ...said("mine").filter(mineBare)].filter((m) => !mineFig(m)).map((m) => m.at));
   const wildAt = Math.min(...SITE_WORDS.wilderness.flatMap((w) => find(w)).map((m) => m.at));
+  const groveAt = Math.min(...GROVE_WORDS.flatMap((w) => said(w)).map((m) => m.at)), cliffAt = Math.min(...CLIFF_WORDS.flatMap((w) => said(w)).map((m) => m.at));
+  const useAt = Math.min(...useHits.map((m) => m.at));
   const isTower = !isShip && !castle && !camp && !streetish && !otherUse && !mentions(SITE_WORDS.wilderness) && (towerUse && towerUse !== "watch" || ((towerUse === "watch" || mentions(["tower", "lookout"])) && towerCue));
   if (below(SITE_WORDS.dungeon) || maze) { brief.site = "dungeon"; mark(SITE_WORDS.dungeon); }
   else if (below(SITE_WORDS.cave)) { brief.site = "cave"; mark(SITE_WORDS.cave); }
@@ -197,6 +202,11 @@ export function readDescription(text = "") {
   else if (Number.isFinite(mineAt) && mineAt < shipAt && mineAt < wildAt && !use && !streetish && !camp) { brief.site = "mine"; mark([...MINE_WORDS, "mine", "abandoned", "disused", "worked-out", "deep", "flooded", "haunted", "collapsed"]); }
   else if (isShip) { brief.site = "ship"; mark([...Object.values(SHIP_WORDS).flat(), ...SHIP_ANY]); }
   else if (isTower) { brief.site = "tower"; mark([...Object.values(TOWER_WORDS).flat(), ...WORDS.use.watchtower]); }
+  // (a tree village or cliff dwellings after a ship and a tower: "a ship docked at a cliff village" is a ship's map)
+  // (said before any building's use: "a tree village with a lookout tower" is the village, "an inn by the cliff
+  // dwellings" the inn)
+  else if (Number.isFinite(groveAt) && groveAt < useAt && !streetish && !camp) { brief.site = "grove"; mark([...GROVE_WORDS, "rope bridges", "rope bridge"]); }
+  else if (Number.isFinite(cliffAt) && cliffAt < useAt && !streetish && !camp) { brief.site = "cliffs"; mark([...CLIFF_WORDS, "canyon", "ledges"]); }
   else if (camp) { brief.site = "camp"; mark(SITE_WORDS.camp); }
   else if ((streetWords && !squareShape) || (place && !use)) { brief.site = "street"; mark(SITE_WORDS.street); }
   // (a wilderness said outright wins over a building word: a wilderness map has no building)
@@ -238,6 +248,11 @@ export function readDescription(text = "") {
     if (where) { sh.setting = where; mark(Object.values(SHIP_SETTING).flat()); mark(["harbor", "docks", "dock", "quay", "port", "sea", "anchor"]); chip("ship.setting", where, BRIEF_LABELS.shipSetting[where]); }
     if (Object.keys(sh).length) brief.ship = sh;
   }
+  // (cliff dwellings' tiers: "three tiers", "two ledges")
+  if (brief.site === "cliffs") {
+    const m = lower.match(/\b(one|two|three|a single|[1-3])[\s-]+(?:tiers?|ledges?|levels?|stor(?:y|ey|ies|eys))\b/);
+    if (m) { const n = { one: 1, "a single": 1, two: 2, three: 3 }[m[1]] ?? Number(m[1]); used.push([m.index, m.index + m[0].length]); brief.dwellings = { tiers: String(n) }; chip("dwellings.tiers", String(n), `${BRIEF_LABELS.tiers[n]} tier${n > 1 ? "s" : ""}`); }
+  }
   // (a tower's own: what it's for, its shape, how many floors, a ruin, a balcony, an outside stair, a bridge to a second)
   if (brief.site === "tower") {
     const t = {};
@@ -264,7 +279,9 @@ export function readDescription(text = "") {
     if (Object.keys(t).length) brief.tower = t;
     mark(["tower", "towers", "lookout"]);
   }
-  if (place && brief.site !== "street") skipped.push({ label: place, why: brief.site === "camp" ? "A camp stands in the country" : brief.site === "castle" ? "A castle stands on its own" : brief.site === "cave" || brief.site === "dungeon" ? "It's underground" : "A building by a road stands on its own: pick Village or town street for a street" });
+  // (a tree village's or cliff village's "village" is the site's own word)
+  const ownVillage = (brief.site === "grove" || brief.site === "cliffs") && /village/.test(place ?? "");
+  if (place && brief.site !== "street" && !ownVillage) skipped.push({ label: place, why: brief.site === "camp" ? "A camp stands in the country" : brief.site === "castle" ? "A castle stands on its own" : brief.site === "cave" || brief.site === "dungeon" ? "It's underground" : "A building by a road stands on its own: pick Village or town street for a street" });
   if (brief.weather === "snow" && !brief.season) brief.season = "winter";
 
   // Size: of the building when there is one ("a wide open tavern area", "a big inn"), else of the map
@@ -352,7 +369,7 @@ export function readDescription(text = "") {
   // (hills as the ground aren't a rise as well: "on hills" isn't "with a hill")
   // (a feature said with "no" or "without" just before it, "no road", is left out)
   const negated = (m) => /\b(?:no|without|not|never|nor)\s+(?:(?:has|had|have|having|got)\s+)?(?:a\s+|an\s+|any\s+)?$/.test(lower.slice(Math.max(0, m.at - 24), m.at));
-  const features = all(WORDS.features).filter((f) => WORDS.features[f].some((w) => find(w).some((m) => !negated(m)))).filter((f) => (f !== "road" || brief.site !== "street") && !(f === "rise" && brief.ground === "hills" && !/\b(?:rise|knoll|mound|hillock|ridge)s?\b/.test(lower)));
+  const features = all(WORDS.features).filter((f) => WORDS.features[f].some((w) => find(w).some((m) => !negated(m)))).filter((f) => (f !== "road" || brief.site !== "street") && !(brief.site === "cliffs" && (f === "cliff" || f === "sheer")) && !(f === "rise" && brief.ground === "hills" && !/\b(?:rise|knoll|mound|hillock|ridge)s?\b/.test(lower)));
   const noRoad = WORDS.features.road.some((w) => find(w).some((m) => negated(m)));
   if (brief.site === "roadside" && !features.includes("road") && !noRoad) features.unshift("road");
   // (one its site never has room for is read but left out, and said so)

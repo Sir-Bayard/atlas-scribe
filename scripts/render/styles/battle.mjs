@@ -1169,12 +1169,13 @@ function brushOf(ctx) {
     fill((k) => { k.lineWidth = 0.05 * pp; k.lineJoin = "round"; poly(k, inner); k.stroke(); }, below ? "rgba(20,14,10,0.9)" : "rgba(196,160,112,0.8)");
   }
   /** A ship's ladders on a floor: two rails and rungs up their length (a hatch's opening dark under the ladder's top). */
-  function shipLadders(f) {
-    for (const st of items("stairs").filter((x) => x.ladder && x.floors[0] <= f && f <= x.floors[1])) {
+  function shipLadders(f, pick = (x) => !x.grove && !x.ledge) {
+    for (const st of items("stairs").filter((x) => x.ladder && pick(x) && x.floors[0] <= f && f <= x.floors[1])) {
       const a = (st.rot * Math.PI) / 180, u = [Math.cos(a), Math.sin(a)], v = [-u[1], u[0]], c = st.at, L = st.len, w = st.width;
       const at = (x, y) => [c[0] + u[0] * x + v[0] * y, c[1] + u[1] * x + v[1] * y];
       // (the opening it climbs through, on every floor but the lowest)
-      if (f > st.floors[0]) fill((k) => { poly(k, st.box); k.fill(); }, "rgb(18,12,8)", 0.85);
+      // (a ladder up a cliff's face climbs past its lip: no opening)
+      if (f > st.floors[0] && !st.ledge) fill((k) => { poly(k, st.box); k.fill(); }, "rgb(18,12,8)", 0.85);
       soft((k) => { poly(k, st.box.map(([x, y]) => [x + SHADOW[0] * 0.1, y + SHADOW[1] * 0.1])); k.fill(); }, "rgb(10,12,18)", { blur: 0.1, alpha: 0.4 });
       fill((k) => { k.lineWidth = 0.09 * pp; k.lineCap = "round"; for (const y of [-w * 0.32, w * 0.32]) { const p0 = at(-L / 2 + 0.05, y), p1 = at(L / 2 - 0.05, y); k.beginPath(); k.moveTo(X(p0[0]), Y(p0[1])); k.lineTo(X(p1[0]), Y(p1[1])); k.stroke(); } }, "rgb(120,88,54)");
       fill((k) => { k.lineWidth = 0.06 * pp; for (let x = -L / 2 + 0.2; x < L / 2 - 0.1; x += 0.3) { const p0 = at(x, -w * 0.32), p1 = at(x, w * 0.32); k.beginPath(); k.moveTo(X(p0[0]), Y(p0[1])); k.lineTo(X(p1[0]), Y(p1[1])); k.stroke(); } }, "rgb(150,114,72)");
@@ -1305,6 +1306,151 @@ function brushOf(ctx) {
     fill((k) => { k.lineWidth = 0.1 * pp; for (const w of it.walls.filter((x) => x.knee)) { k.beginPath(); k.moveTo(X(w.a[0]), Y(w.a[1])); k.lineTo(X(w.b[0]), Y(w.b[1])); k.stroke(); } }, "rgba(70,50,32,0.95)");
   }
 
+  /** A great tree's trunk seen from above at (x, y), r across: its shadow, roots on the ground when asked, bark lit on the sun's side. */
+  function greatTrunk(t, roots) {
+    const r = t.r, a0 = ((t.rot ?? 0) * Math.PI) / 180, bark = BLEND.trunk.broad;
+    soft((k) => { k.beginPath(); k.arc(X(t.x + SHADOW[0] * r * 0.4), Y(t.y + SHADOW[1] * r * 0.4), r * 1.3 * pp, 0, 2 * Math.PI); k.fill(); }, "rgb(14,20,34)", { blur: 0.25, alpha: 0.4, box: [t.x - r * 2, t.y - r * 2, t.x + r * 2, t.y + r * 2] });
+    if (roots) for (let k = 0; k < 7; k++) {
+      const a = a0 + (k / 7) * 2 * Math.PI + (hashHere(t.x, t.y, 300 + k) - 0.5) * 0.5, len = r * (1.35 + hashHere(t.x, t.y, 310 + k) * 0.6), u = [Math.cos(a), Math.sin(a)], nn = [-u[1], u[0]], w = r * 0.62;
+      fill((g2) => { g2.beginPath(); g2.moveTo(X(t.x + nn[0] * w), Y(t.y + nn[1] * w)); g2.quadraticCurveTo(X(t.x + u[0] * len * 0.55 + nn[0] * w * 0.4), Y(t.y + u[1] * len * 0.55 + nn[1] * w * 0.4), X(t.x + u[0] * len), Y(t.y + u[1] * len)); g2.quadraticCurveTo(X(t.x + u[0] * len * 0.55 - nn[0] * w * 0.4), Y(t.y + u[1] * len * 0.55 - nn[1] * w * 0.4), X(t.x - nn[0] * w), Y(t.y - nn[1] * w)); g2.closePath(); g2.fill(); }, bark[1]);
+    }
+    const grad = g.createRadialGradient(X(t.x - SHADOW[0] * r * 0.35), Y(t.y - SHADOW[1] * r * 0.35), r * 0.1 * pp, X(t.x), Y(t.y), r * pp);
+    grad.addColorStop(0, bark[2]); grad.addColorStop(0.7, bark[0]); grad.addColorStop(1, bark[1]);
+    fill((g2) => { g2.beginPath(); g2.arc(X(t.x), Y(t.y), r * pp, 0, 2 * Math.PI); g2.fill(); g2.strokeStyle = "rgba(26,18,12,0.75)"; g2.lineWidth = Math.max(1, pp * 0.035); g2.stroke(); }, grad);
+    fill((g2) => { g2.lineWidth = Math.max(1, pp * 0.03); for (let k = 0; k < 5; k++) { const a = a0 + k * 1.3; g2.beginPath(); g2.arc(X(t.x), Y(t.y), r * (0.3 + 0.13 * k) * pp, a, a + 1.2); g2.stroke(); } }, "rgba(26,18,12,0.35)");
+  }
+  /**
+   * A tree village's level: first the great trees' crowns, leaves (bare branches in winter) around each platform out to
+   * the crown's reach; each bridge and platform is painted in turn by groveFloor.
+   */
+  function groveCrowns() {
+    const trees = items("greattree").filter((t) => meets([t.x - t.crown, t.y - t.crown, t.x + t.crown, t.y + t.crown], 1));
+    if (!trees.length) return;
+    const platforms = items("interior").filter((x) => x.platform);
+    const leaf = s === "autumn" ? ["rgb(84,58,22)", "rgb(160,92,30)", "rgb(214,150,60)"] : s === "spring" ? ["rgb(40,66,30)", "rgb(86,128,52)", "rgb(150,190,92)"] : ["rgb(28,50,26)", "rgb(58,94,42)", "rgb(112,150,70)"];
+    for (const t of trees) {
+      const pl = platforms.find((x) => Math.hypot(x.platform.c[0] - t.x, x.platform.c[1] - t.y) < 0.01), R = pl?.platform.R ?? t.crown - 3;
+      const box = [t.x - t.crown - 1, t.y - t.crown - 1, t.x + t.crown + 1, t.y + t.crown + 1];
+      // (lobes of leaves around the platform: a ring of rounded masses, each from its own hash)
+      const lobes = [];
+      const n = 9 + Math.floor(hashHere(t.x, t.y, 400) * 5);
+      for (let k = 0; k < n; k++) {
+        const a = (k / n) * 2 * Math.PI + hashHere(t.x, t.y, 410 + k) * 0.5, rr = (t.crown - R) * (0.45 + hashHere(t.x, t.y, 420 + k) * 0.35), d = R + 0.3 + rr * 0.85;
+        lobes.push([t.x + Math.cos(a) * d, t.y + Math.sin(a) * d, rr]);
+        // (and a smaller one between, so the crown reads as one tree's)
+        const a2 = a + Math.PI / n, d2 = R + 0.2 + rr * 0.6;
+        lobes.push([t.x + Math.cos(a2) * d2, t.y + Math.sin(a2) * d2, rr * 0.7]);
+      }
+      const blobs = (k, grow = 0, dx = 0, dy = 0) => { k.beginPath(); for (const [x, y, rr] of lobes) { k.moveTo(X(x + dx) + (rr + grow) * pp, Y(y + dy)); k.arc(X(x + dx), Y(y + dy), (rr + grow) * pp, 0, 2 * Math.PI); } };
+      if (s === "winter") {
+        // (bare: branches out from the trunk past the platform, twigs off them, snow along them)
+        fill((k) => { k.lineCap = "round"; for (let j = 0; j < n; j++) { const a = (j / n) * 2 * Math.PI + hashHere(t.x, t.y, 430 + j) * 0.4, p0 = [t.x + Math.cos(a) * R, t.y + Math.sin(a) * R], p1 = [t.x + Math.cos(a) * (t.crown - 0.3), t.y + Math.sin(a + 0.2) * (t.crown - 0.3)]; k.lineWidth = 0.22 * pp; k.beginPath(); k.moveTo(X(p0[0]), Y(p0[1])); k.lineTo(X(p1[0]), Y(p1[1])); k.stroke(); k.lineWidth = 0.08 * pp; for (const f2 of [0.4, 0.7]) { const m = [p0[0] + (p1[0] - p0[0]) * f2, p0[1] + (p1[1] - p0[1]) * f2]; for (const sg of [-1, 1]) { k.beginPath(); k.moveTo(X(m[0]), Y(m[1])); k.lineTo(X(m[0] + Math.cos(a + sg * 0.7) * 1.1), Y(m[1] + Math.sin(a + sg * 0.7) * 1.1)); k.stroke(); } } } }, "rgba(70,52,38,0.9)");
+        soft((k) => blobs(k, -0.3), "rgb(240,244,248)", { blur: 0.2, alpha: 0.25, box, noise: () => noiseMask("grove-snow", 0.9, 0.55, 0.3) });
+        continue;
+      }
+      // (its shadow, the masses dark, lit on the sun's side, a leafy grain over them)
+      soft((k) => { blobs(k, 0.1, SHADOW[0] * 0.6, SHADOW[1] * 0.6); k.fill(); }, "rgb(10,14,20)", { blur: 0.4, alpha: 0.45, box });
+      soft((k) => { blobs(k); k.fill(); }, leaf[0], { blur: 0.12, box });
+      soft((k) => { blobs(k, -0.25, -SHADOW[0] * 0.25, -SHADOW[1] * 0.25); k.fill(); }, leaf[1], { blur: 0.35, alpha: 0.7, box });
+      // (leafy clusters over the masses: small rounds, lighter toward the sun, each from its own hash)
+      for (const [lx, ly, rr] of lobes) {
+        const m = Math.round(rr * rr * 7);
+        for (let j = 0; j < m; j++) {
+          const a = hashHere(lx, ly, 500 + j) * 2 * Math.PI, d = Math.sqrt(hashHere(lx, ly, 600 + j)) * (rr - 0.25), c = [lx + Math.cos(a) * d, ly + Math.sin(a) * d];
+          // (lit where it faces the sun: away from the shadow's way)
+          const lit = -((c[0] - lx) * SHADOW[0] + (c[1] - ly) * SHADOW[1]) / Math.max(0.1, rr), cr = 0.22 + hashHere(lx, ly, 700 + j) * 0.3;
+          fill((k) => { k.beginPath(); k.arc(X(c[0]), Y(c[1]), cr * pp, 0, 2 * Math.PI); k.fill(); }, lit > 0.15 ? leaf[2] : leaf[1], lit > 0.15 ? 0.55 : 0.6);
+          fill((k) => { k.beginPath(); k.arc(X(c[0] + SHADOW[0] * cr * 0.4), Y(c[1] + SHADOW[1] * cr * 0.4), cr * 0.75 * pp, 0, 2 * Math.PI); k.fill(); }, leaf[0], 0.35);
+        }
+      }
+    }
+  }
+  /**
+   * A tree village's bridge or platform on its level: its shadow on the ground below, its planks, a rail of rope on
+   * posts; a platform's trunk through its middle, a hut's walls around it and a roof's edge, where its ladder comes up.
+   */
+  function groveFloor(it) {
+    const plank = "floor.wood";
+    if (it.bridge) {
+      const [a, b] = it.bridge, ang = (Math.atan2(b[1] - a[1], b[0] - a[0]) * 180) / Math.PI + 90, poly0 = it.rooms[0].poly, box = boxAround([bboxOf(poly0)], 1);
+      soft((k) => { poly(k, poly0.map(([x, y]) => [x + SHADOW[0] * 0.9, y + SHADOW[1] * 0.9])); k.fill(); }, "rgb(10,12,18)", { blur: 0.3, alpha: 0.45, box: boxAround([box], 1) });
+      fill((k) => { poly(k, poly0); k.fill(); }, tex(plank, 3, ang));
+      fill((k) => { poly(k, poly0); k.fill(); }, "rgb(60,40,22)", 0.25);
+      // (the gaps between its planks, across it)
+      const L = Math.hypot(b[0] - a[0], b[1] - a[1]), u = [(b[0] - a[0]) / L, (b[1] - a[1]) / L], v = [-u[1], u[0]];
+      fill((k) => { k.lineWidth = 0.04 * pp; for (let t = 0.3; t < L; t += 0.36) { const p = [a[0] + u[0] * t, a[1] + u[1] * t]; k.beginPath(); k.moveTo(X(p[0] - v[0] * 0.6), Y(p[1] - v[1] * 0.6)); k.lineTo(X(p[0] + v[0] * 0.6), Y(p[1] + v[1] * 0.6)); k.stroke(); } }, "rgba(30,20,12,0.55)");
+      // (its ropes along both sides)
+      fill((k) => { k.lineWidth = 0.07 * pp; k.lineCap = "round"; for (const w of it.walls) { k.beginPath(); k.moveTo(X(w.a[0]), Y(w.a[1])); k.lineTo(X(w.b[0]), Y(w.b[1])); k.stroke(); } }, "rgb(176,146,98)");
+      fill((k) => { for (const w of it.walls) for (const p of [w.a, w.b]) { k.beginPath(); k.arc(X(p[0]), Y(p[1]), 0.1 * pp, 0, 2 * Math.PI); k.fill(); } }, "rgb(74,52,32)");
+      if (s === "winter") soft((k) => { poly(k, poly0); k.fill(); }, "rgb(240,244,248)", { alpha: 0.5, box, noise: () => noiseMask("deck-snow", 0.5, 0.5, 0.35) });
+      return;
+    }
+    const P = it.platform, rim = it.rooms[0].poly, box = boxAround([bboxOf(rim)], 1.5);
+    // (its shadow on the ground below, then its planks in rings around the trunk, its beam at the edge)
+    soft((k) => { poly(k, rim.map(([x, y]) => [x + SHADOW[0] * 1.1, y + SHADOW[1] * 1.1])); k.fill(); }, "rgb(10,12,18)", { blur: 0.35, alpha: 0.5, box });
+    fill((k) => { poly(k, rim); k.fill(); }, tex(plank, Math.round(P.c[0] * 7 + P.c[1]), (P.c[0] * 37) % 180));
+    fill((k) => { k.lineWidth = 0.035 * pp; for (let rr = P.trunk + 0.5; rr < P.R - 0.1; rr += 0.55) { k.beginPath(); k.arc(X(P.c[0]), Y(P.c[1]), rr * pp, 0, 2 * Math.PI); k.stroke(); } }, "rgba(36,24,14,0.3)");
+    fill((k) => { k.lineWidth = 0.14 * pp; k.lineJoin = "round"; poly(k, rim); k.stroke(); }, "rgb(70,48,28)");
+    // (a hut: its floor a shade darker, its walls of planks, a door's sill)
+    if (P.hut) {
+      fill((k) => { poly(k, P.hut); k.fill(); }, "rgb(40,26,14)", 0.22);
+      for (const w of it.walls.filter((x) => x.type === "wall")) {
+        fill((k) => { k.lineWidth = 0.26 * pp; k.lineCap = "square"; k.beginPath(); k.moveTo(X(w.a[0]), Y(w.a[1])); k.lineTo(X(w.b[0]), Y(w.b[1])); k.stroke(); }, "rgb(64,42,24)");
+        fill((k) => { k.lineWidth = 0.12 * pp; k.lineCap = "square"; k.beginPath(); k.moveTo(X(w.a[0]), Y(w.a[1])); k.lineTo(X(w.b[0]), Y(w.b[1])); k.stroke(); }, "rgb(132,96,58)");
+      }
+      for (const w of it.walls.filter((x) => x.type === "window")) fill((k) => { k.lineWidth = 0.08 * pp; k.beginPath(); k.moveTo(X(w.a[0]), Y(w.a[1])); k.lineTo(X(w.b[0]), Y(w.b[1])); k.stroke(); }, "rgb(170,190,200)");
+      for (const w of it.walls.filter((x) => x.type === "door")) fill((k) => { k.lineWidth = 0.12 * pp; k.beginPath(); k.moveTo(X(w.a[0]), Y(w.a[1])); k.lineTo(X(w.b[0]), Y(w.b[1])); k.stroke(); }, "rgb(98,70,40)");
+    }
+    // (the rail: a rope from post to post along the edge, open where the bridges come in)
+    const rails = it.walls.filter((x) => x.type === "rail");
+    fill((k) => { k.lineWidth = 0.07 * pp; k.lineCap = "round"; for (const w of rails) { k.beginPath(); k.moveTo(X(w.a[0]), Y(w.a[1])); k.lineTo(X(w.b[0]), Y(w.b[1])); k.stroke(); } }, "rgb(176,146,98)");
+    fill((k) => { for (const w of rails) for (const p of [w.a, w.b]) { k.beginPath(); k.arc(X(p[0]), Y(p[1]), 0.09 * pp, 0, 2 * Math.PI); k.fill(); } }, "rgb(74,52,32)");
+    if (s === "winter") soft((k) => { poly(k, rim); k.fill(); }, "rgb(240,244,248)", { alpha: 0.55, box, noise: () => noiseMask("deck-snow", 0.5, 0.5, 0.35) });
+    const t = items("greattree").find((x) => Math.hypot(x.x - P.c[0], x.y - P.c[1]) < 0.01);
+    if (t) greatTrunk(t, false);
+  }
+  /**
+   * A cliff's tier on its level: the rock of the cliff around it, its ledge's stone, its lip's edge and the drop's
+   * shadow out over the canyon; its rooms' floors, their walls cut in the rock; the stair up through the rock.
+   */
+  function ledgeFloor(it) {
+    const T = it.ledge, band = T.band, box = boxAround([bboxOf(band)], 2), out = T.out;
+    const rock = s === "winter" ? ["rgb(150,132,120)", "rgb(186,170,158)"] : ["rgb(142,98,66)", "rgb(178,134,94)"];
+    // (the cliff's rock rising behind the tier to the higher ones, a shade darker; then the drop's shadow out from the
+    // lip, then the tier's own rock, rough and streaked)
+    if (T.rock) {
+      const rbox = boxAround([bboxOf(T.rock)], 1);
+      fill((k) => { poly(k, T.rock); k.fill(); }, tex(`stone.rough.${s}`, 5));
+      fill((k) => { poly(k, T.rock); k.fill(); }, rock[0], 0.7);
+      soft((k) => { poly(k, T.rock); k.fill(); }, "rgb(40,28,20)", { alpha: 0.3, box: rbox, noise: () => noiseMask("cliff-high", 1.2, 0.5, 0.4) });
+      soft((k) => { poly(k, band); k.fill(); }, "rgb(10,12,18)", { blur: 0.6, alpha: 0.35, box });
+    }
+    soft((k) => { poly(k, band.map(([x, y]) => [x + out[0] * 0.9, y + out[1] * 0.9])); k.fill(); }, "rgb(10,12,18)", { blur: 0.45, alpha: 0.45, box });
+    fill((k) => { poly(k, band); k.fill(); }, tex(`stone.rough.${s}`, 2));
+    fill((k) => { poly(k, band); k.fill(); }, rock[0], 0.55);
+    soft((k) => { poly(k, band); k.fill(); }, rock[1], { alpha: 0.4, box, noise: () => noiseMask("cliff-rock", 1.4, 0.5, 0.4) });
+    soft((k) => { poly(k, band); k.fill(); }, "rgb(60,40,28)", { alpha: 0.35, box, noise: () => noiseMask("cliff-crack", 0.4, 0.72, 0.08) });
+    // (the ledge: worn smooth, lighter, with the lip's edge)
+    const ledge = it.rooms.find((r) => r.kind === "ledge").poly;
+    fill((k) => { poly(k, ledge); k.fill(); }, tex(`surface.trodden.${s}`, 3));
+    fill((k) => { poly(k, ledge); k.fill(); }, rock[1], 0.45);
+    soft((k) => { poly(k, ledge); k.fill(); }, "rgb(214,182,140)", { alpha: 0.3, box, noise: () => noiseMask("ledge-worn", 0.8, 0.5, 0.4) });
+    fill((k) => { k.lineWidth = 0.1 * pp; k.beginPath(); k.moveTo(X(T.lip[0][0]), Y(T.lip[0][1])); k.lineTo(X(T.lip[1][0]), Y(T.lip[1][1])); k.stroke(); }, "rgb(70,48,32)");
+    fill((k) => { k.lineWidth = 0.06 * pp; k.beginPath(); k.moveTo(X(T.lip[0][0] - out[0] * 0.08), Y(T.lip[0][1] - out[1] * 0.08)); k.lineTo(X(T.lip[1][0] - out[0] * 0.08), Y(T.lip[1][1] - out[1] * 0.08)); k.stroke(); }, "rgba(240,214,170,0.6)");
+    // (the rooms' floors: packed earth, a shrine's stone, the stair's passage stone; dark toward their backs)
+    for (const r of it.rooms.filter((x) => x.kind !== "ledge")) {
+      fill((k) => { poly(k, r.poly); k.fill(); }, r.floor === "earth" ? tex(`surface.dirt.${s}`, 4) : tex("floor.stone", 1));
+      fill((k) => { poly(k, r.poly); k.fill(); }, r.floor === "earth" ? "rgb(118,88,60)" : "rgb(150,120,92)", 0.35);
+      soft((k) => { poly(k, r.poly); k.fill(); }, "rgb(80,58,40)", { alpha: 0.35, box: boxAround([bboxOf(r.poly)], 1), noise: () => noiseMask("room-earth", 0.5, 0.5, 0.4) });
+    }
+    // (the walls cut in the rock: thick, their tops darker, a lighter edge on the sun's side)
+    const walls = it.walls.filter((w) => w.type === "wall");
+    fill((k) => { k.lineWidth = 0.36 * pp; k.lineCap = "square"; for (const w of walls) { k.beginPath(); k.moveTo(X(w.a[0]), Y(w.a[1])); k.lineTo(X(w.b[0]), Y(w.b[1])); k.stroke(); } }, "rgb(92,64,44)");
+    fill((k) => { k.lineWidth = 0.14 * pp; k.lineCap = "square"; for (const w of walls) { k.beginPath(); k.moveTo(X(w.a[0] - SHADOW[0] * 0.06), Y(w.a[1] - SHADOW[1] * 0.06)); k.lineTo(X(w.b[0] - SHADOW[0] * 0.06), Y(w.b[1] - SHADOW[1] * 0.06)); k.stroke(); } }, "rgb(160,118,82)");
+    for (const w of it.walls.filter((x) => x.type === "window")) fill((k) => { k.lineWidth = 0.12 * pp; k.beginPath(); k.moveTo(X(w.a[0]), Y(w.a[1])); k.lineTo(X(w.b[0]), Y(w.b[1])); k.stroke(); }, "rgb(40,28,20)");
+    // (snow on the ledge and the rock in winter, none inside)
+    if (s === "winter") soft((k) => { k.beginPath(); sub(k, band); for (const r of it.rooms.filter((x) => x.kind !== "ledge")) sub(k, r.poly); k.fill("evenodd"); }, "rgb(240,244,248)", { alpha: 0.5, box, noise: () => noiseMask("ledge-snow", 0.6, 0.5, 0.35) });
+  }
   /**
    * A floor above or below the ground (1 and up, -1 a cellar) as a level of its own: empty but for the buildings with
    * that floor (a cellar dark rock all around), each with its floors, a shadow inside its walls and, from above, on
@@ -1325,7 +1471,11 @@ function brushOf(ctx) {
       soft((k) => { for (const w of curtains) line(k, w.path.map(([x, y]) => [x + SHADOW[0] * 0.35, y + SHADOW[1] * 0.35]), (w.thickness ?? 2.4) + 0.3); }, "rgb(10,12,18)", { blur: 0.35, alpha: 0.45, box: boxAround(curtains.map((w) => bboxOf(w.path)), 3) });
       wallTops(curtains);
     }
+    // (a tree village's crowns under its bridges and platforms)
+    if (f === 1) groveCrowns();
     for (const it of its) {
+      if (it.grove) { groveFloor(it); continue; }
+      if (it.ledge) { ledgeFloor(it); continue; }
       if (it.ship) { shipFloor(it, f); continue; }
       if (it.below) { belowFloor(it); continue; }
       const mine = feet.filter(({ b }) => (b.group ?? b.id) === it.group);
@@ -1382,10 +1532,12 @@ function brushOf(ctx) {
       }
     }
     for (const st of curls(f)) curlStairs(st);
+    // (a tree village's and a cliff's ladders, their tops on this level)
+    shipLadders(f, (x) => x.grove || x.ledge);
     progress(1, f < 0 ? "Cellars" : "Upper floors");
   }
   return {
-    ctx, H, L, W, X, Y, art, bboxOf, boxAround, clipNear, seedN, curlStairs, curls, curtains, dark, drawnPieces, feet, fill, gb, hashHere, items, line, masonry, meets, noiseMask, paintFloor, poly, pp, progress, q, rectAt, s, segHit, shipHull, shipLadders, shipMasts, snowCap, soft, strip, stripPath, stroke, sub, tex, towerWalls, wallTops, ways, wx1, wy1, x0, y0,
+    ctx, H, L, W, X, Y, art, bboxOf, boxAround, clipNear, seedN, curlStairs, curls, curtains, dark, drawnPieces, feet, fill, gb, hashHere, items, line, masonry, meets, noiseMask, paintFloor, poly, pp, progress, q, rectAt, s, segHit, shipHull, shipLadders, shipMasts, greatTrunk, snowCap, soft, strip, stripPath, stroke, sub, tex, towerWalls, wallTops, ways, wx1, wy1, x0, y0,
     get g() { return g; },
     setG(v) { g = v; return v; },
   };
@@ -3374,7 +3526,25 @@ function hazardPass(brush) {
   }
 }
 
-const PASSES = [groundPass, undergroundPass, reliefPass, wornPass, waterPass, farmsAndDocksPass, waysPass, fordsPass, hillsPass, dropsPass, hazardPass, ditchesPass, squaresPass, gardensPass, yardsPass, fountainsPass, wetPass, buildingsPass, shipPass, ruinPass, propsPass, glowPass, roofsPass, gradePass];
+const PASSES = [groundPass, undergroundPass, reliefPass, wornPass, waterPass, farmsAndDocksPass, waysPass, fordsPass, hillsPass, dropsPass, hazardPass, ditchesPass, squaresPass, gardensPass, yardsPass, fountainsPass, wetPass, buildingsPass, shipPass, ruinPass, propsPass, perchPass, glowPass, roofsPass, gradePass];
+
+/**
+ * A tree village and a cliff's dwellings on the ground: the dappled shade of the platforms, bridges and crowns above,
+ * each great tree's trunk and roots, and the feet of the ladders up to the platforms and the lowest ledge.
+ */
+function perchPass(brush) {
+  const { bboxOf, boxAround, items, meets, poly, shipLadders, soft, greatTrunk, X, Y, pp } = brush;
+  const trees = items("greattree");
+  if (!trees.length && !items("stairs").some((x) => x.ledge)) return;
+  const above = items("interior").filter((x) => x.grove && x.floor === 1);
+  for (const t of trees.filter((x) => meets([x.x - x.crown, x.y - x.crown, x.x + x.crown, x.y + x.crown], 1))) {
+    const box = [t.x - t.crown - 1, t.y - t.crown - 1, t.x + t.crown + 1, t.y + t.crown + 1];
+    soft((k) => { k.beginPath(); k.arc(X(t.x + SHADOW[0] * 2), Y(t.y + SHADOW[1] * 2), t.crown * pp, 0, 2 * Math.PI); k.fill(); }, "rgb(10,16,14)", { blur: 0.9, alpha: 0.22, box });
+  }
+  for (const it of above.filter((x) => meets(bboxOf(x.rooms[0].poly), 2))) soft((k) => { poly(k, it.rooms[0].poly.map(([x, y]) => [x + SHADOW[0] * 1.5, y + SHADOW[1] * 1.5])); k.fill(); }, "rgb(10,16,14)", { blur: 0.5, alpha: 0.3, box: boxAround([bboxOf(it.rooms[0].poly)], 2.5) });
+  for (const t of trees.filter((x) => meets([x.x, x.y, x.x, x.y], 4))) greatTrunk(t, true);
+  shipLadders(0, (x) => x.grove || x.ledge);
+}
 
 /**
  * 13b. A ship on its deck: its wake and bow wave on the water at sea, its gangplank to the quay docked, a galley's

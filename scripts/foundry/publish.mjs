@@ -830,6 +830,11 @@ export function floorNames(layout) {
   if (ints.some((i) => i.floor === -1 && i.below === "sewer")) names[-1] = "Sewers";
   else if (ints.some((i) => i.floor === -1) && ints.every((i) => i.floor !== -1 || i.crypt || i.below === "crypt")) names[-1] = "Crypt";
   for (const i of ints.filter((x) => x.attic && ints.every((j) => j.floor !== x.floor || j.attic))) names[i.floor] = "Attic";
+  // (a tree village's platforms; a cliff's ledges, lowest to highest)
+  if (ints.some((i) => i.floor === 1 && i.grove) && ints.every((i) => i.floor !== 1 || i.grove)) names[1] = "Platforms";
+  const tiers = Math.max(0, ...ints.filter((i) => i.ledge).map((i) => i.ledge.tiers ?? 0));
+  const LEDGES = { 1: ["Ledge"], 2: ["Lower Ledge", "Upper Ledge"], 3: ["Lower Ledge", "Middle Ledge", "Upper Ledge"] }[tiers] ?? [];
+  LEDGES.forEach((n, k) => { if (ints.every((i) => i.floor !== k + 1 || i.ledge)) names[k + 1] = n; });
   return names;
 }
 
@@ -867,8 +872,11 @@ export function battleWalls(layout, sceneX, sceneY, pps, plan) {
     for (const w of it.walls) {
       const base = { c: c(w.a, w.b), move: M.NORMAL, sight: S.NORMAL, light: S.NORMAL, sound: S.NORMAL, ...(_floor ? { _floor } : {}) };
       if (w.type === "wall") out.push({ ...base, flags: flags("inner-wall") });
-      // (a ship's mast, through every deck)
+      // (a ship's mast, through every deck; a great tree's trunk through its platform)
       else if (w.type === "mast") out.push({ ...base, flags: flags("mast") });
+      else if (w.type === "trunk") out.push({ ...base, sound: S.NONE, flags: flags("trunk") });
+      // (a window in a wall between rooms or in a room's own outer wall on a level: a hut's, a cliff room's)
+      else if (w.type === "window") out.push({ ...base, sight: S.PROXIMITY, light: S.PROXIMITY, threshold: { sight: 2 * dist, light: 2 * dist, attenuation: true }, flags: flags("window") });
       else if (w.type === "door") out.push({ ...base, door: D.DOOR, doorSound: "woodBasic", animation: swing(CORE_DOORS[0]), flags: flags("inner-door", doorGrid(it.thickness ?? 0.2)) });
       // (a gatehouse's portcullis: a door that stops movement when it's down but not sight, light or sound)
       else if (w.type === "portcullis") out.push({ ...base, sight: S.NONE, light: S.NONE, sound: S.NONE, door: D.DOOR, doorSound: "jailHeavy", flags: flags("portcullis") });
@@ -936,6 +944,11 @@ export function battleWalls(layout, sceneX, sceneY, pps, plan) {
       animation: swing(CORE_GATE), flags: flags("gate", doorGrid(FENCE_THICK)) });
   }
   // (a tree's trunk: a large one stops movement and sight, a token behind it hidden; a smaller one stops movement only)
+  // (a tree village's great trees: their trunks on the ground; on the platforms' level, each platform's own walls)
+  for (const t of layout.items.filter((i) => i.kind === "greattree" && Number.isFinite(i.r))) {
+    const ring = Array.from({ length: 8 }, (_, k) => [t.x + Math.cos(((k + 0.5) / 8) * 2 * Math.PI) * t.r, t.y + Math.sin(((k + 0.5) / 8) * 2 * Math.PI) * t.r]);
+    for (let k = 0; k < ring.length; k++) out.push({ c: c(ring[k], ring[(k + 1) % ring.length]), move: M.NORMAL, sight: S.NORMAL, light: S.NORMAL, sound: S.NONE, flags: flags("trunk") });
+  }
   for (const t of layout.items.filter((i) => i.kind === "tree" && i.trunk)) {
     const ring = trunkRing(t);
     for (let k = 0; k < ring.length; k++) out.push(t.trunk.large ? { c: c(ring[k], ring[(k + 1) % ring.length]), move: M.NORMAL, sight: S.NORMAL, light: S.NORMAL, sound: S.NONE, flags: flags("trunk") } : { ...fenceOnly, c: c(ring[k], ring[(k + 1) % ring.length]), flags: flags("trunk-small") });

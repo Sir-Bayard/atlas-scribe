@@ -27,7 +27,7 @@ import { SHIP_KINDS } from "./layout/ship.mjs";
 
 /** The choices, the first of each the default. features and scatter levels as below. */
 export const BRIEF = {
-  site: ["wilderness", "roadside", "street", "camp", "castle", "cave", "dungeon", "tower", "ship", "mine"],
+  site: ["wilderness", "roadside", "street", "camp", "castle", "cave", "dungeon", "tower", "ship", "mine", "grove", "cliffs"],
   size: ["medium", "small", "large", "huge"],
   season: ["summer", "spring", "autumn", "winter"],
   time: ["day", "dawn", "dusk", "night", "dark"],
@@ -68,6 +68,8 @@ export const BRIEF = {
   towerOutside: ["seed", "yes", "no"],
   shipKind: ["seed", "cog", "warship", "galley"],
   shipSetting: ["seed", "docked", "sea"],
+  // (a cliff's dwellings: how many ledges, one above another, two or three by the seed)
+  tiers: ["seed", "1", "2", "3"],
   // (what's under the map: a town's or city's street's sewer, the subject building's crypt under a temple or cellar and
   // attic in a manor, or both)
   below: ["none", "sewers", "building", "both"],
@@ -76,9 +78,10 @@ export const BRIEF = {
 
 /** How each choice reads in the dialog (and on the Describe box's chips). */
 export const BRIEF_LABELS = {
-  site: { wilderness: "Wilderness", roadside: "Roadside building", street: "Village or town street", camp: "Camp", castle: "Castle", cave: "Cave", dungeon: "Dungeon", tower: "Tower", ship: "Ship", mine: "Mine" },
+  site: { wilderness: "Wilderness", roadside: "Roadside building", street: "Village or town street", camp: "Camp", castle: "Castle", cave: "Cave", dungeon: "Dungeon", tower: "Tower", ship: "Ship", mine: "Mine", grove: "Tree village", cliffs: "Cliff dwellings" },
   shipKind: { seed: "By the seed", cog: "Merchant cog", warship: "Warship", galley: "Galley" },
   shipSetting: { seed: "By the seed", docked: "Docked at a quay", sea: "At sea" },
+  tiers: { seed: "By the seed", 1: "One", 2: "Two", 3: "Three" },
   below: { none: "None", sewers: "Sewers", building: "Crypt, or cellar and attic", both: "Sewers and the building's" },
   towerUse: { seed: "By the seed", watch: "Watchtower", wizard: "Wizard's tower", lighthouse: "Lighthouse", bell: "Bell tower", prison: "Prison tower" },
   towerFloors: { use: "By its use", 3: "Three", 4: "Four", 5: "Five", 6: "Six", 7: "Seven", 8: "Eight" },
@@ -135,6 +138,8 @@ export const SITE_LACKS = {
   cave: Object.fromEntries(["road", "sunken", "stream", "pond", "cliff", "sheer", "rise", "hollow"].map((f) => [f, "Underground, in solid rock"])),
   dungeon: Object.fromEntries(["road", "sunken", "stream", "pond", "cliff", "sheer", "rise", "hollow"].map((f) => [f, "Underground, in solid rock"])),
   mine: Object.fromEntries(["road", "sunken", "stream", "pond", "cliff", "sheer", "rise", "hollow"].map((f) => [f, "Underground, in solid rock"])),
+  grove: { cliff: "A tree village stands in a forest, its great trees on level ground", sheer: "A tree village stands in a forest, its great trees on level ground", sunken: "Its paths meet the road at the ground's level" },
+  cliffs: { cliff: "Its own cliff holds the dwellings", sheer: "Its own cliff holds the dwellings", sunken: "Its canyon floor is level" },
 };
 /** A sunken road's depth, in feet. */
 const SUNKEN_FT = 10;
@@ -163,8 +168,8 @@ const idOf = (b) => {
   if (b.site !== "dungeon") delete set.setPieces;
   // (a mine's galleries are always wide, its layout always from its graph, its theme always a mine's)
   if (b.site === "mine") { delete set.layout; delete set.theme; delete u.corridors; }
-  const { hazard, tower, ship, ...rest } = b;
-  return { ...(b.site === "tower" ? { tower } : {}), ...(b.site === "ship" ? { ship } : {}), ...rest, ...(hazard && hazard !== "none" && b.site === "wilderness" ? { hazard } : {}), underground: { ...u, ...Object.fromEntries(Object.entries(set).filter(([, v]) => v)) } };
+  const { hazard, tower, ship, dwellings, ...rest } = b;
+  return { ...(b.site === "tower" ? { tower } : {}), ...(b.site === "ship" ? { ship } : {}), ...(b.site === "cliffs" ? { dwellings } : {}), ...rest, ...(hazard && hazard !== "none" && b.site === "wilderness" ? { hazard } : {}), underground: { ...u, ...Object.fromEntries(Object.entries(set).filter(([, v]) => v)) } };
 };
 
 /** The map in squares, by size. */
@@ -228,6 +233,8 @@ const SITE_DEFAULTS = {
   mine: { ground: "open", trees: "none", litter: "none", rocks: "none", brush: "none", features: [] },
   tower: { ground: "open", trees: "sparse", features: ["road"] },
   ship: { ground: "open", trees: "none", litter: "none", rocks: "none", brush: "none", features: [] },
+  grove: { ground: "forest", trees: "thick", litter: "some", rocks: "few", brush: "some", features: [] },
+  cliffs: { ground: "open", trees: "sparse", litter: "few", rocks: "some", brush: "few", features: ["stream"] },
 };
 
 /** Scattered props per 100 square squares, by level: stumps and logs, rocks and boulders, bushes and ferns. */
@@ -299,6 +306,7 @@ export function normalizeBrief(input = {}) {
     // (a tower's: what it's for and how many floors, Quick Start's; its shape, a ruin, a balcony, an outside stair and a
     // bridge to a second tower as Describe asks, else by the seed, the bridge only when asked)
     ship: { kind: oneOf(BRIEF.shipKind, b.ship?.kind), setting: oneOf(BRIEF.shipSetting, b.ship?.setting) },
+    dwellings: { tiers: oneOf(BRIEF.tiers, b.dwellings?.tiers == null ? undefined : String(b.dwellings.tiers)) },
     tower: { use: oneOf(BRIEF.towerUse, b.tower?.use), floors: oneOf(BRIEF.towerFloors, b.tower?.floors == null ? undefined : String(b.tower.floors)), shape: oneOf(BRIEF.towerShape, b.tower?.shape), ruin: oneOf(BRIEF.towerRuin, b.tower?.ruin), balcony: oneOf(BRIEF.towerBalcony, b.tower?.balcony), outside: oneOf(BRIEF.towerOutside, b.tower?.outside), bridge: b.tower?.bridge === true },
     underground: { openness: oneOf(BRIEF.openness, b.underground?.openness), light: oneOf(BRIEF.light, b.underground?.light), corridors: oneOf(BRIEF.corridors, b.underground?.corridors), doors: oneOf(BRIEF.doors, b.underground?.doors), mapSize: oneOf(BRIEF.mapSize, b.underground?.mapSize), levels: oneOf(BRIEF.levels, b.underground?.levels == null ? undefined : String(b.underground.levels)), layout: oneOf(BRIEF.layout, b.underground?.layout), theme: oneOf(BRIEF.theme, b.underground?.theme), secrets: oneOf(BRIEF.secrets, b.underground?.secrets), traps: oneOf(BRIEF.traps, b.underground?.traps), setPieces: oneOf(BRIEF.setPieces, b.underground?.setPieces) },
     name: typeof b.name === "string" ? b.name.trim() : "",
@@ -348,9 +356,13 @@ export function briefPlan(input = {}, opts = {}) {
   }
   const taken = []; // (places kept clear of scatter, woods and each other: { at, r } circles, or { path, half } bands)
   const free = (p, pad = 0) => p[0] > 1 && p[1] > 1 && p[0] < W - 1 && p[1] < H - 1 && !taken.some((t) => (t.path ? nearPath(p, t.path) < t.half + pad : Math.hypot(p[0] - t.at[0], p[1] - t.at[1]) < t.r + pad));
-  const has = (f) => b.features.includes(f);
+  // (a feature a tree village or cliff dwellings never have room for left out, and said; other sites handle theirs
+  // where they lay them)
+  const lacks = (f) => (b.site === "grove" || b.site === "cliffs") && !!SITE_LACKS[b.site]?.[f];
+  const has = (f) => b.features.includes(f) && !lacks(f);
+  for (const f of b.features.filter(lacks)) notes.push(`${SITE_LACKS[b.site][f]}, so ${BRIEF_LABELS.features[f].toLowerCase()} is left out.`);
   // (what's said of a feature left out for want of room: beside what, on which map, and whether a bigger one may have it)
-  const SITE_WORD = { roadside: "the building", camp: "the camp", castle: "the castle", street: "the streets", tower: "the tower", ship: "the ship" };
+  const SITE_WORD = { roadside: "the building", camp: "the camp", castle: "the castle", street: "the streets", tower: "the tower", ship: "the ship", grove: "the tree village", cliffs: "the cliff" };
   // (a castle's walls and a street's houses fill the map whatever its size: no bigger one is offered as having room)
   const biggest = b.size === "large" || b.site === "castle" || b.site === "street";
   const mapWord = b.site === "castle" ? `on a ${BRIEF_LABELS.castleSize[b.size].replace(/ \(.*$/, "").toLowerCase()}'s map` : `on a ${b.size} map`;
@@ -372,7 +384,8 @@ export function briefPlan(input = {}, opts = {}) {
   }
   // (a roadside's road low enough for its building behind it, and for a cliff above that when one's asked for)
   const roadsideY = () => { const dep = BUILDINGS[b.building.use].dims[b.building.size][1]; return Math.min(H - 2.5, Math.max(H * 0.66, (has("cliff") ? 1 + 3.5 + 4.5 : 1) + dep + 3.5 + 2 + 1.4)); };
-  const roadY = b.site === "tower" ? H * r.range(0.74, 0.82) : b.site === "roadside" ? roadsideY() : b.site === "camp" ? Math.min(H - 3, Math.max(H * 0.5, campTop + 2 * campDims(b, W, H).span + 4.5 + (has("sunken") && !SITE_LACKS[b.site]?.sunken ? SUNKEN_ROOM : 0) + r.range(0, 2))) : H * r.range(0.42, 0.6);
+  // (cliff dwellings' road along the canyon floor below the face)
+  const roadY = b.site === "cliffs" ? (() => { const { yF } = cliffFace(b, H); return Math.min(H - 2.5, yF + Math.max(4, (H - yF) * r.range(0.45, 0.6))); })() : b.site === "tower" ? H * r.range(0.74, 0.82) : b.site === "roadside" ? roadsideY() : b.site === "camp" ? Math.min(H - 3, Math.max(H * 0.5, campTop + 2 * campDims(b, W, H).span + 4.5 + (has("sunken") && !SITE_LACKS[b.site]?.sunken ? SUNKEN_ROOM : 0) + r.range(0, 2))) : H * r.range(0.42, 0.6);
   // (a sunken road is a road in a cut ten feet deep, its faces either side kept clear too)
   const sunken = has("sunken") && !SITE_LACKS[b.site]?.sunken;
   // (a wilderness's road, cliff and stream are composed together, around where they meet)
@@ -396,6 +409,8 @@ export function briefPlan(input = {}, opts = {}) {
   if (b.site === "castle") site = castle(b, r, W, H, features, taken, has("road"));
   if (b.site === "tower") site = towerSite(b, r, W, H, road, features, taken);
   if (b.site === "ship") site = shipSite(b, r, W, H, features, taken);
+  if (b.site === "grove") site = groveSite(b, r, W, H, features, taken);
+  if (b.site === "cliffs") site = cliffSite(b, r, W, H, features, taken);
   if (site?.notes) notes.push(...site.notes);
   const sitePts = pointsOf(features.slice(before));
   if (site?.pts) sitePts.push(...site.pts); // (a castle's walls and towers, all around)
@@ -492,7 +507,8 @@ export function briefPlan(input = {}, opts = {}) {
   }
   // (a copse may stand at the map's edge, half off it, and come nearer what's placed: the woods keep their trees off
   // roads and buildings themselves)
-  const blob = (id, type, rad, extra, { edge = false, lobed = false, loose = false, off = false } = {}) => {
+  // (avoid: circles { at, r } it mustn't reach into, a tree village's platforms for raised or sunken ground)
+  const blob = (id, type, rad, extra, { edge = false, lobed = false, loose = false, off = false, avoid = [] } = {}) => {
     for (let k = 0; k < 60; k++) {
       const m = edge ? -rad * 0.4 : rad + 2;
       let c = [r.range(m, W - m), r.range(m, H - m)];
@@ -502,6 +518,7 @@ export function briefPlan(input = {}, opts = {}) {
       // (loose: smooth ground may run up to things and under a road, so only its middle keeps clear; a lobed shore
       // reaches farther than a round one)
       if (!free(inside, edge || loose ? rad * 0.5 : rad * (lobed ? 1.4 : 1) + 1) || (!edge && sitePts.some((q) => Math.hypot(q[0] - c[0], q[1] - c[1]) < rad * 1.15 + 1.5))) continue;
+      if (avoid.some((a) => Math.hypot(a.at[0] - c[0], a.at[1] - c[1]) < a.r + rad * 1.15)) continue;
       // (lobed: a pond's shore in bays and points, two and three waves around it, not a round blob)
       const [p2, p3, a2, a3] = lobed ? [r.next() * 6.3, r.next() * 6.3, r.range(0.12, 0.24), r.range(0.06, 0.14)] : [0, 0, 0, 0];
       const n = lobed ? 16 : 10;
@@ -535,13 +552,14 @@ export function briefPlan(input = {}, opts = {}) {
   // 5. Rises and hollows (hills bring a few low rises of their own), kept off what's placed
   // (smaller where a full one won't go, and said when none will)
   const riseR = r.range(5, 7.5), hollowR = r.range(4, 6);
-  if (has("rise") && ![1, 0.8, 0.6].some((k) => blob("rise", "height", riseR * k, { height: 10, edge: "slope" }))) noRoom("a rise");
-  if (has("hollow") && ![1, 0.8, 0.6].some((k) => blob("hollow", "height", hollowR * k, { height: -10, edge: "bank" }))) noRoom("a hollow");
+  const raised = { avoid: site?.platforms ?? [] };
+  if (has("rise") && ![1, 0.8, 0.6].some((k) => blob("rise", "height", riseR * k, { height: 10, edge: "slope" }, raised))) noRoom("a rise");
+  if (has("hollow") && ![1, 0.8, 0.6].some((k) => blob("hollow", "height", hollowR * k, { height: -10, edge: "bank" }, raised))) noRoom("a hollow");
   // (hills: low smooth ground over much of the map, some running off its sides, 5 to 15 ft)
   // (smaller where a full one won't go)
   if (b.ground === "hills") for (let k = 0; k < HILLS.count; k++) {
     const rad = r.range(...HILLS.r), height = 5 * r.int(3) + 5;
-    [1, 0.75, 0.55].some((f) => blob(`hill-${k + 1}`, "height", rad * f, { height, edge: "slope" }, { off: k >= HILLS.count - HILLS.off, loose: true }));
+    [1, 0.75, 0.55].some((f) => blob(`hill-${k + 1}`, "height", rad * f, { height, edge: "slope" }, { off: k >= HILLS.count - HILLS.off, loose: true, ...raised }));
   }
 
   r = base.fork("woods");
@@ -549,11 +567,14 @@ export function briefPlan(input = {}, opts = {}) {
   // copses on open ground or hills
   const density = WOOD[b.trees];
   if (density) {
-    if (b.ground === "forest" && !site) features.push({ id: "woods", type: "area", class: "woods", density, shape: [[-2, -2], [W + 2, -2], [W + 2, H + 2], [-2, H + 2]] });
+    // (a tree village's forest runs all through it: its trees are cleared from under the platforms when they're laid)
+    if (b.ground === "forest" && (!site || site.woods)) features.push({ id: "woods", type: "area", class: "woods", density, shape: [[-2, -2], [W + 2, -2], [W + 2, H + 2], [-2, H + 2]] });
     else if (b.ground === "forest" || b.ground === "clearing") {
       // (the clearing kept inside the map, so its rim needn't be cut at the edge and the woods' outlines stay simple)
-      const c = site?.at ?? [W / 2, H / 2], fit = (want, i, size) => Math.max(2, Math.min(want, (Math.min(c[i], size - c[i]) - 0.6) / 1.15));
-      const rx = fit(site ? site.r + 3 : W * 0.3, 0, W), ry = fit(site ? site.r + 3 : H * 0.3, 1, H);
+      // (a tree village's clearing is the map's middle, its platforms standing in the trees around it)
+      const cs = site?.woods ? null : site;
+      const c = cs?.at ?? [W / 2, H / 2], fit = (want, i, size) => Math.max(2, Math.min(want, (Math.min(c[i], size - c[i]) - 0.6) / 1.15));
+      const rx = fit(cs ? cs.r + 3 : W * 0.3, 0, W), ry = fit(cs ? cs.r + 3 : H * 0.3, 1, H);
       ring(r, c, rx, ry, W, H).forEach((shape, k) => features.push({ id: `woods-${k + 1}`, type: "area", class: "woods", density, shape: shape.map(pt) }));
     } else {
       const n = b.size === "large" ? 4 : 3;
@@ -644,12 +665,13 @@ function finish(b, features, notes, W, H, site, opts = {}) {
  * BRIEF where they have one.
  */
 const BRIEF_KEYS = {
-  top: ["site", "size", "season", "time", "weather", "state", "below", "ground", "features", "trees", "litter", "rocks", "brush", "story", "hazard", "building", "street", "camp", "castle", "tower", "ship", "underground", "name", "seed"],
+  top: ["site", "size", "season", "time", "weather", "state", "below", "ground", "features", "trees", "litter", "rocks", "brush", "story", "hazard", "building", "street", "camp", "castle", "tower", "dwellings", "ship", "underground", "name", "seed"],
   building: { use: "use", size: "buildingSize", rooms: null, name: null, floors: null, cellar: null, upstairs: null, cellarRooms: null },
   street: { place: "place", quarter: "quarter", neighbors: "neighbors" },
   camp: { kind: "camp", tents: null },
   castle: { towers: "towers", moat: "moat", site: "castleSite" },
   ship: { kind: "shipKind", setting: "shipSetting" },
+  dwellings: { tiers: "tiers" },
   tower: { use: "towerUse", floors: "towerFloors", shape: "towerShape", ruin: "towerRuin", balcony: "towerBalcony", outside: "towerOutside", bridge: null },
   underground: { openness: "openness", light: "light", corridors: "corridors", doors: "doors", mapSize: "mapSize", levels: "levels", layout: "layout", theme: "theme", secrets: "secrets", traps: "traps", setPieces: "setPieces" },
 };
@@ -1186,6 +1208,8 @@ function nearPath(p, path) {
 function pointsOf(feats) {
   const out = [];
   for (const f of feats) {
+    // (a tree village's and a cliff's dwellings' areas cover the map: their sites give their own points)
+    if (f.type === "area" && (f.class === "grove" || f.class === "dwellings")) continue;
     // (a wagon or a cart reaches farther from its middle than the rest)
     if (f.type === "prop") out.push([f.at[0], f.at[1], f.class === "wagon" || f.class === "cart" ? 2 : 0]);
     else if (Array.isArray(f.shape)) {
@@ -1342,6 +1366,71 @@ const SHIP_SITE = {
   },
   quayProps: ["crate", "crate", "barrel", "barrel", "cart", "barrel"],
 };
+
+/**
+ * A tree village's sizes in squares: great trees by map size; a trunk's radius; an open platform's radius; the deck a
+ * hut leaves around its walls (a hut's platform is its trunk, the hut's room and this); the gap between platforms' rims;
+ * how far a platform keeps in from the map's edge.
+ */
+const GROVE_SITE = { trees: { small: 4, medium: 6, large: 8 }, trunk: [0.8, 1], open: [2.8, 3.4], hut: 3.2, gap: [2.5, 7], edge: 1.2, hutShare: 0.5 };
+
+/**
+ * A tree village: great trees across a forest, the first near the middle, each next a bridge's length from one already
+ * placed, a platform around each (half of them with a hut). Its trees are an area's perches (layout/grove.mjs lays
+ * the platforms, bridges and ladders); the forest runs all through, cleared from under the platforms when they're
+ * laid. Returns { woods, at, r, pts, notes }.
+ */
+function groveSite(b, r, W, H, features, taken) {
+  const notes = [], want = GROVE_SITE.trees[b.size] ?? 6;
+  const clear = (c, R) => c[0] > R + GROVE_SITE.edge && c[1] > R + GROVE_SITE.edge && c[0] < W - R - GROVE_SITE.edge && c[1] < H - R - GROVE_SITE.edge && taken.every((t) => (t.path ? nearPath(c, t.path) > t.half + R : Math.hypot(c[0] - t.at[0], c[1] - t.at[1]) > t.r + R));
+  const perches = [];
+  const draw = (hut) => { const tr = r.range(...GROVE_SITE.trunk); return { tr, R: hut ? tr + GROVE_SITE.hut + r.range(0, 0.3) : r.range(...GROVE_SITE.open), hut }; };
+  // (the first near the middle, else anywhere clear: a road across the middle pushes it aside)
+  for (let k = 0; k < 120 && !perches.length; k++) { const d = draw(true), spread = k < 40 ? [0.38, 0.62] : [0.1, 0.9], c = [W * r.range(...spread), H * r.range(...spread)]; if (clear(c, d.R)) perches.push({ c, ...d }); }
+  for (let k = 0; k < 600 && perches.length && perches.length < want; k++) {
+    const p = perches[r.int(perches.length)], d = draw(r.chance(GROVE_SITE.hutShare)), a = r.next() * 2 * Math.PI, gap = r.range(...GROVE_SITE.gap);
+    const c = [p.c[0] + Math.cos(a) * (p.R + d.R + gap), p.c[1] + Math.sin(a) * (p.R + d.R + gap)];
+    if (!clear(c, d.R) || perches.some((q) => Math.hypot(q.c[0] - c[0], q.c[1] - c[1]) < q.R + d.R + GROVE_SITE.gap[0])) continue;
+    perches.push({ c, ...d });
+  }
+  if (!perches.length) { notes.push(`There's no room for a tree village's great trees on a ${b.size} map clear of the rest.`); return { woods: true, notes }; }
+  if (perches.length < want) notes.push(`There's room for ${perches.length} of the tree village's ${want} great trees on a ${b.size} map.`);
+  features.push({ id: "grove", type: "area", class: "grove", name: "The Tree Village", shape: [[0, 0], [W, 0], [W, H], [0, H]].map(pt), perches: perches.map((p) => [...pt(p.c), r2(p.tr), r2(p.R), p.hut ? 1 : 0]) });
+  // (what comes after keeps off the trunks only: a stream, a pond or a rise may lie under a platform or a bridge, and
+  // the forest's trees are cleared from under them when they're laid)
+  for (const p of perches) taken.push({ at: p.c, r: p.tr + 1.2 });
+  const mid = perches.reduce((a, p) => [a[0] + p.c[0] / perches.length, a[1] + p.c[1] / perches.length], [0, 0]);
+  return { woods: true, platforms: perches.map((p) => ({ at: p.c, r: p.R + 0.5 })), at: mid, r: Math.max(...perches.map((p) => Math.hypot(p.c[0] - mid[0], p.c[1] - mid[1]) + p.R)), pts: perches.map((p) => [p.c[0], p.c[1], p.tr - 1.3]), notes };
+}
+
+/**
+ * Cliff dwellings: a straight cliff along the map's top, a floor's height (10 ft) to its first ledge, its rock deep enough for the tiers
+ * asked (two or three by the seed, as many as fit with a canyon floor below at least CLIFF_SITE.canyon deep); the
+ * dwellings an area on its rock (layout/dwellings.mjs). Returns { at, r, pts, notes }.
+ */
+const CLIFF_SITE = { canyon: 8, tier: 6.5, back: 2.5, ft: 10 };
+/** Cliff dwellings' tiers (asked, or two or three by the seed, as many as fit) and their face's y. */
+function cliffFace(b, H) {
+  const tr = rng(b.seed, "brief", "cliffs"), byseed = tr.chance(0.5) ? 3 : 2;
+  const asked = b.dwellings?.tiers && b.dwellings.tiers !== "seed" ? Number(b.dwellings.tiers) : byseed;
+  const fit = Math.max(1, Math.floor((H - CLIFF_SITE.canyon - CLIFF_SITE.back) / CLIFF_SITE.tier));
+  const tiers = Math.min(asked, fit);
+  return { asked, fit, tiers, yF: r2(tiers * CLIFF_SITE.tier + CLIFF_SITE.back) };
+}
+function cliffSite(b, r, W, H, features, taken) {
+  const notes = [];
+  const { asked, tiers } = cliffFace(b, H);
+  if (tiers < asked && b.dwellings?.tiers && b.dwellings.tiers !== "seed") notes.push(`A ${b.size} map has room for ${tiers === 1 ? "one tier" : `${tiers} tiers`} of cliff dwellings with a canyon floor below, not ${asked}: a bigger one may have room.`);
+  const { yF } = cliffFace(b, H);
+  features.push({ id: "cliff", type: "height", name: "The Cliff", height: CLIFF_SITE.ft, edge: "cliff", sheer: true, straight: true, shape: [[-40, -40], [W + 40, -40], [W + 40, yF], [-40, yF]].map(pt) });
+  features.push({ id: "dwellings", type: "area", class: "dwellings", name: "The Cliff Dwellings", shape: [[0, 0], [W, 0], [W, yF], [0, yF]].map(pt), face: [[0, yF], [W, yF]], rock: [r2(W / 2), r2(yF / 2)], tiers });
+  // (its rock and the foot of its face kept clear of trees, scatter and water: the ladders stand there)
+  taken.push({ path: [[-1, yF], [W + 1, yF]], half: 3 });
+  for (let x = 0; x <= W; x += 2) taken.push({ at: [x, yF / 2], r: yF / 2 + 0.5 });
+  const pts = [];
+  for (let x = 0; x <= W; x += 2) pts.push([x, yF, 0.5], [x, yF / 2, yF / 2]);
+  return { at: [W / 2, yF / 2], r: W / 2, pts, notes };
+}
 
 /** A ship's traits and its map's size: { kind, docked, name, map }. Every trait drawn every time, in one order. */
 function shipTraits(b) {
@@ -1806,6 +1895,8 @@ function defaultName(b, site) {
   if (b.site === "cave") return b.underground.openness === "open" ? "Caverns" : "Cave";
   if (b.site === "tower") return site?.name || "Tower";
   if (b.site === "ship") return site?.name || "Ship";
+  if (b.site === "grove") return "Tree Village";
+  if (b.site === "cliffs") return "Cliff Dwellings";
   if (b.site === "dungeon") return { small: "Lair", medium: "Dungeon", large: "Sprawling Dungeon", huge: "Megadungeon" }[b.size] ?? "Dungeon";
   if (b.site === "mine") return { small: "Small Mine", medium: "Mine", large: "Great Mine", huge: "Deep Mine" }[b.size] ?? "Mine";
   return titleCase(`${BRIEF_LABELS.camp[b.camp.kind]} camp`);
