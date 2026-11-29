@@ -112,12 +112,36 @@ export async function styleRoles() {
   return styleList;
 }
 
+// (the role map file as read: its roles and its free files)
+let roleFile = null;
+async function readRoleFile() {
+  if (roleFile) return roleFile;
+  // (kept only once read: a fetch that fails is tried again next time)
+  try {
+    const res = await fetch(`modules/${MOD}/data/roles/fa-nexus.json`);
+    if (!res.ok) return { roles: {}, free: {} };
+    const json = await res.json();
+    roleFile = { roles: json.roles ?? {}, free: json.free ?? {} };
+    return roleFile;
+  } catch {
+    return { roles: {}, free: {} };
+  }
+}
+
 /** The FA role map: { role: [Forgotten Adventures file name, ...] }, the names being variants. */
 export async function faRoleMap() {
   if (roleMap) return roleMap;
-  const res = await fetch(`modules/${MOD}/data/roles/fa-nexus.json`);
-  roleMap = res.ok ? (await res.json()).roles ?? {} : {};
-  return roleMap;
+  await readRoleFile();
+  if (roleFile) roleMap = roleFile.roles;
+  return roleFile?.roles ?? {};
+}
+
+/**
+ * Free files for roles whose own files are premium: { role: [file name, ...] }, used for a role only when none of its
+ * own files come (FA Nexus not connected to Patreon, say), so a GM without Patreon still gets Forgotten Adventures art.
+ */
+export async function faFreeMap() {
+  return (await readRoleFile()).free;
 }
 
 /**
@@ -138,7 +162,7 @@ export async function fetchNames(names, progress = () => {}, { check = null } = 
     if (f && f.premium === premium) { if (f.path) paths.set(name, f.path); }
     else ask.push(name);
   }
-  if (!ask.length) return { paths, downloaded: 0, locked: lockedOf() };
+  if (!ask.length) return { paths, downloaded: 0, locked: lockedOf(), lockedNames: premium ? [] : names.filter((n) => locked.has(n)) };
   let nexus = { app: null, opened: false };
   try {
     nexus = await nexusApp();
@@ -146,7 +170,7 @@ export async function fetchNames(names, progress = () => {}, { check = null } = 
     if (!res.why) for (const name of ask) if (!res.unsure.has(name)) found.set(name, { path: res.paths.get(name) ?? null, premium });
     for (const [k, v] of res.paths) paths.set(k, v);
     for (const n of res.locked ?? []) locked.add(n);
-    return { paths, downloaded: res.downloaded, why: res.why, locked: lockedOf() };
+    return { paths, downloaded: res.downloaded, why: res.why, locked: lockedOf(), lockedNames: premium ? [] : names.filter((n) => locked.has(n)) };
   } catch (e) {
     if (e?.canceled) throw e;
     // FA Nexus changed, or failed: the names not found earlier go without, and the render goes on

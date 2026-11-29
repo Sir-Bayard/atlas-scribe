@@ -185,16 +185,18 @@ async function resolveWith(idx, roles, progress, { drawn, check, instead, notes,
     if (f.cut) notes.push(`Art folder ${name} has more than AtlasScribe reads; only part of it was searched`);
   }
   for (const e of idx.notes ?? []) notes.push(`Your art: ${e}`);
-  const map = await faNexus.faRoleMap();
+  const map = await faNexus.faRoleMap(), free = await faNexus.faFreeMap();
 
   const art = {}, scale = {}, missing = [];
   const from = { folders: 0, nexus: 0 };
   const got = new Map();
-  let nexusWhy = null, lockedFiles = 0;
+  let nexusWhy = null, lockedFiles = 0, anyFree = false;
+  const lockedNames = new Set(); // (names FA Nexus has as premium, left for want of the Patreon login)
   const lockedHere = new Set(); // (premium files on disk left unused, each counted once however many roles want it)
   const lapsed = lapsedTest();
-  // Each round settles every role whose name at its step gives art; a role whose FA files all come to nothing goes
-  // on to the next name in its chain, so FA Nexus is asked only for the files of names actually reached
+  // Each round settles every role whose name at its step gives art; a role whose FA files all come to nothing tries the
+  // name's free files (the role map's free list, for premium files without the Patreon login), then goes on to the next
+  // name in its chain, so FA Nexus is asked only for the files of names actually reached
   let open = roles.map((role) => {
     const chain = roleChain(role);
     return { role, chain, at: 0, own: handAll(idx, chain, skipped) };
@@ -202,7 +204,7 @@ async function resolveWith(idx, roles, progress, { drawn, check, instead, notes,
   while (open.length) {
     const asking = [];
     for (const o of open) {
-      for (; !o.own && o.at < o.chain.length; o.at++) {
+      for (; !o.own && !o.files && o.at < o.chain.length; o.at++) {
         const r = o.chain[o.at];
         // (a folder's own art for the name first, or with Forgotten Adventures first, FA's files for it when there are
         // any; art chosen by hand for the whole role won already)
@@ -226,6 +228,7 @@ async function resolveWith(idx, roles, progress, { drawn, check, instead, notes,
     else if (ask.length) {
       const res = await faNexus.fetchNames(ask, progress, { check });
       for (const name of ask) got.set(name, res.paths.get(name) ?? null);
+      for (const name of res.lockedNames ?? []) lockedNames.add(name);
       for (const p of res.paths.values()) if (p) fromNexus.add(abs(p));
       if (res.why && faNexus.available()) nexusWhy ??= res.why;
       lockedFiles += res.locked ?? 0;
@@ -246,11 +249,27 @@ async function resolveWith(idx, roles, progress, { drawn, check, instead, notes,
         });
         if (paths.length) {
           art[o.role] = paths.map(abs);
+          if (o.free) anyFree = true;
           if (o.files.some((f) => f.path)) from.folders++;
           else from.nexus++;
+        } else if (!o.free && free[o.chain[o.at]]?.length) {
+          // (none came: the name's free files next, at the same step)
+          o.free = true;
+          o.files = free[o.chain[o.at]].map((name) => ({ name, path: folders.findFile(idx, name) }));
+          next.push(o);
+        } else if (/\.winter$/.test(o.chain[o.at]) && o.files.every((f) => f.locked || lockedNames.has(f.name))) {
+          // (a winter name whose files are all premium, without the Patreon login: drawn, or a plain color, rather than
+          // the summer art a shorter name would give, green grass under snow)
+          o.files = null;
+          o.free = false;
+          const own = order === "fa" ? ownArt(idx, o.chain[o.at], skipped) : null;
+          if (own) o.own = own;
+          else o.at = o.chain.length;
+          next.push(o);
         } else {
           // (none came: with Forgotten Adventures first, the folder's own art for the name, else the next name)
           o.files = null;
+          o.free = false;
           const own = order === "fa" ? ownArt(idx, o.chain[o.at], skipped) : null;
           if (own) o.own = own;
           else o.at++;
@@ -262,7 +281,7 @@ async function resolveWith(idx, roles, progress, { drawn, check, instead, notes,
   }
   lockedFiles += lockedHere.size;
   if (nexusWhy) notes.push(`${nexusWhy}; art it would have given is ${instead}`);
-  if (lockedFiles) notes.push(`${lockedFiles} Forgotten Adventures ${lockedFiles === 1 ? "file needs" : "files need"} FA Nexus connected to Patreon; ${instead === "drawn instead" ? "what they'd show is drawn instead" : "what they'd show is painted in plain colors"}`);
+  if (lockedFiles) notes.push(`${lockedFiles} Forgotten Adventures ${lockedFiles === 1 ? "file needs" : "files need"} FA Nexus connected to Patreon; ${anyFree ? "free Forgotten Adventures files stand in where there are some, and elsewhere " : ""}${instead === "drawn instead" ? "what they'd show is drawn instead" : "what they'd show is painted in plain colors"}`);
   if (skipped.size) notes.push(`${skipped.size === 1 ? "An art file" : `${skipped.size} art files`} couldn't be loaded earlier and ${skipped.size === 1 ? "is" : "are"} left out until the art is read again (the Art window's Read the Folders Again): ${[...skipped].slice(0, 5).map(nameOfUrl).join(", ")}${skipped.size > 5 ? ", ..." : ""}`);
   // (a battle map with no art at all is simply drawn: nothing to warn of)
   if (missing.length && !Object.keys(art).length && !idx.folders.length && !faNexus.available() && !drawn) notes.push(NO_ART);
@@ -288,7 +307,7 @@ export async function describeArt(roles) {
   } catch {
     /* described as if no folders */
   }
-  const map = await faNexus.faRoleMap();
+  const map = await faNexus.faRoleMap(), free = await faNexus.faFreeMap();
   const nexus = faNexus.available();
   const lapsed = lapsedTest();
   return roles.map((role) => {
@@ -300,8 +319,11 @@ export async function describeArt(roles) {
       if (own) return { role, name: r, source: own.source, paths: own.paths.map(abs), count: own.paths.length };
       if (map[r]?.length) {
         const found = map[r].map((n) => [n, folders.findFile(idx, n)]).filter(([n, p]) => p && !unloadable.has(abs(p)) && !lapsed(n, p)).map(([, p]) => p);
-        if (found.length) return { role, name: r, source: "folder", paths: found.map(abs), count: nexus ? map[r].length : found.length };
-        if (nexus) return { role, name: r, source: "nexus", paths: [], count: map[r].length };
+        if (found.length) return { role, name: r, source: "folder", paths: found.map(abs), count: nexus && faNexus.patron() ? map[r].length : found.length };
+        // (its premium files without the Patreon login: its free files, on disk or from FA Nexus)
+        const loose = (free[r] ?? []).map((n) => folders.findFile(idx, n)).filter((p) => p && !unloadable.has(abs(p)));
+        if (loose.length && (!nexus || !faNexus.patron())) return { role, name: r, source: "folder", paths: loose.map(abs), count: nexus ? free[r].length : loose.length };
+        if (nexus) return { role, name: r, source: "nexus", paths: [], count: (faNexus.patron() ? map[r] : free[r] ?? map[r]).length };
       }
     }
     return { role, name: null, source: "none", paths: [], count: 0 };

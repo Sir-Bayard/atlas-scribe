@@ -69,13 +69,17 @@ export function finishLayout(ctx) {
     const lp = playOf(items.filter((i) => i.floor === f || i.kind === "ground").map((i) => (i.floor === f ? { ...i, floor: 0 } : i)), [W, H], plan);
     notes.push(...lp.notes.map((n) => ({ ...n, message: `On Level ${1 - f}, ${n.message[0].toLowerCase()}${n.message.slice(1)}` })));
   }
+  // (a map under the ground all over, a dungeon, cave or mine, its rock spanning nine tenths of it or more: the same in
+  // every season, no snow on its rubble)
+  const coveredBy = (r) => Math.abs(r.reduce((t, p, k) => { const q = r[(k + 1) % r.length]; return t + p[0] * q[1] - q[0] * p[1]; }, 0)) / 2 >= 0.9 * W * H;
+  const underground = battle && items.some((i) => i.kind === "rock" && !i.sublevel && !(i.floor < 0) && Array.isArray(i.ring) && i.ring.length > 2 && coveredBy(i.ring));
   const layout = {
     atlasScribe: LAYOUT_VERSION,
     plan: plan.id ?? null,
     kind: plan.kind,
     seed: plan.seed, // (for a style's own noise, which must be the same in every tile)
     size: { squares: [W, H], ftPerSquare: sq },
-    season: seasonOf(plan),
+    season: underground ? "summer" : seasonOf(plan),
     style: plan.style,
     title: typeof plan.name === "string" && plan.name.trim() ? plan.name.trim() : null,
     dressing: plan.output.dressing === true,

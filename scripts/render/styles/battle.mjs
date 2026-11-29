@@ -539,6 +539,15 @@ const isPlaza = (i) => i.kind === "surface" && (i.class === "square" || i.class 
  * A battle map's furniture, each piece a tile over the map so a GM can move it: [{ role, variant, piece }], rugs
  * first.
  */
+/** The noise masks laid over a big even fill, by key: from noise with no grain (noiseMask). */
+const MIXED_MASKS = /^(rock-|cave-|below-|cellar-rock|vault-stone|battle-q-|square-snow|battle-snow-way|battle-ruin-snow|deck-snow|grove-snow|stands-snow|ledge-snow|battle-flood-deep)/;
+
+/**
+ * Roles painted only when a file gives them art (a cave's floor, an arena's sand): with none, nothing is drawn for them
+ * and the style paints that ground its own way, so a map without the art looks as it always has.
+ */
+export const ART_ONLY_ROLES = ["floor.cave", "surface.sand"];
+
 /**
  * The props a battle map can place as tiles of their own, for the GM to move, turn, resize or take away (the world's
  * Movable props setting): what's carried, driven or led. Rocks, stumps, logs, wells, statues, tracks and fires stay
@@ -636,7 +645,7 @@ export function rolesFor(layout) {
     if (i.kind === "shell" && i.material !== "masonry") { roles.add(`wall.${i.material}`); if (i.walls.some((w) => w.type === "window")) roles.add("window.small"); }
     if (i.kind === "wall" && i.curtain) roles.add("surface.flagstone");
     if (i.kind === "interior" && i.roof) roles.add("surface.flagstone");
-    if (i.kind === "interior" && i.arena) for (const r of ["surface.flagstone", "floor.stone", "floor.wood", `stone.rough.${s}`, `surface.trodden.${s}`]) roles.add(r);
+    if (i.kind === "interior" && i.arena) for (const r of ["surface.flagstone", "floor.stone", "floor.wood", `stone.rough.${s}`, `surface.trodden.${s}`, "surface.sand"]) roles.add(r);
     if (i.kind === "dock" && Array.isArray(i.edge)) roles.add(i.material === "wood" ? "floor.wood" : "surface.flagstone");
     if (i.kind === "interior") {
       if (i.material !== "masonry") roles.add(`wall.${i.material}`);
@@ -667,7 +676,7 @@ export function rolesFor(layout) {
     if (i.kind === "prop" && i.class === "fountain") roles.add(s === "winter" ? "water.ice" : "water.pond");
     if (i.kind === "surface" && i.class === "park" && i.basin) roles.add(s === "winter" ? "water.ice" : "water.pond");
     if (i.kind === "track") roles.add("prop.minecart.summer");
-    if (i.kind === "rock") { roles.add("stone.rough.summer"); roles.add(i.style === "cave" ? "surface.dirt.summer" : "floor.stone"); }
+    if (i.kind === "rock") { roles.add("stone.rough.summer"); if (i.style === "cave") { roles.add("floor.cave"); roles.add("surface.dirt.summer"); } else roles.add("floor.stone"); }
     if (i.kind === "ditch") roles.add(s === "winter" ? "ground.snow.disturbed" : `surface.dirt.${s}`);
     if (i.kind === "reed") roles.add("prop.reeds");
     if (i.kind === "lily") roles.add("prop.lily");
@@ -746,11 +755,12 @@ function brushOf(ctx) {
 
   /**
    * Noise thresholded into a soft mask over this tile: opaque where it's above t, fading over softness. Sampled every
-   * eighth pixel on a lattice anchored to the map, so every tile samples the same points. Returns { canvas, x, y, w,
-   * h }.
+   * eighth pixel on a lattice anchored to the map, so every tile samples the same points. The masks laid over a big
+   * even fill (rock, paving, snow) take noise with no grain (MIXED_MASKS): the plain lattice's runs in diagonal bands,
+   * which show there. Returns { canvas, x, y, w, h }.
    */
   const noiseMask = (key, scale, t, softness) => {
-    const n = makeNoise(L.seed ?? 1, key, { scale, octaves: 3 });
+    const n = makeNoise(L.seed ?? 1, key, { scale, octaves: 3, mixed: MIXED_MASKS.test(key) });
     const f = 8, ox = Math.floor((x0 * pp) / f), oy = Math.floor((y0 * pp) / f);
     const w = Math.ceil(W / f) + 2, h = Math.ceil(H / f) + 2;
     const c = new OffscreenCanvas(w, h), k = c.getContext("2d"), im = k.createImageData(w, h);
@@ -1810,7 +1820,7 @@ function reliefPass(brush) {
  * puddles; rubble comes with the props), and a door's sill where a corridor meets a room. Underground, no season shows.
  */
 function undergroundPass(brush) {
-  const { X, Y, bboxOf, boxAround, fill, hashHere, items, meets, noiseMask, poly, pp, progress, rectAt, soft, stroke, sub, tex } = brush;
+  const { X, Y, art, bboxOf, boxAround, fill, hashHere, items, meets, noiseMask, poly, pp, progress, rectAt, soft, stroke, sub, tex } = brush;
   const rocks = items("rock").filter((rk) => meets(bboxOf(rk.ring), 2));
   if (!rocks.length) return;
   progress(0.05, "Caves and dungeons");
@@ -1822,10 +1832,12 @@ function undergroundPass(brush) {
     fill((k) => { k.beginPath(); sub(k, rk.ring); for (const r of rk.holes) sub(k, r); k.fill("evenodd"); }, tex(rockRole));
     soft((k) => { k.beginPath(); sub(k, rk.ring); for (const r of rk.holes) sub(k, r); k.fill("evenodd"); }, "rgb(26,22,20)", { alpha: 0.62, box });
     soft((k) => { k.beginPath(); sub(k, rk.ring); for (const r of rk.holes) sub(k, r); k.fill("evenodd"); }, "rgb(70,62,54)", { noise: () => noiseMask(`rock-${rk.id}`, 2.2, 0.1, 0.35), alpha: 0.5, box });
-    // The floor
+    // The floor: a cave's its own art where there is some (Forgotten Adventures' cave floor), less rock laid over it;
+    // else earth with rock in patches
     if (rk.style === "cave") {
-      fill((k) => { carve(k); k.fill("evenodd"); }, tex("surface.dirt.summer"));
-      soft((k) => { carve(k); k.fill("evenodd"); }, tex(rockRole), { noise: noiseMask(`cave-${rk.id}`, 3, 0.05, 0.4), alpha: 0.55, box });
+      const own = !!art("floor.cave");
+      fill((k) => { carve(k); k.fill("evenodd"); }, tex(own ? "floor.cave" : "surface.dirt.summer"));
+      soft((k) => { carve(k); k.fill("evenodd"); }, tex(rockRole), { noise: noiseMask(`cave-${rk.id}`, 3, 0.05, 0.4), alpha: own ? 0.3 : 0.55, box });
     } else fill((k) => { carve(k); k.fill("evenodd"); }, tex("floor.stone"));
     soft((k) => { carve(k); k.fill("evenodd"); }, "rgb(18,16,22)", { alpha: 0.25, box });
     // A shadow inside along the walls, then the walls' edge
@@ -3341,7 +3353,7 @@ function propsPass(brush) {
     else [w, h] = propSize(p, im, s === "winter" && inHedge.has(p) ? BLEND.winter.hedge.bush : 1);
     if (!meets([p.x, p.y, p.x, p.y], Math.max(w, h) / 2 + 0.5)) continue;
     // (a log lies along its turn, its art upright or across: at a turn of 0 it lies across the map)
-    placed.push({ p, im, w, h, wildOne, flat: FLAT_PROPS.has(p.class), turn: (p.rot ?? 0) + (p.class === "log" && im.height > im.width ? 90 : 0) });
+    placed.push({ p, im, w, h, wildOne, flat: FLAT_PROPS.has(p.class), turn: (p.rot ?? 0) + ((p.class === "log" || p.class === "minecart") && im.height > im.width ? 90 : 0) });
   }
   // (a soft contact shadow under everything standing on the ground, in one pass)
   const standing = placed.filter((x) => !x.flat && x.p.class !== "tracks" && x.p.class !== "ribbon");
@@ -3692,7 +3704,7 @@ const PASSES = [groundPass, undergroundPass, reliefPass, wornPass, waterPass, fa
  * (raked, the stands' shadow on it, the lift's trapdoor), its gate passages and stair halls in stone, their walls.
  */
 function arenaPass(brush) {
-  const { bboxOf, boxAround, fill, items, poly, soft, sub, tex, X, Y, pp, arenaWalls, noiseMask, s } = brush;
+  const { art, bboxOf, boxAround, fill, items, poly, soft, sub, tex, X, Y, pp, arenaWalls, noiseMask, s } = brush;
   for (const it of items("interior").filter((x) => x.arena?.level === 0)) {
     const A = it.arena, box = boxAround([bboxOf(A.outer)], 4);
     const grow = (ring, d) => ring.map(([x, y]) => { const v = [x - A.c[0], y - A.c[1]], l = Math.hypot(...v) || 1; return [x + (v[0] / l) * d, y + (v[1] / l) * d]; });
@@ -3706,8 +3718,10 @@ function arenaPass(brush) {
     soft((k) => { poly(k, A.outer); k.fill(); }, "rgb(40,34,30)", { alpha: 0.3, box, noise: () => noiseMask("vault-stone", 0.8, 0.5, 0.4) });
     // (the sand: raked, a shade warmer toward the middle; the stands' shadow along it)
     const sand = it.rooms.find((r) => r.kind === "sand").poly;
-    fill((k) => { poly(k, sand); k.fill(); }, tex(`surface.trodden.${s}`, 7));
-    fill((k) => { poly(k, sand); k.fill(); }, s === "winter" ? "rgb(222,220,214)" : "rgb(214,188,136)", 0.62);
+    // (sand's own art where there is some, warmed only a little; else trodden earth washed to sand)
+    const sandArt = !!art("surface.sand");
+    fill((k) => { poly(k, sand); k.fill(); }, sandArt ? tex("surface.sand") : tex(`surface.trodden.${s}`, 7));
+    fill((k) => { poly(k, sand); k.fill(); }, s === "winter" ? "rgb(222,220,214)" : "rgb(214,188,136)", sandArt ? (s === "winter" ? 0.62 : 0.15) : 0.62);
     soft((k) => { poly(k, sand); k.fill(); }, "rgb(176,144,96)", { alpha: 0.3, box, noise: () => noiseMask("sand-rake", 0.5, 0.5, 0.4) });
     soft((k) => { poly(k, sand); k.fill(); }, "rgb(236,214,170)", { alpha: 0.25, box, noise: () => noiseMask("sand-light", 0.25, 0.55, 0.3) });
     const g = brush.g;

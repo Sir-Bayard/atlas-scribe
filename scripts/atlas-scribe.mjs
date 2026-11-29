@@ -948,14 +948,15 @@ const api = {
    * A picture of a scene without viewing it (foundry/snapshot.mjs): its background, tiles and tokens under its
    * darkness and lights as AtlasScribe draws them (close to Foundry's lighting, not the same). scene: a scene, its id
    * or its name. side: the longest side in pixels (default SNAPSHOT.side); tokens, lighting: whether they're drawn;
-   * save: false returns the picture as a data URL instead of saving it to <output>/snapshots. GM only. Returns
-   * { path or url, width, height }.
+   * save: false returns the picture as a data URL instead of saving it to <output>/snapshots; level: which of the scene's
+   * levels (its id or name; its first unless said); roofs: false leaves AtlasScribe's roofs and tree crowns off. GM only.
+   * Returns { path or url, width, height }.
    */
-  async snapshot(scene, { side = SNAPSHOT.side, tokens = true, lighting = true, save = true } = {}) {
+  async snapshot(scene, { side = SNAPSHOT.side, tokens = true, lighting = true, save = true, level = null, roofs = true } = {}) {
     requireGM();
     const sc = typeof scene === "string" ? game.scenes.get(scene) ?? game.scenes.getName(scene) : scene;
     if (!sc?.dimensions) throw new Error(`AtlasScribe: there's no scene ${typeof scene === "string" ? `"${scene}"` : "like that"}`);
-    const { canvas, width, height } = await drawScene(sc, { side, tokens, lighting });
+    const { canvas, width, height } = await drawScene(sc, { side, tokens, lighting, level, roofs });
     try {
       if (!save) return { url: canvas.toDataURL("image/webp", 0.85), width, height };
       const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/webp", 0.88));

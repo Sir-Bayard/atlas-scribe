@@ -1,5 +1,5 @@
 {
-  "about": "Art roles for the FA Nexus provider: each role lists Forgotten Adventures file names (found in the user's own FA Nexus catalog and downloaded through it). Several files for one role are variants. A role is looked up with its season first (roof.slate.winter), then without (roof.slate). Roles without a season (ground.grass, tree.deciduous) are the summer art, used in spring and autumn too unless a season has its own.",
+  "about": "Art roles for the FA Nexus provider: each role lists Forgotten Adventures file names (found in the user's own FA Nexus catalog and downloaded through it). Several files for one role are variants. A role is looked up with its season first (roof.slate.winter), then without (roof.slate). Roles without a season (ground.grass, tree.deciduous) are the summer art, used in spring and autumn too unless a season has its own. Each role's names are free files or premium ones (FA Nexus connected to Patreon); a role whose files are premium can list free files under free, used only when none of its own come, so a GM without Patreon still gets Forgotten Adventures art.",
   "roles": {
     "ground.snow": ["Snow_B1_01.jpg"],
     "ground.snow.light": ["Snow_C1_01.jpg"],
@@ -264,6 +264,12 @@
     "prop.standing-stone": ["Statue_Stone_Slate_Obelisk_A_2x2.webp", "Statue_Stone_Earthy_Obelisk_A_2x2.webp"],
     "prop.sledge": ["Sled_Wood_Ashen_A1_3x1.webp", "Sled_Wood_Ashen_A2_3x1.webp"],
     "prop.sledge.winter": ["Sled_Wood_Snowy_A1_3x1.webp", "Sled_Wood_Snowy_A2_3x1.webp"],
-    "prop.ribbon": ["Ribbon_Cloth_Red_A_1x1.webp", "Ribbon_Cloth_White_A_1x1.webp", "Ribbon_Cloth_Blue_A_1x1.webp", "Ribbon_Cloth_Yellow_A_1x1.webp"]
+    "prop.ribbon": ["Ribbon_Cloth_Red_A_1x1.webp", "Ribbon_Cloth_White_A_1x1.webp", "Ribbon_Cloth_Blue_A_1x1.webp", "Ribbon_Cloth_Yellow_A_1x1.webp"],
+    "prop.minecart": ["MineCart_Metal_Gray_B1_1x2.webp", "MineCart_Metal_Gray_C1_1x2.webp", "MineCart_Metal_Gray_E1_1x2.webp", "MineCart_Metal_Rusty_B1_1x2.webp"],
+    "floor.cave": ["Cave_Floor_01_A.jpg"],
+    "surface.sand": ["Sand_01_A.jpg"]
+  },
+  "free": {
+    "tree.bare.winter": ["Bare_Tree_Ashen_A1_8x9.webp", "Bare_Tree_Ashen_A3_9x8.webp", "Bare_Tree_Dark_A1_8x9.webp"]
   }
 }

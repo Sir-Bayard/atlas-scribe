@@ -34,9 +34,10 @@ function darkColor(dark) {
 
 /**
  * Draws scene (a Scene document) into a canvas: { canvas, width, height }. side: the longest side in pixels; tokens:
- * whether its tokens are drawn; lighting: whether its darkness and lights are.
+ * whether its tokens are drawn; lighting: whether its darkness and lights are; level: which of its levels (its id or
+ * name; its first unless said); roofs: false leaves AtlasScribe's roofs and tree crowns off, to see inside.
  */
-export async function drawScene(scene, { side = SNAPSHOT.side, tokens = true, lighting = true } = {}) {
+export async function drawScene(scene, { side = SNAPSHOT.side, tokens = true, lighting = true, level = null, roofs = true } = {}) {
   const d = scene.dimensions;
   const k = Math.min(1, Math.max(64, Math.min(SNAPSHOT.most, side)) / Math.max(d.sceneWidth, d.sceneHeight));
   const W = Math.max(1, Math.round(d.sceneWidth * k)), H = Math.max(1, Math.round(d.sceneHeight * k));
@@ -46,23 +47,26 @@ export async function drawScene(scene, { side = SNAPSHOT.side, tokens = true, li
   const X = (x) => (x - d.sceneX) * k, Y = (y) => (y - d.sceneY) * k;
   g.fillStyle = scene.backgroundColor ?? "#999999";
   g.fillRect(0, 0, W, H);
-  // (the background: the first level's, else the scene's own)
-  const bg = await loadImage(scene.initialLevel?.background?.src ?? scene.background?.src);
+  // (the level: the one asked for, else the first; its background, else the scene's own)
+  const want = level?.id ?? level, asked = want !== null && want !== undefined && want !== "";
+  const lvl = asked ? scene.levels?.get?.(want) ?? scene.levels?.find?.((l) => l.name === want) : scene.initialLevel;
+  if (asked && !lvl) throw new Error(`AtlasScribe: the scene "${scene.name}" has no level "${want}"`);
+  const bg = await loadImage(lvl?.background?.src ?? scene.background?.src);
   if (bg) g.drawImage(bg, 0, 0, W, H);
   // (a piece placed by its middle, size and turn: Foundry 14 anchors a tile at its middle, a token at its corner)
   const place = (im, cx, cy, w, h, rot = 0, alpha = 1) => {
     g.save(); g.globalAlpha = alpha; g.translate(X(cx), Y(cy)); g.rotate((rot * Math.PI) / 180);
     g.drawImage(im, (-w / 2) * k, (-h / 2) * k, w * k, h * k); g.restore();
   };
-  // (only what's on the scene's first level: a tile on no level in particular is on all of them)
-  const first = scene.initialLevel?.id ?? null;
+  // (only what's on that level: a tile on no level in particular is on all of them)
+  const first = lvl?.id ?? null;
   const onFirst = (lv) => !first || lv == null || (typeof lv === "string" ? lv === first : !lv.size || lv.has?.(first));
   const tiles = scene.tiles.contents.filter((t) => !t.hidden && t.texture?.src && onFirst(t.levels)).sort((a, b) => (a.elevation - b.elevation) || (a.sort - b.sort));
   // (AtlasScribe's roofs and crowns over the tokens, its furniture and props under them; another tile over them from
   // 20 ft up)
   const ours = (t) => t.flags?.["atlas-scribe"] ?? {};
   const isOver = (t) => "overhead" in ours(t) || (!("furniture" in ours(t)) && t.elevation >= 20);
-  const under = tiles.filter((t) => !isOver(t)), over = tiles.filter(isOver);
+  const under = tiles.filter((t) => !isOver(t)), over = tiles.filter((t) => isOver(t) && (roofs || !("overhead" in ours(t))));
   for (const t of under) { const im = await loadImage(t.texture.src); if (im) place(im, t.x, t.y, t.width, t.height, t.rotation, t.alpha ?? 1); }
   if (tokens) for (const t of scene.tokens.contents.filter((x) => !x.hidden && x.texture?.src && onFirst(x.level))) {
     const im = await loadImage(t.texture.src), w = t.width * d.size, h = t.height * d.size;
