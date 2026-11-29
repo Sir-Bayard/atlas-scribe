@@ -7,9 +7,10 @@
  * curtain, or a cliff's top line (a bank or a slope is walked). A Large creature stands on two by two squares, all
  * open, with nothing between them, and moves a square at a time.
  *
- * Returns { open, share, areas, large, notes }: open squares; the share of them in the largest area reached; areas
+ * Returns { open, share, areas, large, notes, routes }: open squares; the share of them in the largest area reached; areas
  * of four squares or more; the share of that area a Large creature can also reach; and notes saying what can't be
- * reached (high ground with no way up, unless its height is sheer) and where a Large creature can't go.
+ * reached (high ground with no way up, unless its height is sheer) and where a Large creature misses much of the open
+ * ground; routes, the smaller places outside buildings or within them a Large creature can't reach (for a GM key).
  */
 import { pointInPolygon } from "../geom.mjs";
 import { heightRegions, deepSquares } from "../height.mjs";
@@ -61,7 +62,8 @@ export function walkGrid(items, size) {
   }
   // (deep water as the scene lays it: whole squares)
   const deep = new Set(deepSquares(heightRegions({ items, size: { squares: size } }), W, H).map(([x, y]) => y * W + x));
-  const rocks = items.filter((i) => i.kind === "rock"), holes = rocks.flatMap((r) => r.holes ?? []);
+  // (a secret way painted as rock, a secret room's doorstep, is floor: found, it's walked)
+  const rocks = items.filter((i) => i.kind === "rock"), holes = rocks.flatMap((r) => [...(r.holes ?? []), ...(r.hidden ?? [])]);
   const closed = items.filter((i) => i.kind === "shell" && i.closed && onGround(i));
   // (an arena's vaults under its stands: solid but for its gate passages and stair halls)
   const vaults = items.filter((i) => i.kind === "interior" && i.arena?.level === 0 && Array.isArray(i.arena.outer));
@@ -113,7 +115,7 @@ export function playOf(items, size, plan) {
     return out;
   });
   const total = walk.list.reduce((a, l) => a + l.length, 0);
-  if (!total) return { open: 0, share: 0, areas: 0, large: 0, notes: [] };
+  if (!total) return { open: 0, share: 0, areas: 0, large: 0, notes: [], routes: [] };
   const main = walk.list.reduce((a, b) => (b.length > a.length ? b : a));
   const mainId = walk.comp[main[0]];
 
@@ -202,13 +204,19 @@ export function playOf(items, size, plan) {
   }).list.filter((l) => l.length >= PLAY.least);
   seen.clear();
   const missed = unique(miss.map(placeOf));
-  // (most of the map shut to it, as a dungeon's passages a square wide: said once; else each place, names said once)
+  // (most of the map shut to it, as a dungeon's passages a square wide: said once in the notes; else each place, names
+  // said once: a note when the ground outside it can't reach is a fifth of the map or more, else a route for the GM key
+  // only)
+  const routes = [];
   if (largeShare < 0.5) notes.push({ level: "info", id: null, message: deep.size > total * 0.25 ? `A Large creature (two squares wide) can't walk through most of the map: deep water cuts it into pieces, and it swims between them.` : `A Large creature (two squares wide) can't get through most of the map: its doors and passages are one square wide.` });
   else if (missed.length) {
     const labels = [...new Set(missed.map((p) => p.label))], named = labels.slice(0, PLAY.list);
     const more = labels.length > PLAY.list ? ` and ${labels.length - PLAY.list} more ${labels.length - PLAY.list === 1 ? "place" : "places"}` : "";
     const list = named.length > 1 && !more ? `${named.slice(0, -1).join(", ")} or ${named.at(-1)}` : `${named.join(", ")}${more}`;
-    notes.push({ level: "info", id: null, message: `A Large creature (two squares wide) can't reach ${list}: a door, gap or path there is one square wide.` });
+    const message = `A Large creature (two squares wide) can't reach ${list}: a door, gap or path there is one square wide.`;
+    // (a building's inside, a ship's deck included, never counts: its door is a square wide on nearly every map)
+    const outdoors = miss.filter((l) => placeOf(l).kind !== "inside").reduce((t, l) => t + l.length, 0);
+    if (outdoors >= total * 0.2) notes.push({ level: "info", id: null, message }); else routes.push(message);
   }
-  return { open: total, share: main.length / total, areas: walk.list.filter((l) => l.length >= PLAY.least).length, large: largeShare, notes };
+  return { open: total, share: main.length / total, areas: walk.list.filter((l) => l.length >= PLAY.least).length, large: largeShare, notes, routes };
 }

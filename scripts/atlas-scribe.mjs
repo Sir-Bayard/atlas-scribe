@@ -35,7 +35,7 @@ import { landPlan, LAND_QUICK, LAND_QUICK_LABELS } from "./core/quick-land.mjs";
 import { readDescription } from "./core/describe.mjs";
 import { registerHeight } from "./foundry/height.mjs";
 import { registerRules, registerRulesSetting, rules } from "./foundry/rules.mjs";
-import { MOD, note } from "./foundry/util.mjs";
+import { MOD, esc, note, uuidLink } from "./foundry/util.mjs";
 import { drawScene, SNAPSHOT } from "./foundry/snapshot.mjs";
 import { registerLabels } from "./foundry/labels-layer.mjs";
 import { makeGazetteer } from "./foundry/gazetteer.mjs";
@@ -360,7 +360,7 @@ const api = {
   /**
    * A trap going off (a trap region's Execute Script calls this on every client as a token moves in): the client that
    * moved the token stops it where the trap is a fall; the active GM's tells the GM in chat (its note and the system's
-   * hazard to roll), locks the doors it seals, and turns off a trap that works once until resetTraps. A creature only
+   * hazard to roll), locks the doors it seals, and turns off a trap that works once until resetTraps (its script only: a carry stays). A creature only
    * the GM controls (a monster the GM moves) doesn't set one off.
    */
   async springTrap(region, behavior, event) {
@@ -371,8 +371,7 @@ const api = {
     if (t.stop && event.user?.isSelf) token.stopMovement?.();
     if (!game.user.isActiveGM) return;
     const scene = region.parent;
-    const esc = (x) => String(x ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
-    const link = t.hazard?.uuid ? ` @UUID[${t.hazard.uuid}]{${esc(t.hazard.name)}}` : "";
+    const link = t.hazard?.uuid ? ` ${uuidLink(t.hazard.uuid, t.hazard.name)}` : "";
     const content = await foundry.applications.ux.TextEditor.implementation.enrichHTML(`<p><strong>${esc(t.name)}</strong> (${esc(token.name)}): ${esc(t.note)}${link ? `</p><p>Roll it as${link}.` : ""}</p>`);
     await ChatMessage.create({ content, whisper: game.users.filter((u) => u.isGM).map((u) => u.id), speaker: { alias: "AtlasScribe" } });
     if (t.doors?.length) {
@@ -380,7 +379,8 @@ const api = {
       const updates = scene.walls.filter((w) => t.doors.includes(w.flags?.[MOD]?.door)).map((w) => ({ _id: w.id, ds: LOCKED }));
       if (updates.length) await scene.updateEmbeddedDocuments("Wall", updates);
     }
-    if (t.reset === "once") await region.updateEmbeddedDocuments("RegionBehavior", region.behaviors.filter((b) => !b.disabled).map((b) => ({ _id: b.id, disabled: true })));
+    // (only the trap's own script goes quiet: a Teleport Token on the region goes on carrying whoever steps in)
+    if (t.reset === "once") await region.updateEmbeddedDocuments("RegionBehavior", region.behaviors.filter((b) => !b.disabled && b.type === "executeScript").map((b) => ({ _id: b.id, disabled: true })));
   },
 
   /**

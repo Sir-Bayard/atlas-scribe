@@ -64,10 +64,14 @@ export function finishLayout(ctx) {
   // (a dungeon of levels: each level walked on its own, its notes saying which level they're about)
   const levels = battle ? [...new Set(items.filter((i) => i.sublevel && i.kind === "rock").map((i) => i.floor))].sort((a, b) => b - a) : [];
   const play = battle ? playOf(levels.length ? items.filter((i) => !(i.floor < 0)) : items, [W, H], plan) : null;
-  if (play) notes.push(...(levels.length ? play.notes.map((n) => ({ ...n, message: `On Level 1, ${n.message[0].toLowerCase()}${n.message.slice(1)}` })) : play.notes));
+  const onLevel = (f, m) => `On Level ${1 - f}, ${m[0].toLowerCase()}${m.slice(1)}`;
+  if (play) notes.push(...(levels.length ? play.notes.map((n) => ({ ...n, message: onLevel(0, n.message) })) : play.notes));
+  // (where a Large creature can't go, kept for the GM key rather than said on every map)
+  const routes = play ? (levels.length ? play.routes.map((m) => onLevel(0, m)) : [...play.routes]) : [];
   for (const f of levels) {
     const lp = playOf(items.filter((i) => i.floor === f || i.kind === "ground").map((i) => (i.floor === f ? { ...i, floor: 0 } : i)), [W, H], plan);
-    notes.push(...lp.notes.map((n) => ({ ...n, message: `On Level ${1 - f}, ${n.message[0].toLowerCase()}${n.message.slice(1)}` })));
+    notes.push(...lp.notes.map((n) => ({ ...n, message: onLevel(f, n.message) })));
+    routes.push(...lp.routes.map((m) => onLevel(f, m)));
   }
   // (a map under the ground all over, a dungeon, cave or mine, its rock spanning nine tenths of it or more: the same in
   // every season, no snow on its rubble)
@@ -77,6 +81,7 @@ export function finishLayout(ctx) {
     atlasScribe: LAYOUT_VERSION,
     plan: plan.id ?? null,
     kind: plan.kind,
+    ...(routes.length ? { routes } : {}),
     seed: plan.seed, // (for a style's own noise, which must be the same in every tile)
     size: { squares: [W, H], ftPerSquare: sq },
     season: underground ? "summer" : seasonOf(plan),

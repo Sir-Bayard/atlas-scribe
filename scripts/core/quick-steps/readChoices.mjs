@@ -3,7 +3,7 @@ import { CENTERS, CITIES, PICK, QUICK, QUICK_ANY, QUICK_WALLS, SHORES, SIZES, VI
 import { CITY_SHAPES, CITY_WATER, RIVER_FORMS, SHAPE_FORMS, SHAPE_WATER, shapeOf } from "../quick-city.mjs";
 import { rng } from "../rng.mjs";
 import { readDirections } from "../directions.mjs";
-import { censusOf } from "../census.mjs";
+import { censusOf, peopleNumber } from "../census.mjs";
 import { GROUNDS } from "../terrain.mjs";
 import { LANDMARKS } from "../countryside.mjs";
 import { CAMPS } from "../camps.mjs";
@@ -21,7 +21,7 @@ export function readChoices(ctx) {
   const choices = {}; ctx.choices = choices;
   // (people, when given, set the size, as if it were asked for, and scale its ground by area; so a size's
   // own people make that size's own map)
-  const people = Number(ctx.options.people);
+  const people = peopleNumber(ctx.options.people);
   if (Number.isFinite(people) && people > 0) { ctx.census = censusOf(people, ctx.options.density, { least: ctx.options.sizeFloor }); ctx.options = { ...ctx.options, size: ctx.census.size }; }
   for (const [k, list] of Object.entries(QUICK)) if (!QUICK_ANY.includes(k)) choices[k] = list.includes(ctx.options[k]) ? ctx.options[k] : pick.pick(PICK[k] ?? list);
   if (ctx.census) {

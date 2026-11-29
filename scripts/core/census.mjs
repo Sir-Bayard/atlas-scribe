@@ -106,6 +106,14 @@ export function censusOf(people, density = "usual", { least = null } = {}) {
   return { people: n, size, density: dens, area, scale: Math.sqrt(area), counts, fields };
 }
 
+/** A people count as given: a number, or a string that may carry separators ("12,000", "12 000", "12_000"). NaN when it isn't one. */
+export function peopleNumber(p) {
+  if (typeof p === "number") return p;
+  if (typeof p !== "string") return NaN;
+  const t = p.trim().replace(/(\d)[,\s_](?=\d{3}(\D|$))/g, "$1");
+  return t === "" ? NaN : Number(t);
+}
+
 /** A number of people as a GM would say it: "2,400". */
 export function peopleText(n) {
   const v = Math.round(Number(n) || 0);

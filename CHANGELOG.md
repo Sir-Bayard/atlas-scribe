@@ -26,7 +26,7 @@ A scene made with 1.4 stays as it is until you open its plan and click Update Sc
 
 **Battle maps**
 - Turned and mirrored by the seed; features meet at a point (the road fords the stream, the stream falls over the cliff); arrangements beyond straight across.
-- Maps that play well: every part reachable, a way up each cliff unless Sheer Cliff, cover spread at useful spacing, slowing regions on whole squares, and notes saying where a Large creature can't go.
+- Maps that play well: every part reachable, a way up each cliff unless Sheer Cliff, cover spread at useful spacing, slowing regions on whole squares, and a note when a Large creature misses a fifth or more of the open ground (on a dungeon, the smaller places it misses are in the key's Getting Around).
 - Smooth hills, clear water with beds and riffles (shallow rapids), waterfalls that pour over the cliff, fords and ramps that read as what they are.
 - Scatter by place, worn paths, story props with a line for the GM, tree trunks as cover.
 - Street maps: town houses in rows wall to wall, the notable building in full, the neighbors roofs only (or Full Interiors), quarter dressing and street furniture; a hamlet's or village's Market quarter is its homes around a market place with stalls; streets climb a cliff by a ramp and cross a stream on a bridge.
@@ -57,6 +57,11 @@ A scene made with 1.4 stays as it is until you open its plan and click Update Sc
 **Art**
 - Forgotten Adventures art through FA Nexus (Forgotten Adventures' own Foundry module) for every new site. Where the art for something is Patreon-only, AtlasScribe falls back to a free Forgotten Adventures file when there is one, so a GM without Patreon still gets FA art; a winter map's snow is drawn rather than painted with summer art.
 - `api.snapshot` takes `level` and `roofs`.
+
+**Scripts**
+- `briefPlan` takes a choice by the flat name `briefChoices` gives it where that differs from its place (`towerUse`, `shipKind`, `castleSite`, `buildingSize`) as well as nested (`tower: { use }`).
+- `quickPlan` reads `people` written with separators (`"12,000"`).
+- A trap that works once turns off only its own script, so a carry on the same region goes on working.
 
 **Describe**
 - Settlements read people every usual way ("a metropolis of 300,000", "400k people", "half a million").

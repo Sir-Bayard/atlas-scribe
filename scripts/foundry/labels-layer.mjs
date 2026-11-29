@@ -5,12 +5,11 @@
  * one (Tab), moves it (the arrow keys, Shift for bigger steps), bends it ([ and ]) and opens it (Enter). The layer's
  * scene controls also show or hide every label and switch the map's views (physical, political, cultural).
  */
-import { MOD } from "./util.mjs";
+import { MOD, esc } from "./util.mjs";
 import { glyphsOf } from "../core/label-curve.mjs";
 import { labelsIn, patchLabel, showAll, resetLabel, labelPoints } from "../core/scene-labels.mjs";
 import { VIEWS, viewChanges, viewOf } from "../core/scene-views.mjs";
 
-const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 /** Whether a color is light (a light label is outlined in black, a dark one in white, as Foundry outlines a drawing's text). */
 const light = (hex) => { const n = parseInt(String(hex).slice(1), 16); return ((n >> 16) & 255) * 0.299 + ((n >> 8) & 255) * 0.587 + (n & 255) * 0.114 > 140; };
 

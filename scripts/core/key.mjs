@@ -101,8 +101,9 @@ export function dungeonKey(L) {
       for (const s of [...out[k].stairs, ...out[k].drops]) s.to = lower.rooms.find((q) => pointInPolygon(s.at, q.poly)) ?? null;
     }
   }
-  // (where a Large creature can't go: the map's reach on its first level)
-  const routes = (L.notes ?? []).map((x) => x.message).filter((m) => /Large creature/.test(m));
+  // (where a Large creature can't go: the notes that say it, then the smaller places it misses; on a map of levels each
+  // line names its level)
+  const routes = [...(L.notes ?? []).map((x) => x.message).filter((m) => /Large creature/.test(m)), ...(L.routes ?? [])];
   return { floors: out, numbers, routes, count: n };
 }
 
@@ -119,6 +120,6 @@ export function keyHtml(key, esc = (t) => String(t ?? "")) {
     const down = [...f.stairs.map((s) => `Stairs${s.from ? ` in ${s.from.n}` : ""} go down to ${s.to ? `${s.to.n} on ` : ""}Level ${1 - s.down}.`), ...f.drops.map((d) => `A pit${d.from ? ` in ${d.from.n}` : ""} drops to ${d.to ? d.to.n : "a passage"} on Level ${1 - d.down}.`)];
     if (down.length) parts.push(`<h3>Down</h3><ul>${down.map((t) => li(esc(t))).join("")}</ul>`);
   }
-  if (key.routes.length) parts.push(`<h3>Getting Around${many ? " (Level 1)" : ""}</h3><ul>${key.routes.map((t) => li(esc(t))).join("")}</ul>`);
+  if (key.routes.length) parts.push(`<h3>Getting Around</h3><ul>${key.routes.map((t) => li(esc(t))).join("")}</ul>`);
   return parts.join("");
 }

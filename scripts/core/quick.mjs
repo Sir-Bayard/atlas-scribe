@@ -10,7 +10,7 @@ import { readDirections } from "./directions.mjs";
 import { rng } from "./rng.mjs";
 import { PLAN_VERSION } from "./plan.mjs";
 import { cityPlan, RIVER_FORMS, CITY_SHAPES, SHAPE_WATER, shapeOf } from "./quick-city.mjs";
-import { DENSITIES, DENSITY, PEOPLE_RANGE, BUILDING_MOST, peopleText } from "./census.mjs";
+import { DENSITIES, DENSITY, PEOPLE_RANGE, BUILDING_MOST, peopleNumber, peopleText } from "./census.mjs";
 import { blockFeet, toBlockLevel } from "./blocks.mjs";
 import { CAMPS, CAMP_LABELS } from "./camps.mjs";
 import { GRADIENTS } from "./city-steps/gradientPoints.mjs";
@@ -218,14 +218,14 @@ function quickNotes(options) {
   // (people: a number from 20 to 250,000; a density from its list)
   const p = options.people;
   if (p !== undefined && p !== null && p !== "") {
-    const n = Number(p);
+    const n = peopleNumber(p);
     if (!Number.isFinite(n)) notes.push(`The people ${JSON.stringify(p)} isn't a number, so the size was used.`);
     else if (n <= 0) notes.push(`A place needs some people (${peopleText(n)} were asked for), so the size was used.`);
     else if (n < PEOPLE_RANGE[0] || n > PEOPLE_RANGE[1]) notes.push(`${peopleText(n)} people is outside what Quick Start makes (${peopleText(PEOPLE_RANGE[0])} to ${peopleText(PEOPLE_RANGE[1])}), so ${peopleText(Math.max(PEOPLE_RANGE[0], Math.min(PEOPLE_RANGE[1], n)))} were used.`);
   }
   if (options.density !== undefined && options.density !== null && options.density !== "" && !DENSITIES.includes(options.density)) notes.push(`"${options.density}" isn't a density Quick Start knows (${DENSITIES.join(", ")}), so usual was used.`);
   // (a density only turns people into ground)
-  else if (DENSITIES.includes(options.density) && options.density !== "usual" && !(Number(p) > 0)) notes.push(`A density goes with a number of people, so ${options.density} was let go.`);
+  else if (DENSITIES.includes(options.density) && options.density !== "usual" && !(peopleNumber(p) > 0)) notes.push(`A density goes with a number of people, so ${options.density} was let go.`);
   return notes;
 }
 

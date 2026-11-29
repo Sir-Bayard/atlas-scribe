@@ -343,7 +343,8 @@ export function normalizeBrief(input = {}) {
  * keeps as `brief` so the window can show what it was made from; notes: what couldn't be made as asked).
  */
 export function briefPlan(input = {}, opts = {}) {
-  input ??= {};
+  const flat = [];
+  input = flatChoices(input ?? {}, flat);
   const b = normalizeBrief(input);
   // (a huge map is a dungeon's only: another site's is large, said below)
   const hugeOff = b.size === "huge" && b.site !== "dungeon" && b.site !== "mine";
@@ -362,7 +363,7 @@ export function briefPlan(input = {}, opts = {}) {
   }
   if (input.state !== undefined && input.state !== null && input.state !== "" && input.state !== (b.state ?? "intact")) notes.push(STATES.includes(input.state) ? `${/^[aeiou]/.test(b.site) ? "An" : "A"} ${b.site} map can't be ${STATE_NAMES[input.state].toLowerCase()} (that's for ${STATE_SITES[input.state].join(", ")}), so it's intact.` : `"${input.state}" isn't a state the brief knows (${BRIEF.state.join(", ")}), so the map is intact.`);
   if (input.entrance !== undefined && input.entrance !== null && input.entrance !== "" && input.entrance !== "none" && input.entrance !== b.entrance) notes.push(BRIEF.entrance.includes(input.entrance) ? `A way down is cut into a wilderness, a roadside or a camp map, so this ${b.site} map has none.` : `"${input.entrance}" isn't a way down the brief knows (${BRIEF.entrance.join(", ")}), so there's none.`);
-  notes.push(...unknownKeys(input, b));
+  notes.push(...flat, ...unknownKeys(input, b));
   if (hugeOff) notes.push(`A huge map is for a dungeon only, so this ${b.site} map is large.`);
   notes.push(...belowNotes(b, input));
   // A cave or dungeon: the whole map solid rock with its floor carved out (layout/underground.mjs), dark, torches at
@@ -753,6 +754,30 @@ const BRIEF_KEYS = {
 };
 
 /**
+ * A brief with its choices named as BRIEF's table names them (towerUse, shipKind, castleSite, buildingSize) moved where
+ * the brief holds them (tower: { use }, ship: { kind }). A nested one given too wins, and said (an array to push the
+ * notes to) hears the flat one was let go; a group given as something other than its choices (tower: "lighthouse") is
+ * left for unknownKeys to say. A key named for its own place (levels, place) stays out too, unknownKeys saying where it
+ * belongs.
+ */
+export function flatChoices(input, said = null) {
+  if (!input || typeof input !== "object" || Array.isArray(input)) return input;
+  const out = { ...input };
+  for (const [g, keys] of Object.entries(BRIEF_KEYS)) {
+    if (g === "top") continue;
+    for (const [k, list] of Object.entries(keys)) {
+      if (!list || list === k || BRIEF_KEYS.top.includes(list) || out[list] === undefined) continue;
+      if (out[g] !== undefined && out[g] !== null && (typeof out[g] !== "object" || Array.isArray(out[g]))) continue;
+      const held = out[g] ?? {};
+      if (held[k] === undefined) out[g] = { ...held, [k]: out[list] };
+      else if (held[k] !== out[list]) said?.push(`"${list}" and ${g}.${k} were both given, so ${g}.${k} was used.`);
+      delete out[list];
+    }
+  }
+  return out;
+}
+
+/**
  * What a brief has that it doesn't know, said: a key it doesn't know, a choice that holds others given as
  * something else, a feature or an inner choice's value it doesn't know. b: the brief as used.
  */
@@ -763,6 +788,9 @@ function unknownKeys(input, b) {
   for (const k of Object.keys(input)) {
     if (BRIEF_KEYS.top.includes(k) || input[k] === undefined) continue;
     const home = inner.filter((g) => Object.hasOwn(BRIEF_KEYS[g], k));
+    // (a choice by its table name whose group was given as something else: flatChoices left it here)
+    const named = inner.flatMap((g) => Object.entries(BRIEF_KEYS[g]).filter(([c, l]) => l === k && l !== c).map(([c]) => `${g}.${c}`))[0];
+    if (named) { out.push(`"${k}" is ${named}, and ${named.split(".")[0]} wasn't given as its choices, so it was left out.`); continue; }
     out.push(home.length ? `"${k}" belongs under ${home.join(" or ")} (as ${home[0]}: { ${k}: ... }), so it was left out.` : `"${k}" isn't something a brief knows, so it was left out.`);
   }
   for (const g of inner) {
@@ -774,7 +802,7 @@ function unknownKeys(input, b) {
       if (!Object.hasOwn(BRIEF_KEYS[g], k)) { out.push(`"${g}.${k}" isn't something a brief knows, so it was left out.`); continue; }
       const list = BRIEF_KEYS[g][k], given = v[k], used = b[g]?.[k];
       // (a moat given as yes or no is read as one)
-      if (list && given !== null && given !== "" && typeof given !== "boolean" && String(given) !== String(used)) out.push(`"${given}" isn't a ${g}.${k} the brief knows (${BRIEF[list].join(", ")}), so ${used} was used.`);
+      if (list && given !== null && given !== "" && typeof given !== "boolean" && String(given) !== String(used)) out.push(`"${given}" isn't a value of ${g}.${k} the brief knows (${BRIEF[list].join(", ")}), so ${used} was used.`);
     }
   }
   if (input.features !== undefined && input.features !== null && !Array.isArray(input.features)) out.push(`"features" is a list (${BRIEF.features.join(", ")}), so the site's own were used.`);

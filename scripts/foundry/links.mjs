@@ -8,6 +8,7 @@
  * scene keeps where its ways through are (flags entrances) and what it was made from (flags source).
  */
 import { entrancesOf, spotsOf, linkOf, backOf } from "../core/links.mjs";
+import { esc, uuidLink } from "./util.mjs";
 
 const MOD = "atlas-scribe";
 const isObj = (v) => !!v && typeof v === "object" && !Array.isArray(v);
@@ -71,10 +72,9 @@ async function linkEntry() {
 
 /** One end's page in the links entry: where it leads, made or updated in place. */
 async function pageFor(entry, scene, other, end, walk) {
-  const esc = (t) => String(t ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
   const name = `${scene.name}: to ${other.name}`;
   const how = walk ? " A token that steps into the way through is asked whether to go on, then carried to the other map, and the players who own it are taken there too." : "";
-  const text = `<p>${esc(end.name ? `${end.name} leads to` : "This map was made from")} @UUID[${other.uuid}]{${esc(other.name)}}. Double-click the pin to view that scene.${how}</p>`;
+  const text = `<p>${esc(end.name ? `${end.name} leads to` : "This map was made from")} ${uuidLink(other.uuid, other.name)}. Double-click the pin to view that scene.${how}</p>`;
   const at = `${scene.id}>${other.id}`, have = entry.pages.find((p) => p.getFlag(MOD, "link") === at);
   if (have) { await have.update({ name, "text.content": text }); return have; }
   const [made] = await entry.createEmbeddedDocuments("JournalEntryPage", [{ name, type: "text", text: { content: text, format: 1 }, flags: { [MOD]: { link: at } } }]);

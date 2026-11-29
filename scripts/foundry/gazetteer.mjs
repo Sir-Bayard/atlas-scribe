@@ -4,9 +4,8 @@
  * their own; and map notes on the scene's towns, each opening its page. GM only: players see neither the entry nor the
  * notes until the GM shares them. Made again, it replaces the entry's pages and the notes it placed.
  */
-import { MOD } from "./util.mjs";
+import { MOD, esc } from "./util.mjs";
 
-const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const para = (s) => `<p>${esc(s)}</p>`;
 const items = (list) => (list.length ? `<ul>${list.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : "");
 

@@ -25,7 +25,7 @@ import { TRAPS } from "../core/layout/traps.mjs";
 import { dungeonKey, keyHtml } from "../core/key.mjs";
 import { paintKey } from "../render/gm-key.mjs";
 import { rules as rulesInUse, regionsAdapter, CORE } from "./rules.mjs";
-import { MOD } from "./util.mjs";
+import { MOD, esc } from "./util.mjs";
 import { animalActor, animalToken, ownPicture, ANIMALS } from "./animals.mjs";
 import { fetchToken } from "./art/fa-nexus.mjs";
 
@@ -474,7 +474,6 @@ export async function publish({ plan, image, width, height, folder, layout = nul
       const gk = dungeonKey(layout);
       if (gk) {
         numbers = gk.numbers;
-        const esc = (t) => String(t ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
         extra.push({ at: "@key", page: { name: "Key", type: "text", text: { content: keyHtml(gk, esc), format: 1 } } });
         const { canvas } = paintKey(layout, gk, (w, h) => new OffscreenCanvas(w, h));
         const path = fresh(await upload(`${folder}/keys`, `${sceneId}-gm.webp`, await canvas.convertToBlob({ type: "image/webp", quality: 0.9 })));
@@ -1019,7 +1018,6 @@ export async function storyNotes(layout, scene, plan, level = null, levelOf = nu
   const flagged = (d) => isObj(d.flags?.[MOD]) && "story" in d.flags[MOD];
   const ofPlan = (d) => flagged(d) && d.flags[MOD].story === key;
   let entry = game.journal.find(ofPlan) ?? null;
-  const esc = (t) => String(t ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
   const pageOf = (st, k, i = k) => ({ name: numbers?.get(st.id) ? named(st) : st.name || `Story ${i + 1}`, type: "text", sort: k * 100, text: { content: `<p>${esc(st.note)}</p>`, format: 1 }, flags: { [MOD]: { story: key, at: st.id } } });
   // (and pages of its own before the stories': a dungeon's key and reference picture, each { at, page })
   const pages = [...extra.map((x) => ({ id: x.at, page: (k) => ({ ...x.page, sort: -1000 + k, flags: { [MOD]: { story: key, at: x.at } } }) })), ...list.map((st, i) => ({ id: st.id, page: (k) => pageOf(st, k, i) }))];
