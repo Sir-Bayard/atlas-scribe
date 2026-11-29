@@ -1,5 +1,5 @@
 /**
- * Sound on a published battle map (M7, chunk 27C): the GM's sound folders read for audio files, each file matched to
+ * Sound on a published battle map: the GM's sound folders read for audio files, each file matched to
  * kinds of sound by the words in its name (core/sounds.mjs) unless a kind is set by hand in the Art window's Sounds
  * tab, and Foundry ambient sounds placed where the layout's water, fires, inns, forges, markets, cliffs, woods and
  * caves are: looping, walls muffling them, on their level, a wood's day and night sounds swapping with the darkness.
@@ -31,6 +31,8 @@ export function storedSoundKinds() {
 // (the folders as last read, kept a minute, until a sound setting changes, or until the GM or a publish reads them
 // again; and a read under way, which a second asker waits on)
 const KEEP_MS = 60000;
+/** A read this new counts as fresh: a set's maps, published one after another, read the folders once. */
+const FRESH_MS = 15000;
 let read = null, readAt = 0, reading = null, generation = 0;
 /** Forgets the folders read, so the next use reads them again. */
 export function forgetSounds() { read = null; reading = null; generation++; }
@@ -71,14 +73,18 @@ async function walk() {
 
 /**
  * What each kind of sound will play: { files: { kind: [paths] }, off: [kinds turned off], errors, cut, folders } (the
- * Sounds tab shows it). fresh: read the folders again first (a publish: the folders as they are now).
+ * Sounds tab shows it). fresh: the folders as they are now (a publish), read again unless the last read is a few seconds
+ * old.
  */
 export async function soundChoices({ fresh = false } = {}) {
   const folders = storedSoundFolders(), hand = storedSoundKinds();
-  if (fresh) forgetSounds();
+  if (fresh && !(read && Date.now() - readAt < FRESH_MS)) forgetSounds();
   const r = folders.length ? await readSoundFolders() : { files: [], errors: [], cut: false };
   return { files: soundFiles(r.files, hand), off: soundsOff(hand), errors: r.errors, cut: r.cut, folders };
 }
+
+/** The kinds heard over the whole map, on every level at the ground or above it. */
+const MAP_WIDE = ["forest", "night", "sea", "wind"];
 
 /**
  * A battle map's ambient sounds as AmbientSound data (radius in the scene's feet), each flagged as AtlasScribe's, its
@@ -98,7 +104,9 @@ export function soundData(layout, plan, files, { sceneX, sceneY, pps, ft = 5, le
       path, volume: s.volume, repeat: true, easing: true, walls: s.walls, locked: true, ...(s.darkness ? { darkness: s.darkness } : {}),
       // (muffled behind walls; echoing under the ground)
       effects: { base: s.echo ? { type: "reverb", intensity: 4 } : { intensity: 5 }, muffled: { type: "lowpass", intensity: 5 } },
-      ...(levelOf ? { levels: [levelOf.get(s.floor)] } : {}),
+      // (the whole map's air, a wood's, the sea's, the wind's: heard on every level at the ground or above it, a tree
+      // village's walks and a lighthouse's top among them)
+      ...(levelOf ? { levels: MAP_WIDE.includes(s.kind) && !s.floor ? [...levelOf].filter(([f]) => f >= 0).map(([, id]) => id) : [levelOf.get(s.floor)] } : {}),
       flags: { [MOD]: { built: plan?.id ?? null, kind: "sound", sound: s.kind } },
     });
   }

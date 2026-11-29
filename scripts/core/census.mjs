@@ -1,5 +1,5 @@
 /**
- * People as a settlement's input (the 1.5 plan's chunk 12, T1): how many people live in a place sets its size, how much
+ * People as a settlement's input: how many people live in a place sets its size, how much
  * ground it covers and how many of its main parts it has, by rule per thousand people with floors.
  *
  * The size names are presets: each is the people today's Quick Start place of that size houses (read off its building

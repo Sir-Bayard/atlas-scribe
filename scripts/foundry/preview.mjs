@@ -29,7 +29,7 @@ import { regionPlan } from "../core/quick-region.mjs";
 import { landPlan } from "../core/quick-land.mjs";
 import { townFromPlace } from "../core/place-town.mjs";
 import { storedNameSets } from "./name-sets.mjs";
-import { quickDialog, openDialog, importDialog, confirmSaveOver, confirmSetOver, confirmDrop, confirmDraft, summaryDialog } from "./plan-files-ui.mjs";
+import { quickDialog, openDialog, importDialog, confirmSaveOver, confirmSetOver, confirmDrop, confirmDraft, confirmSaveFirst, summaryDialog } from "./plan-files-ui.mjs";
 import { rememberWindow } from "../kit/window-memory.mjs";
 import { keyboardWindow } from "../kit/keyboard.mjs";
 import { storage } from "../kit/storage.mjs";
@@ -431,10 +431,10 @@ export class AtlasScribeApp extends Base {
     return street ? { kind: "street", item: street } : null;
   }
 
-  /** Bridges, fords, props, lights and gradients: points that can be clicked, [{ id, type, at }]. A bridge is where it was drawn (moved onto its road). */
+  /** Bridges, fords, props, lights, gradients, stories and ways down: points that can be clicked, [{ id, type, at }]. A bridge is where it was drawn (moved onto its road). */
   #points() {
     const drawn = new Map((this.#result?.crossings ?? []).map((c) => [c.id, c.at]));
-    return (this.#plan?.features ?? []).filter((f) => (f?.type === "crossing" || f?.type === "prop" || f?.type === "place" || f?.type === "light" || f?.type === "gradient" || (f?.type === "terrain" && f.class === "peak") || f?.type === "entrance") && Array.isArray(f.at))
+    return (this.#plan?.features ?? []).filter((f) => (f?.type === "crossing" || f?.type === "prop" || f?.type === "place" || f?.type === "light" || f?.type === "gradient" || (f?.type === "terrain" && f.class === "peak") || f?.type === "entrance" || f?.type === "story") && Array.isArray(f.at))
       .map((f) => ({ id: f.id, type: f.type, at: drawn.get(f.id) ?? f.at }));
   }
 
@@ -461,13 +461,13 @@ export class AtlasScribeApp extends Base {
     if (!this.#plan) {
       el.classList.add("as-empty");
       el.innerHTML = `<div class="as-pv-welcome">
-          <i class="fa-solid fa-map-location-dot"></i>
+          <i class="fa-solid fa-map-location-dot" aria-hidden="true"></i>
           <h2>Make a Map</h2>
           <p>Quick Start makes a hamlet, village, town or city, a battle map, or a region from a kingdom to a whole world, from a few choices or a few words. Then change anything on the map here (reroll, reshape, change settings, draw new things) and make it into a scene.</p>
           <div class="as-pv-tools">
-            <button type="button" data-action="asQuick"><i class="fa-solid fa-wand-magic-sparkles"></i> Quick Start</button>
-            <button type="button" data-action="asOpen"><i class="fa-solid fa-folder-open"></i> Open a Saved Plan</button>
-            <button type="button" data-action="asImport"><i class="fa-solid fa-file-import"></i> Import a Plan</button>
+            <button type="button" data-action="asQuick"><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i> Quick Start</button>
+            <button type="button" data-action="asOpen"><i class="fa-solid fa-folder-open" aria-hidden="true"></i> Open a Saved Plan</button>
+            <button type="button" data-action="asImport"><i class="fa-solid fa-file-import" aria-hidden="true"></i> Import a Plan</button>
           </div>
           ${this.#error ? `<p class="as-pv-error">${esc(this.#error)}</p>` : ""}
         </div>`;
@@ -517,7 +517,7 @@ export class AtlasScribeApp extends Base {
     el.innerHTML = `
       <div class="as-pv-map ${this.#busy || this.#placing ? "as-busy" : ""} ${this.#stale ? "as-stale" : ""} ${this.#tool ? "as-drawing" : ""}">
         ${map}
-        <div class="as-pv-wait"><i class="fa-solid fa-spinner fa-spin"></i> ${this.#placing && !this.#busy ? esc(this.#placingWhat ?? "Working") : "Drawing"} <button type="button" data-action="asStopDraw" data-tooltip-text="${this.#placing && !this.#busy ? "Stop (nothing is changed)" : "Stop drawing (the change that started it is taken back)"}">Stop</button></div>
+        <div class="as-pv-wait"><i class="fa-solid fa-spinner fa-spin" aria-hidden="true"></i> ${this.#placing && !this.#busy ? esc(this.#placingWhat ?? "Working") : "Drawing"} <button type="button" data-action="asStopDraw" data-tooltip-text="${this.#placing && !this.#busy ? "Stop (nothing is changed)" : "Stop drawing (the change that started it is taken back)"}">Stop</button></div>
         ${this.#error ? `<p class="as-pv-error" role="alert">${esc(this.#error)}${!r && !this.#busy ? ` <button type="button" data-action="asRedraw">Draw It</button>` : ""}</p>` : ""}
       </div>
       <aside class="as-pv-side">
@@ -527,22 +527,22 @@ export class AtlasScribeApp extends Base {
           <p class="as-pv-hint">${esc(status)}</p>
         </header>
         <div class="as-pv-tools as-pv-file">
-          <button type="button" data-action="asQuick" aria-label="Quick Start" data-tooltip-text="Quick Start: a new plan from a few choices" ${this.#working ? "disabled" : ""}><i class="fa-solid fa-wand-magic-sparkles"></i></button>
-          <button type="button" data-action="asOpen" aria-label="Open a Saved Plan" data-tooltip-text="Open a saved plan" ${this.#working ? "disabled" : ""}><i class="fa-solid fa-folder-open"></i></button>
-          <button type="button" data-action="asImport" aria-label="Import a Plan" data-tooltip-text="Import a plan (JSON, or a mapplan block)" ${this.#working ? "disabled" : ""}><i class="fa-solid fa-file-import"></i></button>
-          <button type="button" data-action="asSave" aria-label="Save the Plan" data-tooltip-text="Save the plan in this world" class="${this.dirty ? "as-on" : ""}"><i class="fa-solid fa-floppy-disk"></i></button>
-          <button type="button" data-action="asExport" aria-label="Download the Plan" data-tooltip-text="Download the plan as a file"><i class="fa-solid fa-file-export"></i></button>
-          <button type="button" data-action="asCopy" aria-label="Copy the Plan" data-tooltip-text="Copy the plan as JSON"><i class="fa-solid fa-copy"></i></button>
-          <button type="button" data-action="asPlan" aria-label="Plan Settings" data-tooltip-text="Plan settings: name, season, size, the scene" class="${this.#inspect === "@plan" ? "as-on" : ""}"><i class="fa-solid fa-gear"></i></button>
-          <button type="button" data-action="asArt" data-tooltip-text="Art: folders, art you choose, filename rules" aria-label="Art"><i class="fa-solid fa-images"></i></button>
+          <button type="button" data-action="asQuick" aria-label="Quick Start" data-tooltip-text="Quick Start: a new plan from a few choices" ${this.#working ? "disabled" : ""}><i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i></button>
+          <button type="button" data-action="asOpen" aria-label="Open a Saved Plan" data-tooltip-text="Open a saved plan" ${this.#working ? "disabled" : ""}><i class="fa-solid fa-folder-open" aria-hidden="true"></i></button>
+          <button type="button" data-action="asImport" aria-label="Import a Plan" data-tooltip-text="Import a plan (JSON, or a mapplan block)" ${this.#working ? "disabled" : ""}><i class="fa-solid fa-file-import" aria-hidden="true"></i></button>
+          <button type="button" data-action="asSave" aria-label="Save the Plan" data-tooltip-text="Save the plan in this world" class="${this.dirty ? "as-on" : ""}"><i class="fa-solid fa-floppy-disk" aria-hidden="true"></i></button>
+          <button type="button" data-action="asExport" aria-label="Download the Plan" data-tooltip-text="Download the plan as a file"><i class="fa-solid fa-file-export" aria-hidden="true"></i></button>
+          <button type="button" data-action="asCopy" aria-label="Copy the Plan" data-tooltip-text="Copy the plan as JSON"><i class="fa-solid fa-copy" aria-hidden="true"></i></button>
+          <button type="button" data-action="asPlan" aria-label="Plan Settings" data-tooltip-text="Plan settings: name, season, size, the scene" class="${this.#inspect === "@plan" ? "as-on" : ""}"><i class="fa-solid fa-gear" aria-hidden="true"></i></button>
+          <button type="button" data-action="asArt" data-tooltip-text="Art: folders, art you choose, filename rules" aria-label="Art"><i class="fa-solid fa-images" aria-hidden="true"></i></button>
           <button type="button" data-action="asFiles"${labelAttr("Files: each plan's maps and backups")}><i class="fa-solid fa-folder-tree" aria-hidden="true"></i></button>
           <button type="button" data-action="asSummary"${labelAttr("Summary: what the map holds, to copy into your notes")} ${this.#plan && !this.#working ? "" : "disabled"}><i class="fa-solid fa-list-ul" aria-hidden="true"></i></button>
         </div>
-        ${problems.length ? `<details class="as-pv-problems"><summary><i class="fa-solid fa-triangle-exclamation"></i> ${problems.length} problem${problems.length === 1 ? "" : "s"} in the plan</summary><ul>${problems.map((p) => `<li class="as-${p.level}">${esc(p.message)}</li>`).join("")}</ul></details>` : ""}
+        ${problems.length ? `<details class="as-pv-problems"><summary><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> ${problems.length} problem${problems.length === 1 ? "" : "s"} in the plan</summary><ul>${problems.map((p) => `<li class="as-${p.level}">${esc(p.message)}</li>`).join("")}</ul></details>` : ""}
         <div class="as-pv-tools">
-          <button type="button" data-action="asDraw" class="${this.#palette ? "as-on" : ""}" data-tooltip-text="Draw something new: a district, area, square, building, road, river, wall, bridge, prop or label" ${this.#working ? "disabled" : ""}><i class="fa-solid fa-pen"></i> Draw</button>
-          ${this.#plan?.kind !== "battle" && this.#plan?.kind !== "region" ? `<button type="button" data-action="asBattle" class="${this.#tool?.id === "battle" ? "as-on" : ""}" data-tooltip-text="Pick an area of this map to make a battle map of: its streets, water and notable buildings where they are here, its houses built again at battle size" ${this.#working || !this.#result ? "disabled" : ""}><i class="fa-solid fa-chess-board"></i> Battle Map</button>` : ""}
-          <button type="button" data-action="asRerollAll" ${this.#working ? "disabled" : ""}><i class="fa-solid fa-dice"></i> Reroll All</button>
+          <button type="button" data-action="asDraw" class="${this.#palette ? "as-on" : ""}" data-tooltip-text="Draw something new: a district, area, square, building, road, river, wall, bridge, prop or label" ${this.#working ? "disabled" : ""}><i class="fa-solid fa-pen" aria-hidden="true"></i> Draw</button>
+          ${this.#plan?.kind !== "battle" && this.#plan?.kind !== "region" ? `<button type="button" data-action="asBattle" class="${this.#tool?.id === "battle" ? "as-on" : ""}" data-tooltip-text="Pick an area of this map to make a battle map of: its streets, water and notable buildings where they are here, its houses built again at battle size" ${this.#working || !this.#result ? "disabled" : ""}><i class="fa-solid fa-chess-board" aria-hidden="true"></i> Battle Map</button>` : ""}
+          <button type="button" data-action="asRerollAll" ${this.#working ? "disabled" : ""}><i class="fa-solid fa-dice" aria-hidden="true"></i> Reroll All</button>
           <button type="button" data-action="asUndo" ${this.#history.length && !this.#working ? "" : "disabled"} data-tooltip-text="Back to the plan before the last change (Ctrl+Z)"><i class="fa-solid fa-rotate-left" aria-hidden="true"></i> Undo</button>
           <button type="button" data-action="asRedo" ${this.#future.length && !this.#working ? "" : "disabled"} data-tooltip-text="The change Undo took back (Ctrl+Y)"><i class="fa-solid fa-rotate-right" aria-hidden="true"></i> Redo</button>
         </div>
@@ -557,18 +557,18 @@ export class AtlasScribeApp extends Base {
         ${notes.length ? `<details class="as-pv-notes"><summary>${notes.length} note${notes.length === 1 ? "" : "s"}</summary><ul>${notes.map((n) => `<li>${esc(n)}</li>`).join("")}</ul></details>` : ""}
         ${lastScene}
         <div class="as-pv-tools">
-          <button type="button" data-action="asOutlines" class="${this.#outlines ? "as-on" : ""}"><i class="fa-solid fa-draw-polygon"></i> Outlines</button>
-          <button type="button" data-action="asShapes" class="${this.#shapes ? "as-on" : ""}" data-tooltip-text="Drag corners and points to reshape districts, areas, roads, rivers, walls, ponds, lakes, seas and docks; drag the dot in a side's middle to add one; alt-click or right-click one to remove it" ${this.#busy ? "disabled" : ""}><i class="fa-solid fa-vector-square"></i> Shapes</button>
-          <button type="button" data-action="asFit" data-tooltip-text="Fit the map to the window (or double-click it)"><i class="fa-solid fa-expand"></i> Fit</button>
+          <button type="button" data-action="asOutlines" class="${this.#outlines ? "as-on" : ""}"><i class="fa-solid fa-draw-polygon" aria-hidden="true"></i> Outlines</button>
+          <button type="button" data-action="asShapes" class="${this.#shapes ? "as-on" : ""}" data-tooltip-text="Drag corners and points to reshape districts, areas, roads, rivers, walls, ponds, lakes, seas and docks; drag the dot in a side's middle to add one; alt-click or right-click one to remove it" ${this.#busy ? "disabled" : ""}><i class="fa-solid fa-vector-square" aria-hidden="true"></i> Shapes</button>
+          <button type="button" data-action="asFit" data-tooltip-text="Fit the map to the window (or double-click it)"><i class="fa-solid fa-expand" aria-hidden="true"></i> Fit</button>
           ${r && this.#plan?.land && this.#host.layerViews?.() ? `<select data-layer-view aria-label="Layer View" data-tooltip-text="How the generator made the land: shading, uplift, rain, temperature, water flow, biomes, plates, or where towns score best (the Layer Views setting)" ${this.#working || this.#viewing ? "disabled" : ""}>${LAYER_VIEWS.map(([v, label]) => `<option value="${v}" ${v === this.#layerView ? "selected" : ""}>${label}</option>`).join("")}</select>` : ""}
-          <button type="button" data-action="asUnder" class="${this.#inspect === "@underlay" ? "as-on" : ""}" data-tooltip-text="${under ? "The reference image under the sketch: see-through, move, scale, lock" : "Put an image under the sketch to trace over (a sketch, an old map)"}" ${this.#working ? "disabled" : ""}><i class="fa-solid fa-image"></i> Underlay</button>
+          <button type="button" data-action="asUnder" class="${this.#inspect === "@underlay" ? "as-on" : ""}" data-tooltip-text="${under ? "The reference image under the sketch: see-through, move, scale, lock" : "Put an image under the sketch to trace over (a sketch, an old map)"}" ${this.#working ? "disabled" : ""}><i class="fa-solid fa-image" aria-hidden="true"></i> Underlay</button>
         </div>
         <div class="as-pv-tools as-pv-scene">
-          <button type="button" data-action="asScene" class="as-primary" ${this.#working ? "disabled" : ""} data-tooltip-text="${scene ? "Draw the map and update the scene made from this plan (backed up as the Scene Backups setting says)" : "Draw the map and make it a scene"}"><i class="fa-solid fa-image"></i> ${this.#publishing ? "Painting..." : scene ? "Update Scene" : "Make Scene"}</button>
-          ${this.#publishing ? `<button type="button" data-action="asCancel" data-tooltip-text="${this.#makingSet ? "Stop making the set (the scenes made so far stay)" : "Stop painting (no scene is made or changed)"}"><i class="fa-solid fa-xmark"></i> Cancel</button>` : ""}
-          ${scene && !this.#publishing ? `<button type="button" data-action="asView" data-tooltip-text="Go to the scene"><i class="fa-solid fa-eye"></i></button>` : ""}
-          ${scene && !this.#publishing && scene.walls.some((w) => w.flags?.[MOD]?.kind === "shifting-door") ? `<button type="button" data-action="asShift" data-tooltip-text="Swap the maze's shifting doors on its scene: the shut group opens, the other shuts"><i class="fa-solid fa-shuffle"></i> Shift the Maze</button>` : ""}
-          ${scene && !this.#publishing && scene.regions.some((r) => r.flags?.[MOD]?.trap) ? `<button type="button" data-action="asResetTraps" data-tooltip-text="Set the scene's traps again: each that went off works once more"><i class="fa-solid fa-rotate-left"></i> Reset Traps</button>` : ""}
+          <button type="button" data-action="asScene" class="as-primary" ${this.#working ? "disabled" : ""} data-tooltip-text="${scene ? "Draw the map and update the scene made from this plan (backed up as the Scene Backups setting says)" : "Draw the map and make it a scene"}"><i class="fa-solid fa-image" aria-hidden="true"></i> ${this.#publishing ? "Painting..." : scene ? "Update Scene" : "Make Scene"}</button>
+          ${this.#publishing ? `<button type="button" data-action="asCancel" data-tooltip-text="${this.#makingSet ? "Stop making the set (the scenes made so far stay)" : "Stop painting (no scene is made or changed)"}"><i class="fa-solid fa-xmark" aria-hidden="true"></i> Cancel</button>` : ""}
+          ${scene && !this.#publishing ? `<button type="button" data-action="asView" data-tooltip-text="Go to the scene"><i class="fa-solid fa-eye" aria-hidden="true"></i></button>` : ""}
+          ${scene && !this.#publishing && scene.walls.some((w) => w.flags?.[MOD]?.kind === "shifting-door") ? `<button type="button" data-action="asShift" data-tooltip-text="Swap the maze's shifting doors on its scene: the shut group opens, the other shuts"><i class="fa-solid fa-shuffle" aria-hidden="true"></i> Shift the Maze</button>` : ""}
+          ${scene && !this.#publishing && scene.regions.some((r) => r.flags?.[MOD]?.trap) ? `<button type="button" data-action="asResetTraps" data-tooltip-text="Set the scene's traps again: each that went off works once more"><i class="fa-solid fa-rotate-left" aria-hidden="true"></i> Reset Traps</button>` : ""}
         </div>
         <p class="as-pv-hint">${esc(this.#hint())}</p>
       </aside>`;
@@ -586,7 +586,7 @@ export class AtlasScribeApp extends Base {
       if (!groups.has(g)) groups.set(g, []);
       groups.get(g).push(row(f.id, f.name ?? f.text ?? f.id, kind, rolls.get(f.id) ?? null));
     }
-    const TITLES = { district: "Districts", area: "Areas", height: "Rises and Hollows", water: "Water", road: "Roads", wall: "Walls", square: "Squares", building: "Buildings", landmark: "Landmarks", crossing: "Bridges and Fords", dock: "Docks", prop: "Props", label: "Labels", boundary: "Boundaries", light: "Lights", region: "Regions", trail: "Trails", tether: "Picket Lines", place: "Places", realm: "Realms", culture: "Cultures", route: "Routes", terrain: "Painted Terrain" };
+    const TITLES = { district: "Districts", area: "Areas", height: "Rises and Hollows", water: "Water", road: "Roads", wall: "Walls", square: "Squares", building: "Buildings", landmark: "Landmarks", crossing: "Bridges and Fords", dock: "Docks", prop: "Props", label: "Labels", boundary: "Boundaries", light: "Lights", region: "Regions", trail: "Trails", tether: "Picket Lines", place: "Places", realm: "Realms", culture: "Cultures", route: "Routes", terrain: "Painted Terrain", gradient: "Gradients", story: "Stories", entrance: "Ways Down" };
     return [...groups].map(([g, list]) => `<li class="as-pv-group" role="presentation"><strong>${esc(TITLES[g] ?? g)}</strong></li>${list.join("")}`).join("");
   }
 
@@ -1409,17 +1409,22 @@ export class AtlasScribeApp extends Base {
   }
 
   /**
-   * Make the Place Behind (chunk 27): the map behind a way down, a cave's mouth, a mine's adit or a dungeon's entrance,
-   * opened here as a new plan (not saved until Save; this plan's unsaved changes are asked about first). It remembers
-   * where it came from, and once both are scenes they're linked.
+   * Make the Place Behind: the map behind a way down, a cave's mouth, a mine's adit or a dungeon's entrance,
+   * opened here as a new plan (not saved until Save; this plan, with unsaved changes, is offered a save first). It
+   * remembers where it came from, and once both are scenes they're linked.
    */
   static async #onBehind(event, target) {
-    const before = this.#plan, id = target.dataset.id;
-    if (this.#working || !before || !this.#host.behind) return;
-    if (!(await this.#mayDiscard())) return;
-    if (this.#working || !(await this.#mayReplace(before)) || this.#working) return;
-    // (it links back to this plan by its id, which a plan has once it's been saved or made a scene)
-    const from = this.#plan;
+    const id = target.dataset.id;
+    if (this.#working || !this.#plan || !this.#host.behind) return;
+    if (this.dirty) {
+      const pick = await confirmSaveFirst(this.#plan.name ?? "This plan");
+      if (!pick || (pick === "save" && !(await this.#save()))) return;
+    }
+    const before = this.#plan;
+    if (this.#working || !before || !(await this.#mayReplace(before)) || this.#working) return;
+    // (it links back to this plan by its id: one it keeps only once it's saved, or made a scene)
+    // (or one already a scene: the link is by its id, and its scene is there)
+    const from = this.#plan, kept = !this.dirty || !!this.#sceneFor();
     this.#zooming = true;
     this.#error = null;
     this.render();
@@ -1438,7 +1443,7 @@ export class AtlasScribeApp extends Base {
     }
     for (const n of res.notes ?? []) note.info(`AtlasScribe: ${n}`);
     const drawn = await this.show(res.plan);
-    if (drawn) note.info(from.id ? `AtlasScribe: made ${res.plan.name}. Make Scene: once ${from.name ?? "the map it came from"} is a scene too, the two are linked (a pin each, and a way through a token can walk).` : `AtlasScribe: made ${res.plan.name}. ${from.name ?? "The map it came from"} was never saved, so the two can't be linked: save it and make this again to link them.`);
+    if (drawn) note.info(from.id && kept ? `AtlasScribe: made ${res.plan.name}. Make Scene: once ${from.name ?? "the map it came from"} is a scene too, the two are linked (a pin each, and a way through a token can walk).` : `AtlasScribe: made ${res.plan.name}. ${from.name ?? "The map it came from"} isn't saved, so the two can't be linked: save it and make this again to link them.`);
   }
 
   /** Pins the picked house or street: copied into the plan as a fixed feature, whose settings then open. */
@@ -2099,7 +2104,7 @@ export class AtlasScribeApp extends Base {
       }
       return;
     }
-    // A set of maps along a road (chunk 27B): every plan made and saved and every scene made at once, the first opened
+    // A set of maps along a road: every plan made and saved and every scene made at once, the first opened
     if (chosen.battle && chosen.set > 1) {
       if (!(await this.#mayReplace(before))) return;
       return this.#makeSet(chosen.battle, chosen.set);
@@ -2149,14 +2154,14 @@ export class AtlasScribeApp extends Base {
     }
   }
 
-  /**
-   * A set of maps along a road (core/sets.mjs): each plan saved and made a scene in turn, in a scene folder of the
-   * set's name, so each links to the one before it as it's made; then the first opens here. A map that can't be made
-   * stops the set, said, the scenes made so far kept.
-   */
   /** Whether the scenes being made are a set's. */
   #makingSet = false;
 
+  /**
+   * A set of maps along a road (core/sets.mjs): each plan saved and made a scene in turn, in a scene folder of the
+   * set's name (made with its first scene), so each links to the one before it as it's made; then the first opens
+   * here. A map that can't be made stops the set, said, the scenes made so far kept.
+   */
   async #makeSet(brief, count) {
     let made;
     try { made = setPlans(brief, count); } catch (e) { return note.error(e.message); }
@@ -2166,7 +2171,7 @@ export class AtlasScribeApp extends Base {
     for (const plan of made.plans) if (await this.#host.plans.exists(this.#host.plans.fileFor(plan.id)).catch(() => false)) there.push(plan);
     if (there.length && !(await confirmSetOver(made.name, there.length))) return;
     for (const n of made.notes ?? []) note.info(`AtlasScribe: ${n}`);
-    const folder = await Folder.create({ name: made.name, type: "Scene" }).catch(() => null);
+    let folder = null;
     this.#publishing = this.#makingSet = true;
     this.render();
     let done = 0, firstPath = null, pinsOnly = 0;
@@ -2177,6 +2182,7 @@ export class AtlasScribeApp extends Base {
         if (!done) firstPath = path;
         const res = await this.#host.publish(plan, { scene: null });
         const sc = game.scenes.get(res?.scene?.sceneId);
+        if (sc) folder ??= await Folder.create({ name: made.name, type: "Scene" }).catch(() => null);
         if (sc && folder) await sc.update({ folder: folder.id });
         for (const w of res?.warnings ?? []) note.warn(`AtlasScribe: ${plan.name}: ${w}`);
         if ((res?.warnings ?? []).some((w) => /pins only/.test(w))) pinsOnly++;
@@ -2371,7 +2377,7 @@ export class AtlasScribeApp extends Base {
     if (!scene) return;
     try {
       const done = await game.modules.get(MOD)?.api?.shiftMaze(scene);
-      if (done) note.info(`AtlasScribe: the maze has shifted; its ${done.shut} doors are shut and the others open.`);
+      if (done) note.info(`AtlasScribe: the maze has shifted; its shifting doors of group ${done.shut} (as the Key page lists them) are shut and the others open.`);
       else note.warn("AtlasScribe: this scene has no shifting doors.");
     } catch (e) { note.error(e.message); }
   }

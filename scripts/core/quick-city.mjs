@@ -20,7 +20,7 @@ import { cityOutline, cityWater, placeCliff, cityGrowth, hillAt, wards, cityDist
  * about 8000 px a side), how many gates, the central square's radius.
  */
 /**
- * A size scaled by its people (census.mjs, chunk 12): its map and wall by the side's scale, its square a little, its
+ * A size scaled by its people (census.mjs): its map and wall by the side's scale, its square a little, its
  * wards and gates by count; its pixels a square fewer as it grows, but never under Foundry's 20, so a big city's image
  * grows past 8,000 px (to about 12,300 px at 250,000 people) rather than its squares shrinking under the grid.
  */

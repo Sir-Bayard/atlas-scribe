@@ -135,7 +135,7 @@ export const isSunken = (f, w) => f?.type === "road" && f.class !== "street" && 
 const CUT_RAMP = 10;
 
 /**
- * Ways down into a sunken road (B3): every CUT_WAYS.every squares along it, starting half that in, both its faces a
+ * Ways down into a sunken road: every CUT_WAYS.every squares along it, starting half that in, both its faces a
  * walkable slope for CUT_WAYS.half squares either side (and a cliff's face more, for the notch its faces turn back
  * into), so the ground beside it and its floor are joined.
  */

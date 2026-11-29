@@ -234,6 +234,7 @@ export const TYPES = {
       // streets; and how its neighbors stand: roofs only (closed, their roofs painted on the map) or in full
       rows: bool(false),
       neighbors: oneOf(["roofs", "inside"], null),
+      dressing: oneOf(CHARACTERS, null), // a street site's dressing (stalls, carts, goods, awnings) when not its character's
       roofs: listOf(ROOFS), // the roof materials its houses choose from, equally; else a mix picked for its type from its seed
       roofStyles: listOf(ROOF_STYLES), // the roof forms its houses choose from, equally; else its type's mix
     },
@@ -347,13 +348,13 @@ export const TYPES = {
     fields: { name: str(), reach: num(20, { min: 2, max: 400 }), strength: num(1, { min: 0, max: 1 }) },
   },
   story: {
-    // On a battle map: something that happened here (M3), told to the GM: a pin on the scene only the GM sees,
+    // On a battle map: something that happened here, told to the GM: a pin on the scene only the GM sees,
     // opening its line in a journal entry, and the line in the map's notes. name: a few words for the pin; note: the line
     geometry: "point",
     fields: { name: str(), note: str("") },
   },
   entrance: {
-    // On a battle map: a way down into a place under it (chunk 27): a cave's mouth or a mine's adit cut into the foot
+    // On a battle map: a way down into a place under it: a cave's mouth or a mine's adit cut into the foot
     // of a cliff (at a point on the cliff's edge, facing its low ground; with no cliff by it, in a knoll of rock), or a
     // stair down into the ground (at its middle). rot: the way it faces, its front; width in squares. The window's Make
     // the Place Behind makes the map it leads to, and the two scenes are linked when both are made

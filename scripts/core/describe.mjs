@@ -27,7 +27,7 @@ const UNDER_PARTS = ["vault", "crypt", "undercroft", "lair", "grotto"];
 /** A maze's words: a dungeon laid out as a maze, where nothing else said makes the site another. */
 const MAZE_WORDS = ["labyrinth", "labyrinthine", "maze"];
 /** A mine's own words (not "mine" alone, which is as often "of mine" or "it's mine"). */
-/** A way down's words (chunk 27): a cave's mouth, a mine's entrance, a stair down into the ground. */
+/** A way down's words: a cave's mouth, a mine's entrance, a stair down into the ground. */
 const WAY_DOWN = [
   ["cave", /\b(?:cave|cavern)\s+(?:mouth|entrance|opening)s?\b|\b(?:mouth|entrance|opening)\s+(?:of|to|into)\s+(?:a|an|the)\s+(?:dark\s+|old\s+)?(?:cave|cavern)\b/g],
   ["adit", /\b(?:mine|mineshaft)\s+(?:entrance|adit|mouth|opening)s?\b|\badits?\b|\b(?:entrance|mouth|opening)\s+(?:of|to|into)\s+(?:a|an|the)\s+(?:old\s+|abandoned\s+|disused\s+)?mine\b/g],
@@ -54,7 +54,7 @@ const SHIP_WORDS = {
 };
 const SHIP_ANY = ["ship", "ships", "boat deck"];
 /** A tree village's words, and cliff dwellings'. */
-const GROVE_WORDS = ["tree village", "treetop village", "tree-top village", "treehouses", "tree houses", "tree platforms", "platforms in the trees", "village in the trees", "canopy village", "village in the canopy"];
+const GROVE_WORDS = ["tree village", "treehouse village", "tree-house village", "tree house village", "treehouse", "treetop village", "tree-top village", "treehouses", "tree houses", "tree platforms", "platforms in the trees", "village in the trees", "canopy village", "village in the canopy"];
 const ARENA_WORDS = ["arena", "colosseum", "coliseum", "amphitheater", "gladiator pit", "gladiatorial", "fighting pit", "fighting arena"];
 const CLIFF_WORDS = ["cliff dwellings", "cliff dwelling", "cliff houses", "cliff village", "cliffside village", "cliff-side village", "dwellings in the cliff", "dwellings cut into the cliff", "rooms cut into the cliff", "pueblo"];
 const SHIP_SETTING = { docked: ["docked", "at the docks", "at the dock", "in the harbor", "in harbor", "in port", "moored", "at a quay", "at the quay", "by the quay", "alongside a quay", "tied up"], sea: ["at sea", "on the open sea", "open sea", "on the sea", "under sail", "sailing", "on the waves", "adrift", "at anchor"] };
@@ -156,10 +156,11 @@ export function readDescription(text = "") {
   // What kind of site: a building's words make a roadside, a camp's a camp, a place's a street, else a wilderness (a
   // caravan or soldiers make a camp only with no building or place said; "a village inn" is an inn by its road, the
   // village skipped)
-  // A way down (chunk 27): a cave's mouth, a mine's entrance or a stair down, said of a map out of doors (a wilderness,
+  // A way down: a cave's mouth, a mine's entrance or a stair down, said of a map out of doors (a wilderness,
   // a building, a camp, its ground or its features said too); not said with "no", nor a stair down to a cellar
   const wayKind = (() => {
-    const outdoors = mentions(SITE_WORDS.wilderness) || mentions(SITE_WORDS.camp) || mentions(Object.values(WORDS.use).flat()) || mentions(Object.values(WORDS.ground).flat()) || mentions(Object.values(WORDS.features).flat());
+    // (or said with no site at all, "steps leading down": a wilderness's, as a map with no site is)
+    const outdoors = mentions(SITE_WORDS.wilderness) || mentions(SITE_WORDS.camp) || mentions(Object.values(WORDS.use).flat()) || mentions(Object.values(WORDS.ground).flat()) || mentions(Object.values(WORDS.features).flat()) || !mentions([...Object.values(SITE_WORDS).flat(), "tower", "towers", "ship", "boat", "mine", "village", "town", "city", "hamlet"]);
     if (!outdoors) return null;
     for (const [k, re] of WAY_DOWN) for (const m of lower.matchAll(re)) {
       // (one said with "no" isn't a cave's or a mine's site either, and is read)
@@ -216,7 +217,7 @@ export function readDescription(text = "") {
   // "of mine", "it's mine" or "a mine of information"; said before any ship or wilderness word, so "a ship carrying ore
   // from the mines" stays a ship and "a wilderness with an old mine entrance" a wilderness)
   const mineFig = (m) => /^\s+of\s+(?:information|knowledge|facts|stories|wisdom|gossip|rumou?rs|news|ideas|lore)\b/.test(lower.slice(m.end));
-  const mineBare = (m) => /\b(?:a|an|the|my|our|his|her|their|old|abandoned|disused|deep|flooded|haunted|collapsed|worked-out|dwarven|silver|gold|iron|copper|coal|salt|gem|tin|ore|crystal|forgotten|ruined|lost)\s+$/.test(lower.slice(Math.max(0, m.at - 14), m.at));
+  const mineBare = (m) => /\b(?:a|an|the|my|our|his|her|their|old|abandoned|disused|deep|flooded|small|little|large|big|great|huge|vast|haunted|collapsed|worked-out|dwarven|silver|gold|iron|copper|coal|salt|gem|tin|ore|crystal|forgotten|ruined|lost)\s+$/.test(lower.slice(Math.max(0, m.at - 14), m.at));
   const mineAt = Math.min(...[...MINE_WORDS.flatMap((w) => said(w)), ...said("mine").filter(mineBare)].filter((m) => !mineFig(m)).map((m) => m.at));
   const wildAt = Math.min(...SITE_WORDS.wilderness.flatMap((w) => find(w)).map((m) => m.at));
   const arenaAt = Math.min(...ARENA_WORDS.flatMap((w) => said(w)).map((m) => m.at));
@@ -258,6 +259,7 @@ export function readDescription(text = "") {
     if (glow) { brief.underground = { ...(brief.underground ?? {}), light: glow }; mark(["fungus", "mushroom", "mushrooms", "glowing fungus", "crystals", "crystal cave", "crystal cavern", "glowing crystals", "geode", "glowing"]); chip("underground.light", glow, BRIEF_LABELS.light[glow]); }
     if (o) { brief.underground = { ...(brief.underground ?? {}), openness: o }; mark(["tight", "cramped", "narrow", "twisting", "wide", "vast", "huge", "open caverns", "wide open", "great caverns"]); chip("underground.openness", o, BRIEF_LABELS.openness[o]); }
   }
+  if (brief.site === "dungeon" && mentions(["narrow corridors", "narrow passages", "tight corridors"])) { brief.underground = { ...(brief.underground ?? {}), corridors: "narrow" }; mark(["narrow corridors", "narrow passages", "tight corridors", "corridors", "passages"]); chip("underground.corridors", "narrow", BRIEF_LABELS.corridors.narrow); }
   if (brief.site === "dungeon" && mentions(["wide corridors", "wide halls", "broad corridors"])) { brief.underground = { ...(brief.underground ?? {}), corridors: "wide" }; mark(["wide corridors", "wide halls", "broad corridors", "corridors", "halls"]); chip("underground.corridors", "wide", BRIEF_LABELS.corridors.wide); }
   // (what's under it: a street's sewers, a building's crypt or attic; not "no sewers")
   if (brief.site === "street" || brief.site === "roadside") {
@@ -327,6 +329,13 @@ export function readDescription(text = "") {
     // (a moat said: "moated", "with a moat"; "no moat" says none)
     const moats = [...find("moat"), ...find("moated")];
     if (moats.length) { const m = moats.some((x) => !/\b(?:no|without|not|never)\s+(?:a\s+|any\s+)?$/.test(lower.slice(Math.max(0, x.at - 16), x.at))) ? "moat" : "none"; brief.castle = { ...(brief.castle ?? {}), moat: m }; chip("castle.moat", m, m === "moat" ? "A moat" : "No moat"); mark(["moat", "moated"]); }
+    // (where it stands: "on a crag", "on a rise", "on a hill"; the rise is its own, not a rise on the map besides)
+    const sayRe = (re) => { const m = lower.match(re); if (m) used.push([m.index, m.index + m[0].length]); return !!m; };
+    const site = sayRe(/\b(?:on|atop|upon)\s+(?:a\s+|the\s+)?(?:rocky\s+|high\s+)?(?:crag|outcrop|rock|bluff)\b/) ? "crag" : sayRe(/\b(?:on|atop|upon)\s+(?:a\s+|the\s+)?(?:low\s+|small\s+)?(?:rise|hill|mound|knoll|motte)\b|\bditched\b/) ? "rise" : sayRe(/\bon\s+(?:level|flat|open)\s+ground\b/) ? "level" : null;
+    if (site) {
+      brief.castle = { ...(brief.castle ?? {}), site };
+      chip("castle.site", site, BRIEF_LABELS.castleSite[site]);
+    }
     // (a bell tower or a wizard's tower said with a castle: one of its own towers, read but not placed)
     const tw = Object.values(TOWER_WORDS).flat().flatMap((w) => find(w)).filter((m) => !WORDS.use.watchtower.some((w) => lower.slice(m.at, m.end).startsWith(w)))[0];
     if (tw) { mark(Object.values(TOWER_WORDS).flat()); skipped.push({ label: lower.slice(tw.at, tw.end), why: "A castle's towers come with its walls: pick Tower for a tower of its own" }); }
@@ -338,7 +347,8 @@ export function readDescription(text = "") {
   else if (brief.site === "dungeon" || brief.site === "mine") {
     // (a dungeon's size is the dungeon's: a megadungeon said, a sprawling or big one, a small one a lair; levels said
     // as "three levels" or "3 levels")
-    const own = find("megadungeon").length || find("mega-dungeon").length ? "huge" : size;
+    // (a mine's own size words, as Quick Start names them: a great mine large, a deep mine of levels)
+    const own = find("megadungeon").length || find("mega-dungeon").length || (brief.site === "mine" && find("deep mine").length) ? "huge" : brief.site === "mine" && find("great mine").length ? "large" : size;
     if (own) { brief.size = own; chip("size", own, BRIEF_LABELS[brief.site === "mine" ? "mineSize" : "dungeonSize"][own].replace(/ \(.*$/, "")); }
     // (a number before levels, floors or stories, "three levels deep", "a two-story dungeon"; not "two deep pools")
     // (a maze or labyrinth; a theme by its words; secrets said: "no secret doors", "full of secrets")
@@ -355,7 +365,9 @@ export function readDescription(text = "") {
     const trp = said(/(?<!\bnot\s)\b(?:no|without)\s+(?:any\s+)?traps?\b(?![\s-]*doors?)|\b(?:trap-free|untrapped)\b|\bnot\s+trapped\b/) ? "none" : said(/\b(?:full of|lots of|many|riddled with|plenty of)\s+traps\b|\b(?:deathtrap|death trap|trap-filled|heavily trapped)\b/) ? "many" : said(/\b(?:some|several|a few more)\s+traps\b|\b(?:a|an|the)\s+trapped\b/) ? "some" : null;
     if (trp) { brief.underground = { ...(brief.underground ?? {}), traps: trp }; chip("underground.traps", trp, { none: "No traps", some: "Some traps", many: "Many traps" }[trp]); }
     // (set pieces said: "a lever", "a vault door", "portals")
-    const pieces = brief.site !== "dungeon" ? 0 : ["lever", "vault door", "portal"].filter((w) => said(new RegExp(`(?<!\\b(?:no|without)\\s(?:\\w+\\s)?)\\b${w}s?\\b`))).length;
+    // ("set pieces" said as such: two; "a set piece": one)
+    const named = brief.site !== "dungeon" ? 0 : said(/(?<!\b(?:no|without)\s(?:\w+\s)?)\bset[\s-]pieces\b/) ? 2 : said(/(?<!\b(?:no|without)\s(?:\w+\s)?)\bset[\s-]piece\b/) ? 1 : 0;
+    const pieces = brief.site !== "dungeon" ? 0 : Math.max(named, ["lever", "vault door", "portal"].filter((w) => said(new RegExp(`(?<!\\b(?:no|without)\\s(?:\\w+\\s)?)\\b${w}s?\\b`))).length);
     if (pieces && brief.site === "dungeon") { const sp = pieces > 1 ? "two" : "one"; brief.underground = { ...(brief.underground ?? {}), setPieces: sp }; chip("underground.setPieces", sp, pieces > 1 ? "Two set pieces" : "A set piece"); }
     const lv = lower.match(/\b(one|two|three|four|five|[1-5])[\s-]+(?:levels?|floors?|stor(?:y|ey|ies|eys))\b/);
     if (lv) { const n = { one: 1, two: 2, three: 3, four: 4, five: 5 }[lv[1]] ?? Number(lv[1]); brief.underground = { ...(brief.underground ?? {}), levels: String(n) }; used.push([lv.index, lv.index + lv[0].length]); chip("underground.levels", String(n), `${BRIEF_LABELS.levels[n]} level${n > 1 ? "s" : ""}`); }
@@ -398,7 +410,7 @@ export function readDescription(text = "") {
   // (hills as the ground aren't a rise as well: "on hills" isn't "with a hill")
   // (a feature said with "no" or "without" just before it, "no road", is left out)
   const negated = (m) => /\b(?:no|without|not|never|nor)\s+(?:(?:has|had|have|having|got)\s+)?(?:a\s+|an\s+|any\s+)?$/.test(lower.slice(Math.max(0, m.at - 24), m.at));
-  const features = all(WORDS.features).filter((f) => WORDS.features[f].some((w) => find(w).some((m) => !negated(m)))).filter((f) => (f !== "road" || brief.site !== "street") && !(brief.site === "cliffs" && (f === "cliff" || f === "sheer")) && !(brief.site === "arena" && f === "hollow") && !(f === "rise" && brief.ground === "hills" && !/\b(?:rise|knoll|mound|hillock|ridge)s?\b/.test(lower)));
+  const features = all(WORDS.features).filter((f) => WORDS.features[f].some((w) => find(w).some((m) => !negated(m)))).filter((f) => (f !== "road" || brief.site !== "street") && !(brief.site === "cliffs" && (f === "cliff" || f === "sheer")) && !(brief.site === "arena" && f === "hollow") && !(f === "rise" && brief.ground === "hills" && !/\b(?:rise|knoll|mound|hillock|ridge)s?\b/.test(lower)) && !(f === "rise" && brief.castle?.site === "rise"));
   const noRoad = WORDS.features.road.some((w) => find(w).some((m) => negated(m)));
   if (brief.site === "roadside" && !features.includes("road") && !noRoad) features.unshift("road");
   // (one its site never has room for is read but left out, and said so)
@@ -420,8 +432,10 @@ export function readDescription(text = "") {
     }
     return lower.slice(from, at);
   };
+  // (a tree village's own words aren't trees said: "a tree village" leaves its forest as it is)
+  const groveSpans = GROVE_WORDS.flatMap((w) => find(w));
   for (const [key, words] of Object.entries(SCATTER_ITEMS)) {
-    const hits = words.flatMap((w) => find(w));
+    const hits = words.flatMap((w) => find(w)).filter((m) => !groveSpans.some((g) => m.at < g.end && m.end > g.at));
     if (!hits.length) continue;
     const m = hits.sort((a, b) => a.at - b.at)[0];
     const before = reach(m.at);
@@ -524,6 +538,9 @@ export function readDescription(text = "") {
     const sew = (brief.below === "sewers" || brief.below === "both") && fits.sewers, bld = (brief.below === "building" || brief.below === "both") && fits.building;
     const v = sew && bld ? "both" : sew ? "sewers" : bld ? "building" : null;
     if ((brief.below === "sewers" || brief.below === "both") && !fits.sewers) skipped.push({ label: "Sewers", why: "Sewers are under a town's or a city's street" });
+    // (a crypt said of an inn: only a temple's or a shrine's, as a cellar and attic are a manor's)
+    const under = lower.match(/\b(?:crypts?|undercroft|burial vault|attics?|garret)\b/)?.[0];
+    if ((brief.below === "building" || brief.below === "both") && !fits.building && under && !/attic|garret/.test(under)) skipped.push({ label: under, why: "Only a temple or a shrine has a crypt (and a manor a cellar and attic)" });
     chips.splice(0, chips.length, ...chips.filter((c) => c.key !== "below"));
     if (v) { brief.below = v; chip("below", v, BRIEF_LABELS.below[v]); } else delete brief.below;
   }

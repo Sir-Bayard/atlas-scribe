@@ -10,7 +10,7 @@ import { readDirections } from "./directions.mjs";
 import { rng } from "./rng.mjs";
 import { PLAN_VERSION } from "./plan.mjs";
 import { cityPlan, RIVER_FORMS, CITY_SHAPES, SHAPE_WATER, shapeOf } from "./quick-city.mjs";
-import { DENSITIES, PEOPLE_RANGE, BUILDING_MOST, peopleText } from "./census.mjs";
+import { DENSITIES, DENSITY, PEOPLE_RANGE, BUILDING_MOST, peopleText } from "./census.mjs";
 import { blockFeet, toBlockLevel } from "./blocks.mjs";
 import { CAMPS, CAMP_LABELS } from "./camps.mjs";
 import { GRADIENTS } from "./city-steps/gradientPoints.mjs";
@@ -85,7 +85,7 @@ export function quickLacks(size) {
 
 /** How each choice reads in the Quick Start dialog. */
 export const QUICK_LABELS = {
-  size: { hamlet: "A hamlet (a handful of houses)", village: "A village", town: "A town", city: "A walled city (wards)", metropolis: "A metropolis (two walls, many wards)" },
+  size: { hamlet: "A hamlet (a handful of houses)", village: "A village", town: "A town", city: "A walled city (wards)", metropolis: "A metropolis (walls in rings, many wards)" },
   season: { spring: "Spring", summer: "Summer", autumn: "Autumn", winter: "Winter" },
   water: { river: "A river", stream: "A stream", coast: "A sea coast", lake: "A lake shore", estuary: "A river meeting the sea (a city)", none: "No water" },
   roads: { crossroads: "A crossroads", through: "A road through", fork: "A fork in the road" },
@@ -297,7 +297,7 @@ function quickPlanOf(options) {
   return finishPlan(ctx);
 }
 
-/** What a plan keeps of its people (chunk 12): the people, density and counts, for the window and later steps to read. */
+/** What a plan keeps of its people: the people, density and counts, for the window and later steps to read. */
 export const censusNote = (c) => ({ people: c.people, density: c.density, counts: { ...c.counts }, fields: c.fields });
 
 /** A Quick Start city or metropolis (quick-city.mjs), as a plan like the others. */
@@ -335,9 +335,13 @@ export function cityQuick(choices, seed, options, census = null) {
   const missed = made.missedLandmarks ?? [];
   const notes = [...(made.stepNotes ?? []), ...(missed.length ? missedNotes(missed) : []), ...(made.campMissed ? [`No room was found beside a road just past the wall for ${CAMP_LABELS[choices.camp].toLowerCase()}, so there's none.`] : [])];
   // (more people than a map draws building by building: drawn at block level, 50 or 100 feet a square)
-  if (census?.people > BUILDING_MOST) {
-    const ft = blockFeet(census.people);
+  // (by the ground its people cover, as its size is: an open city's people spread over more, crowded over less)
+  const ground = census ? census.people / (DENSITY[census.density] ?? 1) : 0;
+  if (ground > BUILDING_MOST) {
+    const ft = blockFeet(ground);
     notes.push(`A city of ${peopleText(census.people)} people is drawn at block level, ${ft} feet a square: its streets and blocks, with its landmarks, squares, walls, water and institutions in full. Make This Ward (a district's settings) draws a ward building by building.`);
+    // (a gradient reads buildings, which block level hasn't: said)
+    if (plan.features.some((f) => f.type === "gradient")) notes.push("At block level its gradient changes nothing on the map: its blocks have no roofs of their own to change.");
     return { plan: toBlockLevel(plan, ft), choices: kept, stepNotes: notes };
   }
   return { plan, choices: kept, ...(notes.length ? { stepNotes: notes } : {}) };

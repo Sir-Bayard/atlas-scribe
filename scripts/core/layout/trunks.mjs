@@ -1,5 +1,5 @@
 /**
- * Tree trunks on a battle map (B12): each tree's trunk at the foot of its crown, painted on the ground with its roots,
+ * Tree trunks on a battle map: each tree's trunk at the foot of its crown, painted on the ground with its roots,
  * and as walls on the scene: a large trunk stops movement and sight (a token can hide behind it), a smaller one stops
  * movement only. Pure; squares.
  */

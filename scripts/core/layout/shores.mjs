@@ -81,7 +81,7 @@ export function shoreLife({ body, r, docks = [], seed = 1, W, H, winter = false 
 }
 
 /**
- * Reeds along a battle map's stream (D5): clumps in the shallows along both banks where the clumping noise runs
+ * Reeds along a battle map's stream: clumps in the shallows along both banks where the clumping noise runs
  * high, none near a crossing, a fall or the map's edge. w: the stream's water item ({ id, path, width, widths });
  * r: its stream; avoid: [[x, y, clear]] points to keep clear of. Returns [{ x, y, rot, s, variant }].
  */

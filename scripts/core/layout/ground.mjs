@@ -1,5 +1,5 @@
 /**
- * Smooth ground on a battle map (X3, B4): the plan's walkable rises and hollows (a height whose whole edge is a
+ * Smooth ground on a battle map: the plan's walkable rises and hollows (a height whose whole edge is a
  * slope) as one height field, each a mound whose ground rises smoothly from the foot of its slope to its top, the
  * mounds blended where they meet. The field is what the painter shades the ground by, sunlit and shaded as it turns
  * to the sun, and what a token's elevation follows: cut into bands every SMOOTH.band feet, each a level (grade: no

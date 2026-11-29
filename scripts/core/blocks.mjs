@@ -6,7 +6,10 @@
 import { BUILDING_MOST } from "./census.mjs";
 import { bands, difference, union, offset, shapes, area } from "./lots/poly.mjs";
 
-/** The feet a square a city of this many people is drawn at: 25 up to BUILDING_MOST, then 50, and 100 past half a million. */
+/**
+ * The feet a square a city is drawn at, by its people as usual people (its people over its density): 25 up to
+ * BUILDING_MOST, then 50, and 100 past half a million.
+ */
 export const blockFeet = (people) => (!(people > BUILDING_MOST) ? 25 : people > 500000 ? 100 : 50);
 
 /** The least a plan building is across at block level, in squares (a hair over what a plan's check asks). */

@@ -1,5 +1,5 @@
 /**
- * Linked places (M6): the ways one map leads into another, where a token stands to go through each, and the brief of
+ * Linked places: the ways one map leads into another, where a token stands to go through each, and the brief of
  * the map behind one (Make the Place Behind). A battle map's ways through: a way down cut into it (an entrance: a
  * cave's mouth or a mine's adit at a cliff's foot, a stair down into the ground), a cave's daylit mouth, a mine's adit
  * and a dungeon's entrance room. A map made from another (a ward, a street, a town from its region, the place behind a

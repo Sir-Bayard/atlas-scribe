@@ -229,9 +229,13 @@ export function towerWorks(items, W, H, seed, notes = []) {
     push(P.ops, k, opA); push(Q.ops, k, opB);
     push(P.extra, k, { kind: "bridge", poly: deck, floor: "stone", private: false, outside: true });
     // (its railings just inside its sides, from wall to wall)
-    const qa = [p0[0] + d[0] * 0.15, p0[1] + d[1] * 0.15], qb = [p1[0] - d[0] * 0.15, p1[1] - d[1] * 0.15], hr = h - 0.06;
-    push(P.walls, k, { type: "rail", a: pt([qa[0] + n[0] * hr, qa[1] + n[1] * hr]), b: pt([qb[0] + n[0] * hr, qb[1] + n[1] * hr]) });
-    push(P.walls, k, { type: "rail", a: pt([qa[0] - n[0] * hr, qa[1] - n[1] * hr]), b: pt([qb[0] - n[0] * hr, qb[1] - n[1] * hr]) });
+    // (each from the middle line of one tower's wall to the other's, the walls Foundry stops a token at)
+    const hr = h - 0.06;
+    for (const sd of [1, -1]) {
+      const oa = [A.c[0] + n[0] * sd * hr, A.c[1] + n[1] * sd * hr], ob = [B.c[0] + n[0] * sd * hr, B.c[1] + n[1] * sd * hr];
+      const ta = rayOut(A.ring, oa, d), tb = rayOut(B.ring, ob, [-d[0], -d[1]]);
+      push(P.walls, k, { type: "rail", a: pt([oa[0] + d[0] * ta, oa[1] + d[1] * ta]), b: pt([ob[0] - d[0] * tb, ob[1] - d[1] * tb]) });
+    }
     b.bridged = { to: o.id, floor: k };
   }
 
@@ -309,9 +313,14 @@ export function towerWorks(items, W, H, seed, notes = []) {
           outside = { kind: "stairs", id: `${b.id}/outside`, from: b.from ?? b.id, group: b.group, at: pt(fc), rot: r3(deg(Math.atan2(side[1], side[0]))), len: 3, width: 1, floors: [0, 1], levels: [0, 1], material: "stone", outside: true, box: boxAt(fc, side, 3, 1) };
           const land = boxAt(lc, side, TOWER.landing, 1).map(pt);
           extra(1, { kind: "landing", poly: land, floor: "stone", private: false, outside: true });
-          // (its railing along its outer edge and end)
-          railOn(1, { type: "rail", a: land[2], b: land[3] });
-          railOn(1, { type: "rail", a: land[1], b: land[2] });
+          // (its railing along its outer edge and its far end, found by where the corners lie: the edge away from the
+          // wall, and the end away from the flight; the end's railing run on into the wall, to its middle line, the wall
+          // Foundry stops a token at)
+          const along = (q, d) => (q[0] - c[0]) * d[0] + (q[1] - c[1]) * d[1];
+          const outer = [...land].sort((p, q) => along(q, out) - along(p, out)).slice(0, 2), far = [...land].sort((p, q) => along(q, side) - along(p, side)).slice(0, 2);
+          const corner = outer.find((q) => far.includes(q)), farIn = far.find((q) => q !== corner), outerNear = outer.find((q) => q !== corner);
+          railOn(1, { type: "rail", a: outerNear, b: corner });
+          railOn(1, { type: "rail", a: corner, b: pt([farIn[0] - out[0] * TW / 2, farIn[1] - out[1] * TW / 2]) });
           pushOp(1, { s: sDoor, w: 1, type: "door" });
           // (the flight's foot, where a path comes to it)
           outside.foot = pt([fc[0] - side[0] * 1.6, fc[1] - side[1] * 1.6]);
@@ -351,10 +360,13 @@ export function towerWorks(items, W, H, seed, notes = []) {
       const dir = sideDirs.find((d) => taken.every((s) => apart(sOf(d), s, L) > 3)) ?? null;
       if (!dir) say(b, "info", `${who(b)}: no side of floor ${balcony + 1} is free for a balcony, so it has none.`);
       else {
-        const [bl, bd] = TOWER.balcony, n = [-dir[1], dir[0]];
-        // (from the wall's face out: a round wall's face curves away, so it starts a little inside it)
-        const e0 = rayOut(foot, c, dir), e1 = shape === "square" ? e0 : e0 - 0.25;
-        const p = (s, t) => pt([c[0] + dir[0] * (e1 + t) + n[0] * s, c[1] + dir[1] * (e1 + t) + n[1] * s]);
+        // (out from the side its door is on: the face's own normal, which on a six-sided tower isn't u or v)
+        const fa = rad(snap(deg(Math.atan2(dir[1], dir[0])))), face = [Math.cos(fa), Math.sin(fa)];
+        const [bl, bd] = TOWER.balcony, n = [-face[1], face[0]];
+        // (its deck from the wall's middle line, the wall Foundry stops a token at, so its railings meet that wall; on a
+        // round face the line nearest the middle of the tower across the deck's width, so both back corners reach it)
+        const e0 = rayOut(foot, c, face), e1 = Math.min(...[-bl / 2, 0, bl / 2].map((s) => rayOut(ring, [c[0] + n[0] * s, c[1] + n[1] * s], face)));
+        const p = (s, t) => pt([c[0] + face[0] * (e1 + t) + n[0] * s, c[1] + face[1] * (e1 + t) + n[1] * s]);
         const deck = [p(-bl / 2, 0), p(bl / 2, 0), p(bl / 2, bd + (e0 - e1)), p(-bl / 2, bd + (e0 - e1))];
         extra(balcony, { kind: "balcony", poly: deck, floor: "wood", private: false, outside: true });
         railOn(balcony, { type: "rail", a: deck[1], b: deck[2] });
@@ -442,8 +454,11 @@ export function towerWorks(items, W, H, seed, notes = []) {
             // (its front: bars either side of its door, a door a square wide in its middle)
             const m = [(a[0] + b2[0]) / 2, (a[1] + b2[1]) / 2], dh = Math.min(0.5, w / 2 - 0.15);
             const d0 = pt([m[0] - along[0] * dh, m[1] - along[1] * dh]), d1 = pt([m[0] + along[0] * dh, m[1] + along[1] * dh]);
-            walls.push({ type: "bars", a: pt(a), b: d0 }, { type: "cell", a: d0, b: d1 }, { type: "bars", a: d1, b: pt(b2) });
-            if (k > 0) { const e = rayOut(behind, a, [-ts[0], -ts[1]]); if (e > 0.2) walls.push({ type: "wall", a: pt(a), b: pt([a[0] - ts[0] * e, a[1] - ts[1] * e]) }); }
+            // (the end bars and the walls between cells run on into the tower's wall, to its middle line, which is the
+            // wall Foundry stops a token at: no slot along the wall's thickness from cell to cell)
+            const ends = chord(ring, cut, along) ?? line;
+            walls.push({ type: "bars", a: pt(k === 0 ? ends[0] : a), b: d0 }, { type: "cell", a: d0, b: d1 }, { type: "bars", a: d1, b: pt(k === nc - 1 ? ends[1] : b2) });
+            if (k > 0) { const e = rayOut(ring, a, [-ts[0], -ts[1]]); if (e > 0.2) walls.push({ type: "wall", a: pt(a), b: pt([a[0] - ts[0] * e, a[1] - ts[1] * e]) }); }
           }
           mainPoly = corridor;
         } else rooms.push({ kind: spec.kind, poly: mainPoly, floor: mainFloor, private: true });

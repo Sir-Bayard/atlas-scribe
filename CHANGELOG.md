@@ -1,5 +1,67 @@
 # Changelog
 
+## 1.5.0
+
+Cities, battle maps and dungeons grow up: settlements grown over their land from where they were founded, battle maps that play well and paint with light and weather, dungeons of many levels with traps and a GM key, special sites from towers and ships to a tree village and an arena, and places linked into each other.
+
+**Before you update**
+
+A scene made with 1.4 stays as it is until you open its plan and click Update Scene (or a script republishes it). When you update one:
+
+- **Town and city maps** keep their layout (a plan made before keeps its streets, districts and buildings; only places made in 1.5's Quick Start are grown the new way) and repaint with the new look: a washed paper style, lighter district lines, brighter streets and squares, darker landmark roofs, and in winter lawns, fields, water and roads that stay distinct under the snow. With Map Dressing on, the cartouche gains a blank shield, a numbered key of notable buildings is added as a hidden tile, and the GM labels on those buildings take the same numbers ("3. Hospital"). A green's pond named in its settings is sized to fit the green.
+- **Make This Town** on an overland map now passes the town's people along. That gives it a new plan id, so making it again saves a new plan and makes a new scene; the scene made in 1.4 is left as it was. A capital of 21,000 people or more now makes a metropolis.
+- **Quick Start's city Outline** choice is now **Land** (Open Ground, On a Hill, In a River Bend, On a Headland, Along a Shore, On a Cliff Edge); Promontory is now On a Headland.
+- **Battle maps** (Update Scene changes walls, regions and props, so check any tokens you placed): a rise or hollow with a slope all the way around becomes smooth ground in 5 ft steps, each its own region; trees get trunk walls (a big trunk blocks sight) and two crown heights; streams get a bed under clear water, with ripples and reeds, and a waterfall breaks through its cliff, painted in; worn paths run from doors and fires; fallen wood moves near the trees; Cart Ruts gets the new ruts and mud; quays become paved stone with bollards. The picture repaints with one sun (shadows north and a little east), contact shade, ragged edges between grounds, ground cover by place and season, and colors fading toward the edges.
+- **Caves and dungeons:** a cave drawn or made before keeps its layout (set its Design to Chambers and Tunnels to remake it as chambers). A dungeon area drawn or made before stays split into rooms from its ground; set its Design to From What It's For for the new layout (an entrance, a locked goal and its key, traps and a GM key). Under the ground has no season: a winter cave, mine or dungeon has no snow.
+
+**Settlements**
+- People (20 to 1,000,000) with the size names as presets; counts by rule (wards, gates, markets, temples, cemeteries, farmsteads); density.
+- Cities grown over their land: rings and old walls from earlier stages of the growth, a ring street where a wall once stood, the citadel on the strongest ground, the market in the old core.
+- Ground under every place (Ground: Gentle, Flat, Rolling, Hilly), shaded and hachured; streets along the contours; watermills where the ground falls; marsh in the low ground.
+- The countryside: fields in bands, hedged closes and strips, farmsteads, commons, and one to three things out in the country (a quarry, a windmill hill, a shrine, a ruined tower, a gallows hill, a hamlet across a bridge).
+- Villages and towns grown from where their roads meet, with Village Form (Along Its Street, Around a Green, At a Crossroads, By Its Church and Manor); a town's wall around what's built, gardens inside, suburbs at its gates.
+- Ports: a mole with a lighthouse, a customs house, a shipyard; ships and boats drawn. Outside a Gate: a soldiers' camp, a fair or a pilgrims' field.
+- Institutions (hospital, bathhouse, archive, arsenal, exchange, college, arena, great inn, mooring mast) as compounds; a precinct (a walled palace or sanctuary); gradients of wealth, warmth or a scorched ruin.
+- Block level past 250,000 people (by the ground they cover: about 175,000 at Open density, 350,000 Crowded), and Make This Ward: a ward of a great city as a town map, then a street.
+
+**Battle maps**
+- Turned and mirrored by the seed; features meet at a point (the road fords the stream, the stream falls over the cliff); arrangements beyond straight across.
+- Maps that play well: every part reachable, a way up each cliff unless Sheer Cliff, cover spread at useful spacing, slowing regions on whole squares, and notes saying where a Large creature can't go.
+- Smooth hills, clear water with beds and riffles (shallow rapids), waterfalls that pour over the cliff, fords and ramps that read as what they are.
+- Scatter by place, worn paths, story props with a line for the GM, tree trunks as cover.
+- Street maps: town houses in rows wall to wall, the notable building in full, the neighbors roofs only (or Full Interiors), quarter dressing and street furniture; a hamlet's or village's Market quarter is its homes around a market place with stalls; streets climb a cliff by a ramp and cross a stream on a bridge.
+- Castles on a rise or a crag with a ditch, yard ranges against the curtain.
+- Light and shade, materials and color, painted glows around lights.
+- Time and weather (dawn, dusk, rain, overcast) and States (Ruined, Burned, Flooded, Deep Flood, Market Day, Quiet), each lining up with the map intact.
+
+**Dungeons**
+- Dungeons from a graph: an entrance, a goal behind a lock with its key, a trapped short way, a secret passage, a pit; rooms shaped and furnished by role and Theme. A pit or a circle carries any token that steps in, a monster you move too.
+- Size (Lair, Complex, Sprawling, Megadungeon) and Levels (1 to 5), each level its own Foundry level joined by stairs, pits dropping to the level below.
+- Mazes with shifting doors (Shift the Maze), Secrets.
+- Traps (None to Many) that go off on their own, whisper you the linked hazard and do their part (doors lock, a pit drops a level, a circle teleports), with Tells; Set Pieces (levers, a vault door, a portal pair); an outdoor Hazard.
+- The GM key: rooms numbered, a Key page (traps, secret doors, a maze's shifting doors by group, locks and levers, stairs and pits) and a Reference Map image in the map's GM journal.
+
+**Special sites**
+- Caves of chambers and tunnels, with Light (fungus or crystals) and water.
+- Towers by Use (watchtower, wizard's tower, lighthouse, bell tower, prison tower) and Floors.
+- Ships (cog, warship, galley), docked or at sea, each deck a level.
+- Below: sewers under a street, a temple's crypt, a manor's cellar and attic.
+- Mines with galleries, an adit, a cart track and carts.
+- A tree village, cliff dwellings and an arena.
+
+**Linked places, sets and sound**
+- Way Down (a cave mouth, a mine adit or a stair) and Make the Place Behind; linked scenes get a GM pin each end and, where a token walks through, a way through to the other scene.
+- Sets: 2 to 6 maps along one road, linked edge to edge, in one scene folder.
+- Sound: ambient sounds from your own sound folders (the Art window's Sounds tab), placed where the water, fires, inns, forges, markets, cliffs, woods and caves are; the wood, the sea and the wind are heard on every level above the ground.
+
+**Art**
+- Forgotten Adventures art through FA Nexus (Forgotten Adventures' own Foundry module) for every new site. Where the art for something is Patreon-only, AtlasScribe falls back to a free Forgotten Adventures file when there is one, so a GM without Patreon still gets FA art; a winter map's snow is drawn rather than painted with summer art.
+- `api.snapshot` takes `level` and `roofs`.
+
+**Describe**
+- Settlements read people every usual way ("a metropolis of 300,000", "400k people", "half a million").
+- Battle maps read a castle on a crag or a rise, a small, great or deep mine, a tree village or treehouse village, narrow corridors, set pieces, and steps leading down on their own; a crypt an inn can't have is said to be left out.
+
 ## 1.4.0
 
 Overland maps grow up: settled country, drowned coasts and islands, rivers that run dry, realms with peoples, provinces and neighbors, ports and sea lanes, and names you can move and bend on the canvas.

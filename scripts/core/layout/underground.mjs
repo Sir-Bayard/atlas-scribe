@@ -259,6 +259,11 @@ export function layUnderground(f, r, given = null) {
     const made = layUnderground({ ...f, design: "rooms" }, r, null);
     return { ...made, notes: [...(made.notes ?? []), `"${f.name ?? f.id}" is a dungeon, and chambers are a cave's design, so it's split into rooms.`] };
   }
+  // (a graph or a maze is a dungeon's: a cave set to one is its smoothed rock, and says so)
+  if (cave && (f.design === "graph" || f.design === "maze") && !given) {
+    const made = layUnderground({ ...f, design: "rooms" }, r, null);
+    return { ...made, notes: [...(made.notes ?? []), `"${f.name ?? f.id}" is a cave, and ${f.design === "maze" ? "a maze is" : "a graph is"} a dungeon's design, so it's smoothed rock.`] };
+  }
   // (a labyrinth: one level, a maze around its heart)
   if (!cave && f.design === "maze" && !given) {
     let [x0, y0, x1, y1] = bbox(poly);
@@ -385,7 +390,7 @@ export function layUnderground(f, r, given = null) {
       for (const k of trackKeep) if (polygonsOverlap(k, q.poly)) keep.push(k);
       const furniture = alongWalls(q.poly, furnitureFor(q.as ?? q.role, theme), { keep, doors: doorsIn, r: r.fork("furnish", q.id) });
       extra.push({ kind: "interior", id: `${f.id}/room-${q.id}`, from: f.id, group: `${f.id}/room-${q.id}`, use: "dungeon", rooms: [{ kind: roleKind(q.role), poly: q.poly, floor: "rock", private: false }], walls: [], thickness: 0.3, material: "masonry", furniture });
-      extra.push({ kind: "story", id: `${f.id}/pin-${q.id}`, from: f.id, at: pinAt(q, [...(given?.avoid ?? []), ...tr.traps.filter((t) => t.trap === "teleport").map((t) => t.poly), ...sp.portals.map((p) => p.poly)]), name: q.name, note: [ROLE_NOTE[laid.maze && q.role === "goal" ? "heart" : q.role === "hall" && q.wing != null ? "wingHall" : q.as ?? q.role] ?? "", ...(laid.roomNotes?.[q.id] ?? []), ...(tr.roomNotes[q.id] ?? []), ...(sp.roomNotes[q.id] ?? [])].filter(Boolean).join(" ") });
+      extra.push({ kind: "story", id: `${f.id}/pin-${q.id}`, from: f.id, at: pinAt(q, [...(given?.avoid ?? []), ...tr.traps.filter((t) => t.trap === "teleport").map((t) => t.poly), ...sp.portals.map((p) => p.poly)]), name: q.name, note: [q.keyVoid ? "Off the main way." : ROLE_NOTE[laid.maze && q.role === "goal" ? "heart" : q.role === "hall" && q.wing != null ? "wingHall" : q.as ?? q.role] ?? "", ...(laid.roomNotes?.[q.id] ?? []), ...(tr.roomNotes[q.id] ?? []), ...(sp.roomNotes[q.id] ?? [])].filter(Boolean).join(" ") });
     }
     // (a fallen roof's rubble: loose rock on each of its squares, Difficult Terrain as the outdoors' rubble is)
     const fall = r.fork("rubble");
@@ -629,13 +634,17 @@ function layLevels(f, r, poly) {
     // level with its locks shut, never into its goal, a lair or its stair down; the notes of the rooms it joins
     // rewritten)
     const upper = levels[k].laid, lower = levels[k + 1].laid;
+    // (every square the pit covers must be floor below, or a token dropped there would land in the rock)
+    const inPassage = ([px, py]) => lower.corridors.some((cd) => (cd.kind === "open" || cd.kind === "locked") && cd.cells.some(([x, y]) => px >= x && px < x + cd.wide && py >= y && py < y + cd.wide));
     for (const A of upper.rooms.filter((q) => q.pit)) {
-      const sq = [Math.floor(A.pit[0]), Math.floor(A.pit[1])];
       const room = lower.rooms.find((q) => pointInPolygon(A.pit, q.poly));
-      const passage = !room && lower.corridors.some((cd) => (cd.kind === "open" || cd.kind === "locked") && cd.cells.some(([x, y]) => sq[0] >= x && sq[0] < x + cd.wide && sq[1] >= y && sq[1] < y + cd.wide));
-      if (room ? room.role === "goal" || room.role === "lair" : !passage) continue;
+      if (room && (room.role === "goal" || room.role === "lair")) continue;
       const z = upper.zones.find((x) => x.name === "Pit" && pointInPolygon(A.pit, x.poly));
       if (!z) continue;
+      const xs = z.poly.map((p) => p[0]), ys = z.poly.map((p) => p[1]), cells = [];
+      for (let x = Math.floor(Math.min(...xs)); x < Math.ceil(Math.max(...xs)); x++) for (let y = Math.floor(Math.min(...ys)); y < Math.ceil(Math.max(...ys)); y++) if (pointInPolygon([x + 0.5, y + 0.5], z.poly)) cells.push([x, y]);
+      const below = (c) => lower.rooms.some((q) => q.role !== "goal" && q.role !== "lair" && pointInPolygon([c[0] + 0.5, c[1] + 0.5], q.poly)) || inPassage(c);
+      if (!cells.length || !cells.every(below)) continue;
       const where = room ? the(room.name) : "a passage";
       z.note = `A pit dropping one way, down a shaft, to ${where} on Level ${k + 2}: no way back up.`;
       z.down = -(k + 1);

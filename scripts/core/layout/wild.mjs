@@ -18,7 +18,7 @@ import { tiersOf, shiftRight, resample } from "./terrain.mjs";
  */
 export const WILD = {
   spacing: { sparse: 5.5, open: 3.6, thick: 2.6, dense: 2.2 },
-  // (B5: the farthest from a standing tree a fallen log, the smaller litter and a fern lie, in squares)
+  // (the farthest from a standing tree a fallen log, the smaller litter and a fern lie, in squares)
   byTree: { log: 3.5, litter: 2.5, fern: 3 },
   clearing: { sparse: 0.1, open: 0.15, thick: 0.15, dense: 0.08 },
   per100: { fern: 3.2, bush: 1.2, log: 0.5, stump: 0.5, rocks: 0.35, branch: 0.8, roots: 0.25 },
@@ -81,7 +81,7 @@ export function battleWoods({ area, r, free, season, keepOut = () => false, clea
     const t = (turn * Math.PI) / 180;
     parts.forEach(([u, v, cls, sc], j) => items.push({ kind: "prop", id: `${area.id}/rocks${g}-${j + 1}`, from: area.id, class: cls, x: x + u * Math.cos(t) - v * Math.sin(t), y: y + u * Math.sin(t) + v * Math.cos(t), rot: (turn + j * 77) % 360, variant: vs[j], scale: sc, wild: true }));
   }
-  // (B5: what falls from trees lies by them: a grid of the wood's trees to find the nearest fast)
+  // (what falls from trees lies by them: a grid of the wood's trees to find the nearest fast)
   const cells = new Map(), CELL = 4;
   for (const t of items.filter((i) => i.kind === "tree")) { const key = `${Math.floor(t.x / CELL)},${Math.floor(t.y / CELL)}`; if (!cells.has(key)) cells.set(key, []); cells.get(key).push(t); }
   const nearestTree = (x, y) => {

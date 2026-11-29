@@ -1,5 +1,5 @@
 /**
- * Sound for a battle map (M7, chunk 27C): where its ambient sounds go and what each is, from its layout; and which of
+ * Sound for a battle map: where its ambient sounds go and what each is, from its layout; and which of
  * the GM's sound files fits each kind, by the words in its name. AtlasScribe ships no audio: the files come from the
  * folders the GM sets (foundry/sounds.mjs), and with none nothing is placed. Squares throughout. Pure.
  */
@@ -31,7 +31,7 @@ export const SOUND_NAMES = { stream: "Running Water", waterfall: "Waterfall", se
 export const SOUND_WORDS = {
   stream: ["stream", "streams", "river", "rivers", "brook", "brooks", "creek", "creeks", "babbling", "rapids", "running water", "flowing water"],
   waterfall: ["waterfall", "waterfalls", "falls", "cascade", "cascades"],
-  sea: ["sea", "ocean", "waves", "surf", "shore", "beach", "harbor", "coast", "seagulls", "gulls"],
+  sea: ["sea", "ocean", "waves", "surf", "shore", "beach", "harbor", "harbour", "coast", "seagulls", "gulls"], // (read in British spelling too)
   fire: ["fire", "campfire", "bonfire", "hearth", "fireplace", "crackling", "embers"],
   tavern: ["tavern", "inn", "pub", "common room", "alehouse", "taproom"],
   forge: ["forge", "smithy", "smith", "blacksmith", "anvil"],
@@ -42,6 +42,8 @@ export const SOUND_WORDS = {
   cave: ["cave", "caves", "cavern", "caverns", "drip", "drips", "dripping", "underground", "dungeon", "mine"],
   ship: ["ship", "boat", "rigging", "sails", "galleon", "deck"],
 };
+/** A kind a file's name says that takes the place of another it also says: a tavern's crowd, a forest at night. */
+export const SOUND_OVER = { tavern: ["market"], night: ["forest"] };
 /**
  * Words in a file's name that say it isn't a place's sound, whatever else it says: music, a battle's or a spell's
  * effects, one blow or one thing (a door, a cart, chimes), a voice line.
@@ -169,7 +171,7 @@ export function soundsOf(layout, { state = null } = {}) {
   if (trees >= WOOD_TREES * W * H && !under) {
     const c = [W / 2, H / 2], reach = Math.hypot(W, H) / 2;
     add("forest", c, { radius: reach, darkness: { min: 0, max: NIGHT_AT } });
-    add("night", c, { radius: reach, darkness: { min: NIGHT_AT, max: 1 } });
+    add("night", c, { radius: reach, darkness: { min: NIGHT_AT + 0.01, max: 1 } });
   }
   // (under the ground: drips here and there on each level's open floor, spread over it: the nearest open floor to each
   // point of a grid, within a few squares, then as many as are kept, each as far as can be from those already kept)
@@ -191,17 +193,21 @@ export function decodedPath(path) {
   try { return decodeURIComponent(s); } catch { return s; }
 }
 
-/** A file name's words: decoded, lowercased, split at anything not a letter or digit. */
+/** A file name's words: decoded, lowercased, split at anything not a letter or digit and where letters meet digits. */
 export function nameWords(path) {
   const base = decodedPath(String(path ?? "").split("?")[0]).split("/").pop().replace(/\.[^.]+$/, "");
-  return base.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+  return base.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/([a-zA-Z])(\d)/g, "$1 $2").replace(/(\d)([a-zA-Z])/g, "$1 $2").toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
 }
 
-/** The kinds a file's name says it's of (SOUND_WORDS), in SOUND_KINDS' order; none when it says it isn't one. */
+/**
+ * The kinds a file's name says it's of (SOUND_WORDS), in SOUND_KINDS' order; none when it says it isn't one. A
+ * tavern's crowd isn't a market's, and a wood at night isn't the wood by day (SOUND_OVER).
+ */
 export function kindsOfFile(path) {
   const words = nameWords(path), text = ` ${words.join(" ")} `;
   if (words.some((w) => NOT_SOUND_WORDS.includes(w))) return [];
-  return Object.keys(SOUND_KINDS).filter((k) => SOUND_WORDS[k].some((w) => (w.includes(" ") ? text.includes(` ${w} `) : words.includes(w))));
+  const kinds = Object.keys(SOUND_KINDS).filter((k) => SOUND_WORDS[k].some((w) => (w.includes(" ") ? text.includes(` ${w} `) : words.includes(w))));
+  return kinds.filter((k) => !kinds.some((o) => SOUND_OVER[o]?.includes(k)));
 }
 
 /**

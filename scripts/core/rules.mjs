@@ -58,8 +58,10 @@ export function environmentsOf(plan, layout) {
   }
   const inMap = woods.length && map ? intersect(union(woods), map) : [];
   const share = map ? areaOf(inMap) / (W * H) : 0;
-  // (a cave or dungeon is underground, its scene and every level of it)
-  if (features.some((f) => f.type === "area" && (f.class === "cave" || f.class === "dungeon"))) return { scene: ["underground"], forest: [] };
+  // (a cave or dungeon over most of the map is underground, its scene and every level of it; a small one drawn on a map
+  // out of doors leaves the scene as it was)
+  const under = features.filter((f) => f.type === "area" && (f.class === "cave" || f.class === "dungeon") && f.shape).map((f) => shapeToPolygon(f.shape, f.rot ?? 0)).filter((p) => p.length >= 3);
+  if (under.length && (!map || areaOf(intersect(union(under), map)) >= 0.5 * W * H)) return { scene: ["underground"], forest: [] };
   if (urban) return { scene: ["urban"], forest: inMap };
   if (share >= FOREST_SHARE) return { scene: ["forest"], forest: [] };
   return { scene: ["plains"], forest: inMap };

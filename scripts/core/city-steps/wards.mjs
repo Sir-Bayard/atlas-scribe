@@ -1,6 +1,6 @@
 // One step of making a city's plan from Quick Start's choices (quick-city.mjs, cityPlan): ctx holds what the steps share.
 import { TAU, add, chain, densify, dirOf, distToPath, distToRing, inside, mergeSmall, mul, pathLen, pathOutside, pt, simplify, voronoiIn } from "../quick-city.mjs";
-import { area, difference, intersect, offset } from "../lots/poly.mjs";
+import { area, difference, intersect, offset, signedArea } from "../lots/poly.mjs";
 import { cityRings } from "./rings.mjs";
 
 /**
@@ -20,7 +20,8 @@ export function wards(ctx) {
   // Its rings inside the wall (rings.mjs): inner walls or ring streets, the land cut along them
   land = cityRings(ctx, land);
   ctx.ringStreets.forEach((p, k) => roads.push({ id: ctx.ringStreets.length > 1 ? `ring-street-${k + 1}` : "ring-street", type: "road", class: "street", surface: "cobble", straight: true, path: p.map(pt) }));
-  const landArea = land.reduce((s, p) => s + area(p), 0);
+  // (signed, so a ring's hole, the ground inside an inner ring the land wraps around, is taken away, not added)
+  const landArea = Math.abs(land.reduce((s, p) => s + signedArea(p), 0));
 
   // Sectors between neighboring main roads, split by the water into pieces; an island in the river is a piece of its
   // own (cut into wedges it left slivers too small to build on)

@@ -1,5 +1,5 @@
 /**
- * Sets of maps along one road (M5, chunk 27B): two to six battle maps of a wilderness, a roadside building or a camp,
+ * Sets of maps along one road: two to six battle maps of a wilderness, a roadside building or a camp,
  * made in one go, the road running off each map's east edge where it runs onto the next map's west edge, every map
  * in the same season, time of day and weather. The first is the brief as given (its features, the road always); the
  * rest by the set's seed from the three sites (never two roadside buildings in a row), their features by the seed.

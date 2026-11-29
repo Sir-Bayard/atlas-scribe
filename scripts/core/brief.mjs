@@ -74,7 +74,7 @@ export const BRIEF = {
   // attic in a manor, or both)
   below: ["none", "sewers", "building", "both"],
   story: ["one", "none", "two"],
-  // (a way down into a place under the map, chunk 27: a cave's mouth or a mine's adit at a cliff's foot, a stair down)
+  // (a way down into a place under the map: a cave's mouth or a mine's adit at a cliff's foot, a stair down)
   entrance: ["none", "cave", "adit", "stair"],
   // (the side a map made behind a way through opens on, from the map it leads from: not a Quick Start choice)
   face: ["n", "e", "s", "w"],
@@ -99,7 +99,7 @@ export const BRIEF_LABELS = {
   // (a dungeon's size names the dungeon, its map sized to hold it unless its Map Size is set)
   mineSize: { small: "Small mine (4 to 6 workings)", medium: "Mine (8 to 12 workings)", large: "Great mine (15 to 25 workings, in wings)", huge: "Deep mine (levels of wings)" },
   dungeonSize: { small: "Lair (4 to 6 rooms)", medium: "Complex (8 to 12 rooms)", large: "Sprawling (15 to 25 rooms, in wings)", huge: "Megadungeon (levels of wings)" },
-  mapSize: { fit: "To fit the dungeon", small: "Small (30 by 24)", medium: "Medium (45 by 34)", large: "Large (60 by 45)", huge: "Huge (80 by 60)" },
+  mapSize: { fit: "To fit it", small: "Small (30 by 24)", medium: "Medium (45 by 34)", large: "Large (60 by 45)", huge: "Huge (80 by 60)" },
   levels: { size: "By its size", 1: "One", 2: "Two", 3: "Three", 4: "Four", 5: "Five" },
   layout: { graph: "Graph (from what it's for)", maze: "Maze", rooms: "Rooms (split from the ground)" },
   theme: { seed: "By seed", ...THEME_LABELS },
@@ -127,6 +127,8 @@ export const BRIEF_LABELS = {
   towers: { open: "Open, with battlements", roofed: "Roofed" },
   moat: { none: "None", moat: "A moat (map 12 squares larger each way)" },
   // (a castle's size names the castle, its map sized to hold it)
+  // (a ship's size is the water around it: its map is the ship's length and beam and that much more)
+  shipSize: { small: "Small (a little water around the ship)", medium: "Medium (water around the ship)", large: "Large (open water around the ship)" },
   castleSize: { small: "Fort (40 by 38)", medium: "Castle (48 by 46)", large: "Great castle (58 by 54)" },
   story: { none: "None", one: "One", two: "Two" },
   entrance: { none: "None", cave: "Cave mouth", adit: "Mine adit", stair: "Stair down" },
@@ -155,7 +157,7 @@ const ALONG_EDGE = 12;
 const SUNKEN_FT = 10;
 /** The room a sunken road's cut faces take beside it, in squares, past the road's own edge (a site keeps off them). */
 const SUNKEN_ROOM = 2;
-/** A battle map's roads across, in feet: wide enough to fight on (L8). */
+/** A battle map's roads across, in feet: wide enough to fight on. */
 export const ROAD_FT = { track: 15, highway: 25 };
 /**
  * A Quick Start cave: chambers joined by tunnels (layout/cave.mjs), its glow as asked or by the seed (none, fungus,
@@ -201,7 +203,7 @@ export const CASTLES = {
 };
 
 /**
- * A castle's site (B10), picked by the seed by weight unless asked: how high a rise and a crag stand (feet), how far
+ * A castle's site, picked by the seed by weight unless asked: how high a rise and a crag stand (feet), how far
  * their edges run out past the curtain (squares; a rise's past its dry ditch, which lies beyond the towers), the squares
  * each one's map is wider on every side, how far each one's corners are cut back on the slant, the spacing of its
  * outline's points, the rise's dry ditch (feet), and the half width of the ramp up a crag to its gate (squares).
@@ -304,16 +306,16 @@ export function normalizeBrief(input = {}) {
     brush: oneOf(BRIEF.brush, b.brush, d.brush),
     story: oneOf(BRIEF.story, b.story),
     hazard: oneOf(BRIEF.hazard, b.hazard),
-    // (what's under the map, chunk 26: kept only when there's something, so a brief from before keeps its plan's id)
+    // (what's under the map: kept only when there's something, so a brief from before keeps its plan's id)
     ...(oneOf(BRIEF.below, b.below) !== "none" && (site === "street" || site === "roadside") ? { below: oneOf(BRIEF.below, b.below) } : {}),
-    // (a way down and the side a map made behind one opens on, chunk 27: kept only when there's one, so a brief from
+    // (a way down and the side a map made behind one opens on: kept only when there's one, so a brief from
     // before keeps its plan's id)
     ...(entrance !== "none" ? { entrance } : {}),
     ...(BRIEF.face.includes(b.face) && (entrance !== "none" || site === "cave" || site === "mine") ? { face: b.face } : {}),
-    // (one map of a set along a road, chunk 27B: where its road meets its west and east edges and what class it is,
+    // (one map of a set along a road: where its road meets its west and east edges and what class it is,
     // the map not turned; not a Quick Start choice)
     ...(along ? { along: { ends: Array.isArray(b.along.ends) && b.along.ends.length === 2 && b.along.ends.every(Number.isFinite) ? [...b.along.ends] : null, cls: b.along.cls === "highway" ? "highway" : "track" } } : {}),
-    // (its state, chunk 11: kept only when it isn't intact, so a brief from before keeps its plan's id)
+    // (its state: kept only when it isn't intact, so a brief from before keeps its plan's id)
     ...(oneOf(BRIEF.state, b.state) !== "intact" && STATE_SITES[oneOf(BRIEF.state, b.state)]?.includes(site) ? { state: oneOf(BRIEF.state, b.state) } : {}),
     building: {
       use: oneOf(BRIEF.use, bl.use), size: oneOf(BRIEF.buildingSize, bl.size), rooms: typeof bl.rooms === "string" ? bl.rooms.trim() : "", name: typeof bl.name === "string" ? bl.name.trim() : "",
@@ -408,7 +410,8 @@ export function briefPlan(input = {}, opts = {}) {
   // (a roadside's road low enough for its building behind it, and for a cliff above that when one's asked for)
   const roadsideY = () => { const dep = BUILDINGS[b.building.use].dims[b.building.size][1]; return Math.min(H - 2.5, Math.max(H * 0.66, (has("cliff") ? 1 + 3.5 + 4.5 : 1) + dep + 3.5 + 2 + 1.4)); };
   // (cliff dwellings' road along the canyon floor below the face)
-  const roadY = b.site === "cliffs" ? (() => { const { yF } = cliffFace(b, H); return Math.min(H - 2.5, yF + Math.max(4, (H - yF) * r.range(0.45, 0.6))); })() : b.site === "tower" ? H * r.range(0.74, 0.82) : b.site === "roadside" ? roadsideY() : b.site === "camp" ? Math.min(H - 3, Math.max(H * 0.5, campTop + 2 * campDims(b, W, H).span + 4.5 + (has("sunken") && !SITE_LACKS[b.site]?.sunken ? SUNKEN_ROOM : 0) + (b.along?.cls === "highway" ? 1 : 0) + r.range(0, 2))) : H * r.range(0.42, 0.6);
+  // (lower, near the map's foot, when a stream is asked too, so the stream has the floor under the face)
+  const roadY = b.site === "cliffs" ? (() => { const { yF } = cliffFace(b, H), k = r.range(0.45, 0.6); return Math.min(H - 2.5, yF + Math.max(4, (H - yF) * (has("stream") ? k + 0.2 : k))); })() : b.site === "tower" ? H * r.range(0.74, 0.82) : b.site === "roadside" ? roadsideY() : b.site === "camp" ? Math.min(H - 3, Math.max(H * 0.5, campTop + 2 * campDims(b, W, H).span + 4.5 + (has("sunken") && !SITE_LACKS[b.site]?.sunken ? SUNKEN_ROOM : 0) + (b.along?.cls === "highway" ? 1 : 0) + r.range(0, 2))) : H * r.range(0.42, 0.6);
   // (a sunken road is a road in a cut ten feet deep, its faces either side kept clear too)
   const sunken = has("sunken") && !SITE_LACKS[b.site]?.sunken;
   // (a wilderness's road, cliff and stream are composed together, around where they meet)
@@ -416,7 +419,7 @@ export function briefPlan(input = {}, opts = {}) {
   if (wild) { features.push(...wild.features); taken.push(...wild.taken); notes.push(...(wild.notes ?? [])); road = wild.road; }
   if ((has("road") || sunken) && b.site !== "street" && b.site !== "castle" && !wild) {
     const cls = b.along?.cls ?? (b.site === "roadside" ? "highway" : "track");
-    // (wide enough to fight on, L8: a track three squares, a highway five; one of a set's meets the next at its edge)
+    // (wide enough to fight on: a track three squares, a highway five; one of a set's meets the next at its edge)
     road = { path: toEnds(wander(r, roadY, W, 1.4), b.along?.ends, W), cls, width: cls === "highway" ? ROAD_FT.highway : ROAD_FT.track, sunken };
     features.push({ id: "road", type: "road", class: cls, surface: "dirt", width: road.width, path: road.path.map(pt), ruts: true, ...(sunken ? { sunken: SUNKEN_FT } : {}) });
     taken.push({ path: road.path, half: road.width / 10 + 0.8 + (sunken ? 1 : 0) });
@@ -480,16 +483,31 @@ export function briefPlan(input = {}, opts = {}) {
     // (a set's road crossed well in from the map's edges, so the bridge's straight deck doesn't move where it meets
     // the next map's road)
     const farFromEdge = (path) => { if (!b.along || !road) return true; const hit = crossingOf(road.path, path); return !hit || (hit[0] > ALONG_EDGE && hit[0] < W - ALONG_EDGE); };
-    const ok = (path, isDown) => clearOfSite(path, 3.2) && farFromEdge(path) && (isDown || ((!cliffEdge || cliffEdge.every((q) => nearPath(q, path) > 3)) && (!road || road.path.every((q) => q[0] < 0 || q[0] > W || nearPath(q, path) > roadBand + 3))));
+    // (on a street map, crossing its streets well clear of the square where they meet, and never running along one)
+    const lines = b.site === "street" ? streetLines(b, base.fork("street"), W, H) : null;
+    const alongStreet = (path) => [lines.main, lines.cross].some((l) => {
+      let near = 0;
+      for (let k = 1; k < l.length; k++) { const a = l[k - 1], c = l[k], n = Math.ceil(Math.hypot(c[0] - a[0], c[1] - a[1]) / 0.5); for (let j = 0; j <= n; j++) { const q = [a[0] + ((c[0] - a[0]) * j) / n, a[1] + ((c[1] - a[1]) * j) / n]; if (q[0] > 0 && q[0] < W && q[1] > 0 && q[1] < H && nearPath(q, path) < 2.5) near++; } }
+      return near > 10;
+    });
+    // (and clear of where the quarter's notable building stands, toward the far end of the main street)
+    const notableAt = lines && roadAt(lines.main, lines.x < W / 2 ? W * 0.76 : W * 0.24).p;
+    const streetOk = (path) => !lines || (nearPath(lines.at.p, path) > 8 && nearPath(notableAt, path) > 10 && !alongStreet(path));
+    const ok = (path, isDown) => clearOfSite(path, 3.2) && farFromEdge(path) && streetOk(path) && (isDown || ((!cliffEdge || cliffEdge.every((q) => nearPath(q, path) > 3)) && (!road || road.path.every((q) => q[0] < 0 || q[0] > W || nearPath(q, path) > roadBand + 3))));
     const downs = Array.from({ length: 10 }, (_, k) => () => wanderDown(r, W * (k < 4 ? r.range(0.25, 0.4) : r.range(0.12, 0.88)), H, 2));
+    // (cliff dwellings' stream along their canyon floor, between the face's foot and the road when there's room there)
+    const face = b.site === "cliffs" && road ? cliffFace(b, H).yF : null, roadHigh = road ? Math.min(...road.path.filter((q) => q[0] > -1 && q[0] < W + 1).map((q) => q[1])) - roadBand : 0;
+    // (a narrow verge either side: the canyon floor is narrow, and the stream runs close under the face)
+    const canyon = face !== null && roadHigh - 1.4 - (face + 2.4) > 0 ? Array.from({ length: 8 }, () => () => wander(r, r.range(face + 2.4, roadHigh - 1.4), W, 0.4)) : [];
+    const inCanyon = (path) => farFromEdge(path) && path.every((q) => q[0] < 0 || q[0] > W || q[1] > face + 2.2) && road.path.every((q) => q[0] < 0 || q[0] > W || nearPath(q, path) > roadBand + 1.1);
     const alongs = [
       ...Array.from({ length: 8 }, () => () => wander(r, road ? r.range(Math.min(H - 2.5, roadLow + 3.5), H - 2.5) : r.range(H * 0.6, H - 2.5), W, 1.6)),
       ...Array.from({ length: 6 }, () => () => wander(r, r.range(2.5, H * 0.4), W, 1.6)),
     ];
     // (the preferred way first, then the other)
-    const order = down ? [...downs.map((t) => [t, true]), ...alongs.map((t) => [t, false])] : [...alongs.map((t) => [t, false]), ...downs.map((t) => [t, true])];
+    const order = [...canyon.map((t) => [t, "canyon"]), ...(down ? [...downs.map((t) => [t, true]), ...alongs.map((t) => [t, false])] : [...alongs.map((t) => [t, false]), ...downs.map((t) => [t, true])])];
     let path = null;
-    for (const [t, isDown] of order) { const q = t(); if (ok(q, isDown)) { path = q; break; } }
+    for (const [t, isDown] of order) { const q = t(); if (isDown === "canyon" ? inCanyon(q) : ok(q, isDown)) { path = q; break; } }
     if (!path) noRoom("a stream");
     else {
       // (where it falls over the cliff, a pool at the cliff's foot, on its low side, when it's clear of the site and
@@ -512,9 +530,23 @@ export function briefPlan(input = {}, opts = {}) {
       if (hit) features.push({ id: "crossing", type: "crossing", class: road.cls === "highway" ? "bridge" : "footbridge", at: pt(hit) });
     }
   }
-  // Ways up (B3): a cliff not asked to be sheer can be climbed somewhere, by a ramp clear of the site, the stream and
+  // Ways up: a cliff not asked to be sheer can be climbed somewhere, by a ramp clear of the site, the stream and
   // its pool; a wide map gets two, far apart, so the first isn't the only way (a wilderness's climbing road counts)
   const cliff = wild?.cliff ?? (cliffFeat ? { feature: cliffFeat, edge: cliffEdge, top: cliffTop, ways: [] } : null);
+  // (a street map's streets climb the cliff where they meet it, by a ramp: its first ways up)
+  if (cliff && !has("sheer") && b.site === "street") {
+    const lines = streetLines(b, base.fork("street"), W, H);
+    for (const path of [lines.main, lines.cross]) {
+      const hit = crossingOf(path, cliff.edge);
+      if (hit && !cliff.ways.some((w) => Math.abs(w.x - hit[0]) < WAY.apart)) cliff.ways.push({ x: hit[0], hw: WAY.hw, gully: false, foot: [hit[0], hit[1] + (cliff.top ? 3 : -3)] });
+    }
+    if (cliff.ways.length) {
+      const { shape, edges } = cliffShape(cliff.edge, cliff.ways, cliff.top, W, H);
+      cliff.feature.shape = shape.map(pt);
+      if (edges.length) cliff.feature.edges = edges;
+      for (const w of cliff.ways) taken.push({ at: w.foot, r: 3.5 });
+    }
+  }
   if (cliff && !has("sheer")) {
     const streamF = features.find((f) => f.id === "stream"), poolAt = wild?.pool ?? streamPool;
     const added = moreWays(cliff, W, H, base.fork("ways"), (foot, x, top) =>
@@ -532,7 +564,7 @@ export function briefPlan(input = {}, opts = {}) {
     // (no room for any way up: said, and the cliff is sheer, so the layout doesn't say its top can't be reached)
     if (!cliff.ways.length) { cliff.feature.sheer = true; notes.push(`There's no room for a way up the cliff clear of the ${b.site === "camp" ? "camp" : b.site === "roadside" ? "building" : "stream"} on a ${b.size} map, so it's sheer: a bigger one may have room.`); }
   }
-  // 4b. A way down (chunk 27): a cave's mouth or a mine's adit cut into the cliff's foot, clear of its ways up, the
+  // 4b. A way down: a cave's mouth or a mine's adit cut into the cliff's foot, clear of its ways up, the
   // water and the site; a stair down in open ground. The window's Make the Place Behind makes the map it leads to
   const askedCliff = (Array.isArray(input.features) ? input.features : SITE_DEFAULTS[b.site].features ?? []).some((f) => f === "cliff" || f === "sheer");
   if (b.entrance) notes.push(...wayDown(b, rng(b.seed, "brief", "entrance"), W, H, features, taken, cliff, askedCliff));
@@ -575,7 +607,7 @@ export function briefPlan(input = {}, opts = {}) {
     const line = cliffEdge.map(([x, y]) => [x, y + d * off]);
     return (cliffTop ? [...line, [W + 2, H + 2], [-2, H + 2]] : [[-2, -2], [W + 2, -2], ...line.slice().reverse()]).map(pt);
   })() : null;
-  if (b.site === "street") street(b, r, W, H, features, taken, has, quarterShape);
+  if (b.site === "street") street(b, r, W, H, features, taken, has, quarterShape, { cliff, stream: features.find((f) => f.id === "stream") });
   // (the quarter's notable building, with what was asked under it, needs room on the map)
   if (b.site === "street" && (b.below === "building" || b.below === "both") && belowFits(b).building && !features.some((f) => f.id === "notable")) notes.push(`The quarter's ${STREET_NOTABLE[b.street.quarter]} found no room on this map, so nothing was added under it.`);
 
@@ -613,20 +645,22 @@ export function briefPlan(input = {}, opts = {}) {
     }
   }
 
-  // 6b. Stories (M3): something that happened here, out of doors, with a line for the GM
-  if (STORY_SITES.includes(b.site) && b.story !== "none") notes.push(...stories(b, rng(b.seed, "brief", "story", b.site), W, H, features, taken, free, wild?.meets ?? []));
-  // 6c. A wilderness's centerpiece hazard (L15), where its features meet, asked for
+  // 6b. Stories: something that happened here, out of doors, with a line for the GM
+  // (a story's tracks, its camp, its ruts aren't laid under a deep flood: said, when one was asked for)
+  if (STORY_SITES.includes(b.site) && b.story !== "none" && b.state === "deep" && input.story && input.story !== "none") notes.push("A deep flood covers the ground, so no story props are laid.");
+  if (STORY_SITES.includes(b.site) && b.story !== "none" && b.state !== "deep") notes.push(...stories(b, rng(b.seed, "brief", "story", b.site), W, H, features, taken, free, wild?.meets ?? []));
+  // 6c. A wilderness's centerpiece hazard, where its features meet, asked for
   if (b.site === "wilderness" && b.hazard === "one") notes.push(...centerpiece(rng(b.seed, "brief", "hazard"), W, H, features, taken, free, wild?.meets ?? []));
 
   r = base.fork("scatter");
   // 7. Scatter: stumps and logs, rocks and boulders, bushes and ferns, on top of what the woods have, kept off roads,
   // water, buildings and each other
   const area = W * H;
-  // (thicker toward what the map is about, L2: where its features meet, else its site; thinner toward its edges)
+  // (thicker toward what the map is about: where its features meet, else its site; thinner toward its edges)
   const foci = wild?.meets.length ? wild.meets.map((m) => m.at) : site?.at ? [site.at] : [];
   const sigma = 0.25 * Math.max(W, H);
   const keep = (p) => !foci.length ? 1 : SCATTER_FOCUS.least + (1 - SCATTER_FOCUS.least) * Math.exp(-Math.min(...foci.map((f) => (p[0] - f[0]) ** 2 + (p[1] - f[1]) ** 2)) / (2 * sigma * sigma));
-  // (B5: each kind where it belongs: litter by the trees it fell from, rocks under the cliff, brush by water and the
+  // (each kind where it belongs: litter by the trees it fell from, rocks under the cliff, brush by water and the
   // woods' edge; thinner away from them, and anywhere when the map has none)
   const outlines = (pred) => features.filter(pred).map((f) => (f.path ? { path: f.path } : { ring: shapeToPolygon(f.shape, f.rot ?? 0) })).filter((o) => (o.path ?? o.ring).length >= 2);
   const woodsAt = outlines((f) => f.type === "area" && f.class === "woods"), cliffsAt = outlines((f) => f.type === "height" && f.edge === "cliff");
@@ -656,7 +690,7 @@ export function briefPlan(input = {}, opts = {}) {
   scatter(b.rocks, ["rock", "rock", "rock", "boulder"], "rocks");
   scatter(b.brush, b.season === "winter" ? ["bush"] : ["bush", "fern", "fern"], "brush");
 
-  // 8. Cover (B3): no open ground far from something to stand behind. Where a square lies more than a gap from cover
+  // 8. Cover: no open ground far from something to stand behind. Where a square lies more than a gap from cover
   // (a rock, boulder, log, stump or bush; woods; a building, tent or wagon; the foot of the cliff), a cluster of two or
   // three of the scatter asked for is laid there, rocks before bushes before logs, until none is that far or enough
   // clusters are laid; with none of the three asked for, none
@@ -719,7 +753,7 @@ const BRIEF_KEYS = {
 };
 
 /**
- * What a brief has that it doesn't know, said (B15): a key it doesn't know, a choice that holds others given as
+ * What a brief has that it doesn't know, said: a key it doesn't know, a choice that holds others given as
  * something else, a feature or an inner choice's value it doesn't know. b: the brief as used.
  */
 function unknownKeys(input, b) {
@@ -754,11 +788,11 @@ function unknownKeys(input, b) {
  * unbroken); a gully's depth into the high ground and the least the high ground's depth for one; scatter's least share
  * kept far from the map's focus.
  */
-/** The sites that get stories (M3): out of doors, away from a street's or a castle's own business. */
+/** The sites that get stories: out of doors, away from a street's or a castle's own business. */
 const STORY_SITES = ["wilderness", "roadside", "camp"];
 
 /**
- * Stories (M3): each a few props telling what happened, a pin for the GM and a line. road: it lies on or by a road.
+ * Stories: each a few props telling what happened, a pin for the GM and a line. road: it lies on or by a road.
  * make(at, u, r, add): lays its props (at: where; u: a unit vector, along the road when by one); returns nothing.
  */
 const STORIES = [
@@ -780,7 +814,7 @@ const deg = (u) => (Math.atan2(u[1], u[0]) * 180) / Math.PI;
 const off = (at, u, a, b) => [at[0] + u[0] * a - u[1] * b, at[1] + u[1] * a + u[0] * b];
 
 /**
- * A wilderness's centerpiece hazard (L15): one, where its features meet, by what's there: loose scree on the slope where
+ * A wilderness's centerpiece hazard: one, where its features meet, by what's there: loose scree on the slope where
  * the road climbs a cliff, a footbridge gone rotten over the stream, quicksand beside water, webs strung in a wood, or
  * quicksand in a hollow of open ground. A region feature (class hazard, its trap the kind) the GM is told of as a token
  * steps in; kept off the road and what's placed. Returns notes when there's no room for one.
@@ -895,7 +929,7 @@ function stories(b, r, W, H, features, taken, free, meets) {
 }
 
 /**
- * Scatter by place (B5): full where its place is within near squares (a band kept clear around water and a cliff's
+ * Scatter by place: full where its place is within near squares (a band kept clear around water and a cliff's
  * face counts in it: litter by woods, rocks by a cliff, brush by
  * water or woods), fading over fade squares beyond to least.
  */
@@ -1080,8 +1114,8 @@ function moreWays(cliff, W, H, r, ok) {
 }
 
 /**
- * A wilderness's road, cliff and stream composed around a focus about a third along the map (B1, L1, L7), the whole
- * map turned or mirrored later (B2):
+ * A wilderness's road, cliff and stream composed around a focus about a third along the map, the whole
+ * map turned or mirrored later:
  *   - the road straight across, on a diagonal, bending off the map's top or foot, forking there, or crossed by a
  *     second road; with a cliff it always climbs it (a fork, a crossing or a bend going up), by a ramp (a stretch of the
  *     cliff's edge a slope) or a gully (a notch into the high ground with a slope at its head);
@@ -1281,7 +1315,7 @@ function crossingOf(a, b) {
 }
 /** The road's point and direction at x (its path runs left to right). */
 /**
- * A way down (chunk 27): a cave's mouth or a mine's adit cut into the cliff's foot, facing its low ground, clear of its
+ * A way down: a cave's mouth or a mine's adit cut into the cliff's foot, facing its low ground, clear of its
  * ways up, the water, the site and the map's edges; a stair down in open ground, square to the map. Pushes the feature
  * (id way-down, type entrance) and what it takes; returns what couldn't be made, said.
  */
@@ -1332,7 +1366,7 @@ function wayDown(b, r, W, H, features, taken, cliff, askedCliff = true) {
 }
 
 /**
- * A road bent to meet a set's neighbors (chunk 27B): moved up or down along its length, by a share that runs from all
+ * A road bent to meet a set's neighbors: moved up or down along its length, by a share that runs from all
  * of the change at the map's west edge to all of it at the east edge, so it crosses the west edge at ends[0] and the
  * east edge at ends[1], level from a square and a half inside each edge to its end past the map. The same road when there are no ends.
  */
@@ -1394,7 +1428,9 @@ function belowNotes(b, input = {}) {
   if (sewers && b.site === "roadside") out.push("A roadside building has no sewer under it.");
   if (sewers && b.site === "street" && b.street.place !== "town" && b.street.place !== "city") out.push(`A ${b.street.place}'s street has no sewer under it: sewers are a town's or a city's.`);
   const use = b.site === "street" ? STREET_NOTABLE[b.street.quarter] ?? "inn" : BUILDINGS[b.building.use]?.use;
-  if (building && !BELOW_OF[use]) out.push(`Its ${b.site === "street" ? "quarter's notable building" : "building"} is ${/^[aeiou]/.test(use) ? "an" : "a"} ${use}: only a temple or a shrine has a crypt, and a manor a cellar and attic, so nothing is added under it.`);
+  // (named as the GM picked it: a roadside's by its choice's label, "a watchtower", "a farmstead")
+  const said = b.site === "roadside" ? BRIEF_LABELS.use[b.building.use]?.toLowerCase() ?? use : use;
+  if (building && !BELOW_OF[use]) out.push(`Its ${b.site === "street" ? "quarter's notable building" : "building"} is ${/^[aeiou]/.test(said) ? "an" : "a"} ${said}: only a temple or a shrine has a crypt, and a manor a cellar and attic, so nothing is added under it.`);
   return out;
 }
 
@@ -1404,7 +1440,7 @@ const BELOW_OF = { shrine: { crypt: true }, chapel: { crypt: true }, temple: { c
 /** A roadside building's props: an inn's wagon and barrels and well, a farm's cart, a smithy's barrels and crates. */
 const PROPS = { inn: ["wagon", "barrel", "barrel", "well"], farmstead: ["cart", "barrel", "crate"], smithy: ["barrel", "crate", "crate"], shrine: [], watchtower: ["crate", "barrel"], manor: ["cart", "well"] };
 /**
- * Its yard things (B5), against its end walls: an inn's woodpile, trough and hay for the horses, a farm's hay, sacks
+ * Its yard things, against its end walls: an inn's woodpile, trough and hay for the horses, a farm's hay, sacks
  * and woodpile, a smithy's woodpile, quench trough and sacks of charcoal, a watchtower's woodpile and stores.
  */
 const YARD = { inn: ["firewood", "trough", "hay"], farmstead: ["hay", "hay", "sacks", "firewood"], smithy: ["firewood", "trough", "sacks"], shrine: [], watchtower: ["firewood", "sacks"], manor: ["firewood"] };
@@ -1611,7 +1647,7 @@ function shipSite(b, r, W, H, features, taken) {
 }
 
 /**
- * A tower site (F10): its traits as asked, else by the seed (what it's for, its shape and floors, a cellar, its top; a
+ * A tower site: its traits as asked, else by the seed (what it's for, its shape and floors, a cellar, its top; a
  * fallen top, a balcony, an outside stair now and then), its across by its use, its sizes in squares; a share of each
  * trait by the seed; the gap to a second tower and the rocky shore below a lighthouse.
  */
@@ -1742,7 +1778,7 @@ function towerSite(b, r, W, H, road, features, taken) {
 function castle(b, r, W, H, features, taken, crossRoad) {
   const C = CASTLES[b.size], [cw, ch] = C.wall, [X0, Y0] = castleFrame(b).at, X1 = X0 + cw, Y1 = Y0 + ch;
   const cx = r2((X0 + X1) / 2);
-  // Its site (B10): level ground, a rise with a dry ditch around the wall, or a crag with a ramp up to the gate; by the
+  // Its site: level ground, a rise with a dry ditch around the wall, or a crag with a ramp up to the gate; by the
   // seed unless asked (a moat's water wants level ground), each by a stream of its own
   const notes = [];
   const wet = b.castle.moat === "moat", site = castleSiteOf(b);
@@ -1778,7 +1814,7 @@ function castle(b, r, W, H, features, taken, crossRoad) {
   features.push({ id: "gate-road", type: "road", class: "track", surface: "dirt", width: 10, path: [[cx, foot], [cx, ky1 + 1.5]], straight: true });
   features.push({ id: "bailey", type: "square", name: "Bailey", surface: "trodden", middle: "none", shape: { rect: [X0 + 1.2, Y0 + 1.2, X1 - 1.2, Y1 - 1.2] } }); // (the yard up to the wall's inner face)
   features.push({ id: "keep", type: "building", use: "keep", name: "Keep", roof: "slate", height: 40, roofStyle: "hip", shape: { rect: [r2(cx - kl / 2), ky0, r2(cx + kl / 2), ky1] } });
-  // (the yard's buildings (B10): ranges against the curtain's inner face, down its sides from the top, west and east in
+  // (the yard's buildings: ranges against the curtain's inner face, down its sides from the top, west and east in
   // turn, then along the south wall either side of the gate's road and the north wall either side of the keep; clear
   // of the towers and gatehouse (laid as the wall will lay them), the keep, the road and each other)
   const gap = 1.5, inner = CASTLE_YARD.inner;
@@ -1841,31 +1877,73 @@ function castle(b, r, W, H, features, taken, crossRoad) {
 /** The notable building a street map's quarter stands around. */
 const STREET_NOTABLE = { homes: "inn", market: "inn", poor: "inn", crafts: "inn", merchants: "guildhall", docks: "warehouse", nobles: "mansion", temple: "temple", garrison: "barracks" };
 
-/** A street site: the main street across, a lane or cross street off it, a square where a town's meet, the district over all. */
-function street(b, r, W, H, features, taken, has, quarterShape = null) {
-  const { place, quarter, neighbors } = b.street;
-  const big = place === "town" || place === "city";
-  const surface = place === "city" ? "flagstone" : place === "town" ? "cobble" : b.season === "winter" ? "slush" : "dirt";
+/**
+ * A street map's main street across and its cross street (a town's or city's right across, a lane's from the main
+ * street to the map's foot), from the stream given: { main, x, at, cross, big }. Laid again from a fresh stream of the
+ * same keys, it's the same, so the cliff's ways up can meet them before the street is made.
+ */
+function streetLines(b, r, W, H) {
+  const big = b.street.place === "town" || b.street.place === "city";
   const main = wander(r, H * r.range(0.45, 0.55), W, 1);
+  const x = W * r.range(0.4, 0.6), at = roadAt(main, x);
+  const cross = big ? [[x + r.range(-2, 2), -2], at.p, [x + r.range(-2, 2), H + 2]] : [at.p, [x + r.range(-3, 3), H * 0.75], [x + r.range(-4, 4), H + 2]];
+  return { main, x, at, cross, big };
+}
+
+/**
+ * A street site: the main street across, a lane or cross street off it, a square where a town's meet, the district over
+ * all. cliff: the map's cliff ({ feature, edge, top, ways }), whose ways up already include a ramp where a street meets
+ * a cliff that isn't sheer; a street meeting a sheer one ends at its foot. stream: the map's stream feature, crossed
+ * by a bridge (a hamlet's main street by a ford, a lane by a footbridge).
+ */
+function street(b, r, W, H, features, taken, has, quarterShape = null, { cliff = null, stream = null } = {}) {
+  const { place, quarter, neighbors } = b.street;
+  const surface = place === "city" ? "flagstone" : place === "town" ? "cobble" : b.season === "winter" ? "slush" : "dirt";
+  const { main: laid, x, at, cross: crossLine, big } = streetLines(b, r, W, H);
+  // (a sheer cliff: a street meeting it stops a little way out from its face, on the low ground)
+  const toFoot = (path) => {
+    if (!cliff?.feature.sheer) return path;
+    const hit = crossingOf(path, cliff.edge);
+    if (!hit) return path;
+    const d = cliff.top ? 1 : -1, off = edgeSpan({ drop: cliff.feature.height ?? 20, style: "cliff" }) + 0.5, low = (q) => (q[1] - roadAt(cliff.edge, q[0]).p[1]) * d > off;
+    const foot = [hit[0], roadAt(cliff.edge, hit[0]).p[1] + d * off], kept = path.filter(low);
+    // (the end of the path that lies on the low ground, from the foot outward)
+    return low(path[0]) ? [...kept, foot] : [foot, ...kept];
+  };
+  const main = toFoot(laid), cross = toFoot(crossLine);
   // (a town's or city's street has a sewer under it when asked, under its cross street too)
   const sewers = big && (b.below === "sewers" || b.below === "both");
   features.push({ id: "street", type: "road", class: "street", surface, path: main.map(pt), ...(sewers ? { sewer: true } : {}) });
-  const x = W * r.range(0.4, 0.6), at = roadAt(main, x);
-  const cross = big ? [[x + r.range(-2, 2), -2], at.p, [x + r.range(-2, 2), H + 2]] : [at.p, [x + r.range(-3, 3), H * 0.75], [x + r.range(-4, 4), H + 2]];
   features.push({ id: "cross", type: "road", class: big ? "street" : "lane", surface: big ? surface : b.season === "winter" ? "snow" : "dirt", path: cross.map(pt), ...(sewers ? { sewer: true } : {}) });
   if (big) features.push({ id: "square", type: "square", surface: "flagstone", middle: place === "city" ? "fountain" : r.chance(0.5) ? "cross" : "none", shape: { circle: [r2(at.p[0]), r2(at.p[1]), r2(r.range(4, 5.5))] } });
-  features.push({ id: "quarter", type: "district", profile: place, character: quarter, ...(big ? { rows: true } : {}), neighbors, shape: { rect: [0, 0, W, H] } });
+  // (a hamlet's or village's market: its houses as homes around a market place at the crossing, its stalls, carts and
+  // goods a market's; a market quarter's narrow frontages and paved ground are a town's)
+  const villageMarket = !big && quarter === "market";
+  if (villageMarket) features.push({ id: "square", type: "square", surface: place === "hamlet" ? "trodden" : "cobble", middle: r.chance(0.5) ? "cross" : "none", shape: { circle: [r2(at.p[0]), r2(at.p[1]), r2(r.range(3.5, 4.5))] } });
+  features.push({ id: "quarter", type: "district", profile: place, character: villageMarket ? "homes" : quarter, ...(villageMarket ? { dressing: "market" } : {}), ...(big ? { rows: true } : {}), neighbors, shape: { rect: [0, 0, W, H] } });
   taken.push({ path: main, half: 3 }, { path: cross, half: 3 });
+  // (where a street crosses the stream: a bridge; a hamlet's main street fords it, a lane has a footbridge)
+  // (each as long as the stream is wide and a little more, a ford as wide as its street)
+  const span = (Number.isFinite(stream?.width) ? stream.width : 15) + 10;
+  if (stream) [["street", main, place === "hamlet" ? "ford" : "bridge", big ? 20 : 15], ["cross", cross, big ? "bridge" : "footbridge", big ? 20 : 15]].forEach(([id, path, cls, wide]) => {
+    const hit = crossingOf(path, stream.path);
+    if (hit) features.push({ id: `crossing-${id}`, type: "crossing", class: cls, at: pt(hit), length: span, ...(cls === "ford" ? { width: wide } : {}) });
+  });
   // The quarter's notable building on the main street, away from the crossing, at its full size (so it has its whole
   // inside: an inn's common room, kitchen, cellar and guest floor; a temple's nave and vestry; a mansion's floors)
   const use = STREET_NOTABLE[quarter] ?? "inn";
   if (W >= 30 && H >= 24) {
     const [len, dep] = use === "temple" ? [9, 14] : [13, 9];
-    const nx = x < W / 2 ? W * 0.76 : W * 0.24, na = roadAt(main, nx), rot = r2((Math.atan2(na.u[1], na.u[0]) * 180) / Math.PI);
+    const nx = x < W / 2 ? W * 0.76 : W * 0.24;
     // (on the street's far side from the cliff when the near one runs onto it: inside the quarter, inside the map)
-    const fits = (c) => c[1] - dep / 2 > 1 && c[1] + dep / 2 < H - 1 && c[0] - len / 2 > 1 && c[0] + len / 2 < W - 1 &&
-      (!quarterShape || shapeToPolygon({ rect: [c[0] - len / 2, c[1] - dep / 2, c[0] + len / 2, c[1] + dep / 2] }, rot).every((q) => pointInPolygon(q, quarterShape)));
-    const c = [1, -1].map((k) => add(na.p, mul([k * na.u[1], -k * na.u[0]], 2.6 + dep / 2))).find(fits);
+    // (and clear of the stream, by its banks, and of the cross street)
+    const clearOf = (path, c, rot) => { const box = shapeToPolygon({ rect: [c[0] - len / 2, c[1] - dep / 2, c[0] + len / 2, c[1] + dep / 2] }, rot); return !box.some((q) => nearPath(q, path) < 2.5) && nearPath(c, path) > Math.min(len, dep) / 2 + 2.5 && !path.some((q) => pointInPolygon(q, box)); };
+    const fits = (c, rot) => clearOf(cross, c, rot) && c[1] - dep / 2 > 1 && c[1] + dep / 2 < H - 1 && c[0] - len / 2 > 1 && c[0] + len / 2 < W - 1 &&
+      (!quarterShape || shapeToPolygon({ rect: [c[0] - len / 2, c[1] - dep / 2, c[0] + len / 2, c[1] + dep / 2] }, rot).every((q) => pointInPolygon(q, quarterShape))) &&
+      (!stream || clearOf(stream.path, c, rot));
+    // (on the side of the map away from the crossing, else the near side, on whichever side of the street has room)
+    const spots = [nx, W - nx].flatMap((sx) => { const a = roadAt(main, sx), r0 = r2((Math.atan2(a.u[1], a.u[0]) * 180) / Math.PI); return [1, -1].map((k) => ({ c: add(a.p, mul([k * a.u[1], -k * a.u[0]], 2.6 + dep / 2)), rot: r0 })); });
+    const spot = spots.find((o) => fits(o.c, o.rot)), c = spot?.c, rot = spot?.rot ?? 0;
     if (c) {
       const name = use === "inn" ? innName(r) : "";
       // (under it, asked: a temple's crypt, a mansion's cellar and attic; a cellar for a sewer to break into)
@@ -1932,7 +2010,7 @@ function camp(b, r, W, H, road, features, taken, topFrom = 0) {
     put("brazier-1", "brazier", [c[0] + len / 2 + 0.8, c[1] - 2.2]);
     put("brazier-2", "brazier", [c[0] + len / 2 + 0.8, c[1] + 2.2]);
     put("crates-1", "crate", [c[0] - len / 2 - 1.5, c[1] - 2.5]); put("crates-2", "crate", [c[0] - len / 2 - 2.2, c[1] - 2.2]); put("barrel-1", "barrel", [c[0] - len / 2 - 1.6, c[1] + 2.4]);
-    // (B5: firewood by the fire pit, sacks of stores by the commander's tent)
+    // (firewood by the fire pit, sacks of stores by the commander's tent)
     put("firewood", "firewood", [c[0] - len / 2 - 3, c[1] + 0.2], 90); put("sacks-1", "sacks", [c[0] + len / 2 + 3.2, c[1] + 2.4]);
     reach = len / 2 + 5;
   } else {
@@ -1950,7 +2028,7 @@ function camp(b, r, W, H, road, features, taken, topFrom = 0) {
       put(`bedroll-${i + 1}`, "bedroll", p, facing(p) + 90);
       rolled.push(p);
     }
-    // (B5: a woodpile a little out from the fire, logs around the fire to sit on, where no bedroll or woodpile lies,
+    // (a woodpile a little out from the fire, logs around the fire to sit on, where no bedroll or woodpile lies,
     // and a cooking pot beside it clear of them; a pack at a tent's door or two, clear of the rest. A log and a
     // woodpile lie across the map at a turn of 0, so a quarter more lays one along the ring)
     const seatAt = r.next() * 2 * Math.PI, near = [...rolled], ring12 = (i, rad) => { const a = seatAt + (i / 12) * 2 * Math.PI; return { a, p: [c[0] + Math.cos(a) * rad, c[1] + Math.sin(a) * rad] }; };

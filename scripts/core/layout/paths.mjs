@@ -1,5 +1,5 @@
 /**
- * Worn paths on a battle map (B6): the ground trodden bare between what people walk between, each found as the
+ * Worn paths on a battle map: the ground trodden bare between what people walk between, each found as the
  * cheapest way over the ground (a grid search): from every outside door of a building, and from every campfire or
  * fire pit, to the nearest road; from a well to the nearest door. Buildings, walls and fences, trunks, cliffs and big
  * props stop it, water and banks cost dear, a road costs least, so a path joins the road where people would. Pure;

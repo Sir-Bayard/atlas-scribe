@@ -1027,7 +1027,7 @@ const host = {
     const checked = planOrThrow(plan);
     return worker.run("zoom", { plan: checked.plan, rect, zoom });
   }),
-  // The map behind one of a battle map's ways through (Make the Place Behind, chunk 27): { plan, notes } or { error }
+  // The map behind one of a battle map's ways through (Make the Place Behind): { plan, notes } or { error }
   behind: (plan, key = null) => exclusive(async () => {
     const checked = planOrThrow(plan);
     return worker.run("behind", { plan: checked.plan, key });
@@ -1142,7 +1142,7 @@ Hooks.once("init", () => {
   // (the world's name sets: [{ id, name, text }], foundry/name-sets.mjs)
   game.settings.register(MOD, "nameSets", { scope: "world", config: false, type: String, default: "[]", onChange: () => { if (theApp?.rendered) theApp.render(); refreshNameSets(); } });
   game.settings.register(MOD, "artRoles", { scope: "world", config: false, type: String, default: "", onChange: () => { forgetChoices(); forgetUnloadable(); } });
-  // (JSON: the sound folders, [{ source, path, bucket }], and sound files chosen by hand, { kind: [path] }; chunk 27C)
+  // (JSON: the sound folders, [{ source, path, bucket }], and sound files chosen by hand, { kind: [path] })
   game.settings.register(MOD, "soundFolders", { scope: "world", config: false, type: String, default: "", onChange: () => forgetSounds() });
   game.settings.register(MOD, "soundKinds", { scope: "world", config: false, type: String, default: "", onChange: () => forgetSounds() });
   game.settings.register(MOD, "artRules", { scope: "world", config: false, type: String, default: "", onChange: () => { forgetChoices(); forgetUnloadable(); } });
@@ -1283,7 +1283,7 @@ Hooks.on("updateWall", (wall, change) => {
   if (updates.length) wall.parent.updateEmbeddedDocuments("Wall", updates).catch((e) => console.warn(`AtlasScribe | a lever's doors couldn't be worked: ${e.message}`));
 });
 
-// A link's pin double-clicked (chunk 27): the scene it leads to viewed, rather than its page opened
+// A link's pin double-clicked: the scene it leads to viewed, rather than its page opened
 Hooks.on("activateNote", (note) => onActivateNote(note));
 
 Hooks.once("ready", () => {

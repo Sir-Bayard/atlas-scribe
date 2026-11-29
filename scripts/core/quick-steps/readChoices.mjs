@@ -19,7 +19,7 @@ export function readChoices(ctx) {
   // (the way its roads, river and shore lie, when a region map gives them: Make This Town)
   ctx.dirs = readDirections(ctx.options.directions);
   const choices = {}; ctx.choices = choices;
-  // (people, when given, set the size, as if it were asked for, and scale its ground by area: chunk 12's T1; so a size's
+  // (people, when given, set the size, as if it were asked for, and scale its ground by area; so a size's
   // own people make that size's own map)
   const people = Number(ctx.options.people);
   if (Number.isFinite(people) && people > 0) { ctx.census = censusOf(people, ctx.options.density, { least: ctx.options.sizeFloor }); ctx.options = { ...ctx.options, size: ctx.census.size }; }
@@ -60,8 +60,8 @@ export function readChoices(ctx) {
     if (QUICK_WALLS.includes(Number(ctx.options.walls))) choices.walls = Number(ctx.options.walls);
     // (its precinct, when asked: a palace, a sanctuary or none; else by its size and seed, city-steps/precinct.mjs)
     if (PRECINCTS.includes(ctx.options.precinct)) choices.precinct = ctx.options.precinct;
-    // (its institutions: none, a list asked for, else by its size and people, city-steps/institutions.mjs)
-    const inst = typeof ctx.options.institutions === "string" && ctx.options.institutions !== "none" ? ctx.options.institutions.split(",").map((k) => k.trim()) : ctx.options.institutions;
+    // (its institutions: none, all, a list asked for, else by its size and people, city-steps/institutions.mjs)
+    const inst = ctx.options.institutions === "all" ? [...INSTITUTIONS] : typeof ctx.options.institutions === "string" && ctx.options.institutions !== "none" ? ctx.options.institutions.split(",").map((k) => k.trim()) : ctx.options.institutions;
     if (inst === "none" || (Array.isArray(inst) && !inst.length)) choices.institutions = "none";
     else if (Array.isArray(inst) && inst.some((k) => INSTITUTIONS.includes(k))) choices.institutions = INSTITUTIONS.filter((k) => inst.includes(k));
     return cityQuick(choices, seed, ctx.options, ctx.census);

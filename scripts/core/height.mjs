@@ -27,7 +27,7 @@ export const OFF_GROUND = ["fly", "burrow"];
  */
 export const COST = { cliff: null, bank: 2, slope: 2, shallow: 2, deep: 3, ice: 2, rough: 2 };
 /**
- * Each square plainly one terrain or the other (L14): a region that slows a walker is laid on whole squares, a square
+ * Each square plainly one terrain or the other: a region that slows a walker is laid on whole squares, a square
  * in it when this share of it is covered (a bank, slope or cliff face's band less, so a narrow band crossing a square
  * on the slant still leaves no gap), and the props that make a square rough: undergrowth and loose rock.
  */
@@ -38,9 +38,18 @@ const FACE_NAME = { cliff: "Cliff Face (Climb)", bank: "Steep Bank", slope: "Slo
 /** Whether a point lies in a level or zone: inside an odd number of its rings (a ring inside another is a hole). */
 export function inRings(rings, p) {
   let n = 0;
-  for (const ring of rings) if (ring.length >= 3 && pointInPolygon(p, ring)) n++;
+  for (const ring of rings) {
+    if (ring.length < 3) continue;
+    // (a ring's box first, kept with the ring: most points lie outside most of a cave's many rings)
+    let b = boxes.get(ring);
+    if (!b || b[4] !== ring.length || b[5] !== ring[0]) { b = [Infinity, Infinity, -Infinity, -Infinity, ring.length, ring[0]]; for (const q of ring) { if (q[0] < b[0]) b[0] = q[0]; if (q[1] < b[1]) b[1] = q[1]; if (q[0] > b[2]) b[2] = q[0]; if (q[1] > b[3]) b[3] = q[1]; } boxes.set(ring, b); }
+    if (p[0] < b[0] || p[0] > b[2] || p[1] < b[1] || p[1] > b[3]) continue;
+    if (pointInPolygon(p, ring)) n++;
+  }
   return n % 2 === 1;
 }
+/** Each ring's bounding box, by the ring (read again when its length or its first point is another). */
+const boxes = new WeakMap();
 
 /** Rings as region polygons: each a hole when it lies inside an odd number of the others. */
 export function withHoles(rings) {
@@ -156,7 +165,7 @@ export function heightRegions(layout) {
     const dp = deep.length ? withHoles(clip(offDecks(deep))) : [];
     if (dp.length) out.push({ kind: "deep", name: titleCase(`Deep water (${name}, swim)`), polys: dp, top: surface, cost: COST.deep });
   }
-  // A flood (a battle map's state, chunk 11): its water over the ground outside the buildings, on whole squares, each
+  // A flood (a battle map's state): its water over the ground outside the buildings, on whole squares, each
   // as deep as the flood stands over the ground there (a hollow under it deeper, a low rise shallower): shallow
   // (difficult) under 5 ft, deep enough to swim from 5 ft
   for (const f of items.filter((i) => i.kind === "flood" && Array.isArray(i.rings) && i.rings.length)) {

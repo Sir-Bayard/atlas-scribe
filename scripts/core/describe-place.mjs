@@ -142,9 +142,19 @@ export function readPlace(text = "", opts = {}) {
     // (the longest phrase wins: "great city" over "city")
     return h[0]?.value ?? null;
   })();
-  // (people said as a number, "a town of 4,000 people", "home to 12000 souls": they set the size, chunk 12)
-  const said = lower.match(/\b(\d{1,3}(?:,\d{3})+|\d+)\s*(?:people|souls|inhabitants|residents|folk|townsfolk|citizens)\b/) ?? lower.match(/\bpopulation\s+(?:of\s+)?(?:about\s+|around\s+|some\s+)?(\d{1,3}(?:,\d{3})+|\d+)\b/);
-  const people = said ? Number(said[1].replace(/,/g, "")) : null;
+  // (people said as a number, "a town of 4,000 people", "home to 12000 souls": they set the size)
+  // ("4,000", "4000", "400k", "1.2 million", "half a million"; after "of" with no word for people, "a metropolis of
+  // 300,000", when nothing but the end of a phrase follows)
+  // (never part of a number: "50,000" is read whole, not as its "50")
+  const NUM = String.raw`(\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?)(?![\d,.]*\d)\s*(k|thousand|million|m)?\b|\b(half\s+a\s+million)`;
+  const FOLK = String.raw`(?:people|souls|inhabitants|residents|folk|townsfolk|citizens)\b`;
+  let said = lower.match(new RegExp(String.raw`(?:${NUM})\s*${FOLK}`)) ?? lower.match(new RegExp(String.raw`\bpopulation\s+(?:of\s+)?(?:about\s+|around\s+|some\s+)?(?:${NUM})`)) ?? lower.match(new RegExp(String.raw`\bof\s+(?:about\s+|around\s+|some\s+|nearly\s+|almost\s+|over\s+)?(?:${NUM})(?=\s*(?:$|[,.;]|\s(?:and|with|in|on|by|at|near|beside|along)\b))`));
+  const value = (m) => (!m ? null : m[3] ? 500000 : Math.round(Number(m[1].replace(/,/g, "")) * ({ k: 1e3, thousand: 1e3, million: 1e6, m: 1e6 }[m[2]] ?? 1)));
+  // (or "of" a thousand or more of anyone, "a city of 50,000 dwarves": a small number before a word is a count of
+  // something else, "a village of 3 streets")
+  const ofWho = said ? null : lower.match(new RegExp(String.raw`\bof\s+(?:about\s+|around\s+|some\s+|nearly\s+|almost\s+|over\s+)?(?:${NUM})\s+[a-z]+`));
+  if (!said && value(ofWho) >= 1000) said = ofWho;
+  const people = value(said);
   let sized = size;
   if (people >= PEOPLE_RANGE[0]) {
     const n = Math.min(PEOPLE_RANGE[1], people);

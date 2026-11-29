@@ -109,13 +109,13 @@ export const FIELD_TEXT = {
   "district.anchor": { label: "Centerpiece", help: "Its character's great building on its own square, placed first so the streets lead to it: a cathedral, a palace, the market square and hall, a guildhall, a customs house, a keep, a shrine" },
   "district.anchorAt": { label: "Centerpiece place", names: { middle: "In the middle", side: "Off to one side", edge: "At its edge" }, help: "Where its centerpiece stands: in the middle, its streets ringing it and leading out from it; off to one side; or at its edge, often on a main road", auto: "picked from the map's seed" },
   "district.notable": { label: "Notable buildings", help: "A temple, an inn and a smithy of its own, as a place its size would have" },
-  "district.blocks": { label: "Block Level", help: "Drawn as blocks of roofs between its streets rather than house by house, as a city too big to draw house by house is. Make This Ward draws it house by house as a map of its own" },
+  "district.blocks": { label: "Block Level", help: "Drawn as blocks of roofs between its streets rather than house by house, as a city too big to draw house by house is. Make This Ward draws it house by house as a map of its own", more: true },
   "district.streets": { label: "Own streets", help: "Lays streets and lanes of its own between the roads through it. Off, it has only the roads and streets drawn in the plan (as on a battle map zoomed from an overview, whose streets came with it)", more: true },
   "district.uses": { label: "Uses", help: "Its character's buildings and trades: warehouses, mansions, workshops, shops. Off, its houses are all plain (as on a battle map zoomed from an overview, whose notable buildings came with it)", more: true },
   "district.gardens": { label: "Gardens", help: "The share of houses with a tended garden (0 to 1)", auto: "its character's" },
-  "district.institutions": { label: "Institutions", help: "Buildings of its own it has besides its character's: a guildhall, a hospital, a bathhouse, an archive, an arsenal, an exchange, a college, an arena, a great inn or a mooring mast", auto: "none", names: { guildhall: "guildhall", hospital: "hospital", bathhouse: "bathhouse", archive: "archive", arsenal: "arsenal", exchange: "exchange", college: "college", arena: "arena", "great-inn": "great inn", "mooring-mast": "mooring mast" } },
-  "district.ring": { label: "Ring", help: "Its ring in a city of rings, 1 the oldest: older rings have closer, crooked streets and narrower, taller houses", auto: "none" },
-  "district.rings": { label: "Rings", help: "How many rings its city has", auto: "none" },
+  "district.institutions": { label: "Institutions", help: "Buildings of its own it has besides its character's: a guildhall, a hospital, a bathhouse, an archive, an arsenal, an exchange, a college, an arena, a great inn or a mooring mast", auto: "none", names: { guildhall: "guildhall", hospital: "hospital", bathhouse: "bathhouse", archive: "archive", arsenal: "arsenal", exchange: "exchange", college: "college", arena: "arena", "great-inn": "great inn", "mooring-mast": "mooring mast" }, more: true },
+  "district.ring": { label: "Ring", help: "Its ring in a city of rings, 1 the oldest: older rings have closer, crooked streets and narrower, taller houses", auto: "none", more: true },
+  "district.rings": { label: "Rings", help: "How many rings its city has", auto: "none", more: true },
   "district.density": { label: "Built up", help: "Below 1, some plots are left empty (0 to 1)", more: true },
   "district.surface": { label: "Street surface", help: "Else the surface of a road through it", auto: "its road's" },
   "district.bend": { label: "Bend", help: "How much its streets wander, in degrees", auto: "its type's", more: true },
@@ -125,8 +125,9 @@ export const FIELD_TEXT = {
   "district.crofts": { label: "Crofts", help: "The share of plots with a small field behind (0 to 1)", auto: "its type's" },
   "district.croftDepth": { label: "Croft depth", help: "How far back a croft runs, as a share of the plot behind the yard", auto: "its type's" },
   "district.croftFence": { label: "Croft fence", names: { all: "all around", sides: "sides only", none: "none" }, auto: "its type's" },
+  "district.dressing": { label: "Dressing", names: CHARACTER_NAMES, help: "On a battle map, the street furniture and stalls of another character than its houses' (a village's market place among its homes)", auto: "its character's", more: true },
   "district.rows": { label: "Rows", help: "On a battle map, a town's or city's houses side by side along its streets, wall to wall", more: true },
-  "district.neighbors": { label: "Neighbors", names: { roofs: "Roofs only", inside: "Full interiors" }, help: "On a battle map, how its houses stand: roofs only (closed, no way in, their roofs painted on the map) or in full with their rooms", auto: "in full" },
+  "district.neighbors": { label: "Neighbors", names: { roofs: "Roofs only", inside: "Full interiors" }, help: "On a battle map, how its houses stand: roofs only (closed, no way in, their roofs painted on the map) or in full with their rooms", auto: "in full", more: true },
   "district.plotLines": { label: "Plot lines", help: "Fences around yards and crofts in hamlets and villages, faint walls between long plots elsewhere" },
   "district.roofs": { label: "Roofs", help: "The roof materials its houses choose from", auto: "a mix for its type" },
   "district.roofStyles": { label: "Roof forms", help: "The roof forms its houses choose from", auto: "its type's mix" },
@@ -550,6 +551,8 @@ export function setField(plan, id, name, raw) {
     const seat = featureOf(next, value);
     if (seat && Array.isArray(seat.at)) g.at = [...seat.at];
   }
+  // A building no longer a tower of its own keeps to a building's floors (three above the ground)
+  if (g.type === "building" && name === "towerUse" && value === undefined && Number.isInteger(g.floors) && g.floors > 3) g.floors = 3;
   // A wood's character and its tree count are two ways to say how thick it is: the one set last wins
   if (g.type === "area" && g.class === "woods" && value !== undefined) {
     if (name === "density") delete g.trees;

@@ -42,7 +42,7 @@ export const BATTLE_LOTS = {
   city: { frontage: [35, 50], depth: [45, 65], cover: [1, 1], houseDepth: [35, 45], setback: [0, 0], outbuilding: 0.2, wild: 3 },
 };
 /**
- * A street map's rows (B7, L3): a town's or city's houses side by side along its streets under one run of roofs, party
+ * A street map's rows: a town's or city's houses side by side along its streets under one run of roofs, party
  * walls shared, narrow frontages, a court or yard behind, every plot built (the battle map's district says rows).
  */
 export const BATTLE_ROWS = {

@@ -1,6 +1,6 @@
 # AtlasScribe: Map Generator
 
-Maps for Foundry VTT, made in the game: villages, towns and walled cities, kingdoms, continents and whole worlds with their towns and roads, and battle maps to fight on, caves and dungeons among them.
+Maps for Foundry VTT, made in the game: villages, towns and walled cities, kingdoms, continents and whole worlds with their towns and roads, and battle maps to fight on, from a roadside inn to dungeons of many levels, towers, ships, mines, a tree village and an arena.
 
 You say what matters (the roads, the river, the square, the walls, what each district is like, an inn with a stage and a cellar of casks) and AtlasScribe fills in the rest: side streets, plots, houses, gardens, trees, rooms and furniture. Change anything on the map, reroll a district you don't like, lock the ones you do, and make it a scene. It needs no art: town maps are drawn in an illustrated style, overland maps are painted like a hand-painted atlas, and battle maps paint with the map art you have and draw whatever you don't.
 
@@ -8,21 +8,33 @@ It's system agnostic and for the GM. On battle maps it also follows the rules of
 
 ## What it looks like
 
-A town from Quick Start, drawn with no art:
+A town from Quick Start, drawn with no art, grown from where its roads meet, with its fields in bands, hedges, farmsteads and a watermill around it:
 
-![A Quick Start town on a river, drawn in the illustrated style](docs/images/town.jpg)
+![A Quick Start town on a river, drawn in the illustrated style, with fields in bands, hedges, farmsteads and a watermill on its mill race](docs/images/town.jpg)
 
-A walled city with its wards, river and suburbs:
+A city of 30,000 people grown over its land, the old wall around its first town inside the town wall:
 
-![An invented walled city split by a river, with wards, a market square, suburbs and fields](docs/images/city.jpg)
+![An invented walled city in a bend of a river, with wards, an old inner wall, institutions, suburbs at its gates and fields beyond](docs/images/city.jpg)
 
 A battle map made with no art at all, with its roofs on, as players see it from outside, and off, as a token inside sees it:
 
 ![A roadside inn and stable, roofs on and roofs off, showing tables, a bar, a kitchen and a stable](docs/images/battle-map.jpg)
 
-The same thing in the inked look, a village street in autumn:
+The inked look, on a village street in autumn with its market place:
 
-![A village street in autumn drawn in the inked look, with slate and shingle roofs, fenced yards and a temple](docs/images/battle-inked.jpg)
+![A village street in autumn drawn in the inked look, with slate roofs, fenced yards and stalls around a market place at the crossing](docs/images/battle-inked.jpg)
+
+A wilderness in autumn at dusk, where a stream falls over a cliff, with a road and a footbridge:
+
+![A wilderness battle map in autumn at dusk: woods in red and gold, a stream falling over a cliff into a pool, a footbridge and a road](docs/images/battle-wild.jpg)
+
+A dungeon of two levels, and the GM's Reference Map of it, its rooms numbered as the key in its journal numbers them:
+
+![A dungeon level of stone rooms joined by passages, beside its Reference Map: both levels in plain colors, the rooms numbered, traps in red, and arrows from each stair to where it comes down](docs/images/dungeon.jpg)
+
+A ship at the quay, a tree village's platforms and an arena:
+
+![A warship moored at a stone quay, a tree village's platforms and rope bridges in the canopy, and an arena with its sand and stands](docs/images/sites.jpg)
 
 A kingdom 240 miles across from Quick Start's Region tab, its land generated, with its towns, fields, roads, bridges, points of interest and names:
 
@@ -53,18 +65,23 @@ Enable AtlasScribe in your world. It needs Foundry 14 and works with any game sy
 ## Your first town
 
 1. As the GM, open the Scenes tab and click **AtlasScribe**.
-2. Click **Quick Start** (the magic wand). Pick a Place (a hamlet up to a metropolis), a season, the water and roads, or type what you want in the Describe box: "a walled market town called 'Kestrel's Rest' on a river, with a temple and an inn, in autumn". What it understood is set in the form, where you can change it. Set a choice to Any (last in its list) and the seed picks.
-3. **Make the Plan.** The map appears in the window in a second or two (a city takes a few seconds, a metropolis about 20). Click a district to reroll it, lock it or change its settings; drag its corners to reshape it; Draw adds roads, rivers, woods, walls, buildings and labels. Drawing and reshaping need a mouse; everything else works from the keyboard.
+2. Click **Quick Start** (the magic wand). Pick a Place (a hamlet up to a metropolis) or a number of People, a season, the water and roads, or type what you want in the Describe box: "a walled market town called 'Kestrel's Rest' on a river, with a temple and an inn, in autumn". What it understood is set in the form, where you can change it. Set a choice to Any and the seed picks.
+3. **Make the Plan.** The map appears in the window in a second or two (a city takes a few seconds, a metropolis 10 to 20, and a city of many people a minute or more). Click a district to reroll it, lock it or change its settings; drag its corners to reshape it; Draw adds roads, rivers, woods, walls, buildings and labels. Drawing and reshaping need a mouse; everything else works from the keyboard.
 4. **Make Scene.** AtlasScribe draws the map and makes it a scene, with hidden labels for the GM on the notable buildings. The scene takes its name from the plan's name, or from the place named in Quick Start. It's in the Scenes tab; the eye button beside Update Scene goes to it.
 
 ## Your first battle map
 
 1. In Quick Start, open the **Battle Map** tab.
-2. Pick a Site (Wilderness, Roadside Building, Village or Town Street, Camp, Castle, Cave, Dungeon), the season, the time of day and what's scattered about, or describe it: "a roadside inn at night in spring with a stage, a cellar of casks and rooms upstairs".
+2. Pick a Site (Wilderness, Roadside Building, Village or Town Street, Camp, Castle, Cave, Dungeon, Tower, Ship, Mine, Tree Village, Cliff Dwellings, Arena), the season, the time of day and what's scattered about, or describe it: "a roadside inn at night in spring with a stage, a cellar of casks and rooms upstairs".
 3. **Make the Plan**, look it over in the window, then **Make Scene**.
 4. The scene has walls, doors and windows, rooms with furniture you can move, wagons and tents you can move too, horses and oxen as tokens, roofs that fade as a token walks in, floors above and cellars as levels, lights and regions for height and water, and a moonlit night when it's set at night.
 
 On a battle map you can also sink a road between its banks, draw your own lights, regions for difficult terrain, hazards, cover and notes, and trails of prints and picket lines. `api.snapshot` takes a picture of a scene without opening it, for comparing maps.
+
+- **Dungeons** are designed from what each room is for, up to five levels, with traps, secret doors, set pieces and a GM key: a Key page and a Reference Map in a journal entry only you see, named for the map ("Old Crypt Key").
+- **Linked places:** a wilderness, roadside or camp map can have a Way Down (a cave mouth, a mine's entrance tunnel or a stair); click it in the window and **Make the Place Behind** makes the map it leads to, in place of the first (save the first one: an unsaved map can't be linked). Once both are scenes, a pin at each end links them.
+- **Sets:** on the Battle Map tab, a Wilderness, Roadside Building or Camp can have a **Set** of two to six maps along one road. Every scene is made at once (a few minutes for six), each linked to the next, in one scene folder.
+- **Sound:** add your own sound folders in the Art window's Sounds tab, and a battle map plays running water, fires, an inn's common room, wind and the rest where they are. AtlasScribe has no sounds of its own, so nothing plays until you add a folder.
 
 You can also drag a box on a town map with the **Battle Map** tool, then click **Make Battle Map**: that corner of town opens in the window as a battle map, its streets and notable buildings where they were, ready for Make Scene.
 
@@ -95,7 +112,7 @@ AtlasScribe ships no art and needs none.
 
 - **Town and city maps** are drawn in the illustrated style: ink lines, one light palette, streets by their paving, fields by their crop. Nothing to set up.
 - **Battle maps** paint with your map art where you have it and draw the rest. With no art at all, the whole map is drawn, in one of two looks (Configure Settings, AtlasScribe, Drawn Battle Art): Painted or Inked.
-- **Your own art:** Configure Settings, AtlasScribe, **Art** opens the Art window. List folders of map art on your server on its Folders tab (then **Save and Read**); Forgotten Adventures files are found by their names, and any other pack can say which image is which with a small manifest or with filename rules. You can also choose an image for any kind of art by hand. If you use FA Nexus, AtlasScribe fetches the Forgotten Adventures art you have through it: it uses your FA Nexus Patreon connection, downloads into FA Nexus's own folder, and may open and close FA Nexus's window during a render. Configure Settings turns that off.
+- **Your own art:** Configure Settings, AtlasScribe, **Art** opens the Art window. List folders of map art on your server on its Folders tab (then **Save and Read**); Forgotten Adventures files are found by their names, and any other pack can say which image is which with a small manifest or with filename rules. You can also choose an image for any kind of art by hand. If you use FA Nexus (Forgotten Adventures' own Foundry module), AtlasScribe fetches the Forgotten Adventures art you have through it: it uses your FA Nexus Patreon connection, downloads into FA Nexus's own folder, and may open and close FA Nexus's window during a render. Without a Patreon connection it uses FA's free art where there is some, and draws the rest. Configure Settings turns that off.
 
 ![The Art window, showing art from a pack chosen by a manifest, rules and by hand](docs/images/art-window.png)
 
@@ -110,7 +127,7 @@ A map painted from someone's art is for your own table under that art's license.
 
 ## What it saves
 
-Maps, thumbnails, backups and kept lands go into the folders set in Configure Settings (by default an `atlas-scribe` folder inside your world's folder). They build up as you remake scenes; the window's **Files** button shows each plan's files and which one its scene uses, and Foundry's file browser can delete the rest. Anyone logged in can fetch a file under Data if they know its path, so don't keep secrets in a map's name. A dungeon's GM reference map (its rooms numbered, its traps and secret doors marked) is saved in the keys folder and shown only in your journal, but a player who knows the path could find it from the browser console.
+Maps, thumbnails, backups, kept lands, snapshots and dungeon keys go into the folders set in Configure Settings (by default an `atlas-scribe` folder inside your world's folder). They build up as you remake scenes; the window's **Files** button shows each plan's files and which one its scene uses, and Foundry's file browser can delete the rest. Anyone logged in can fetch a file under Data if they know its path, so don't keep secrets in a map's name. A dungeon's GM reference map (its rooms numbered, its traps and secret doors marked) is saved in the keys folder and shown only in your journal, but a player who knows the path could find it from the browser console.
 
 AtlasScribe won't change a scene it didn't make unless a script publishes with `force: true`. That replaces the scene's grid, padding, fog, vision and environment as well as its picture (it's backed up first).
 

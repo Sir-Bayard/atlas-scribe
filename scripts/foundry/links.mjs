@@ -1,5 +1,5 @@
 /**
- * Linked places in Foundry (M6, chunk 27): when a map made from another (the place behind a way through, a ward, a
+ * Linked places in Foundry: when a map made from another (the place behind a way through, a ward, a
  * street, a town from its region; its plan's `source`) and the map it came from are both scenes, each gets a pin only
  * the GM sees where the other is reached (a double click views that scene; its page in the "AtlasScribe Links" journal
  * entry says where it leads), and where a token walks through (a way down, a cave's mouth, a mine's adit, a dungeon's

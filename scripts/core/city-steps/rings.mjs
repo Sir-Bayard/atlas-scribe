@@ -104,8 +104,11 @@ export function cityRings(ctx, land) {
     made.push({ poly, cut, walled: want.rings - j <= want.walls - 1 });
     outer = poly;
   }
+  // (a ring with no room for it, on its ground and water: fewer walls than asked, said)
+  const walls = Math.min(want.walls, made.length + 1);
+  if (walls < want.walls) (ctx.notes ??= []).push(`Its ground and water leave room for ${walls === 1 ? "only the town wall" : `only ${walls} walls`}, not the ${want.walls} ${Number.isInteger(choices?.walls) ? "asked for" : "its people would have"}.`);
   if (!made.length) return land;
-  ctx.rings = made.length + 1; ctx.walls = Math.min(want.walls, ctx.rings);
+  ctx.rings = made.length + 1; ctx.walls = walls;
   // Walls and ring streets, innermost first (the innermost wall is the old wall)
   made.reverse().forEach((b, k) => {
     ctx.ringPolys.push(b.poly);

@@ -33,7 +33,7 @@ export function battleTabHTML() {
     <div class="as-qs-two">
       ${select("trees", "Trees", "trees", b.trees)}${select("litter", "Stumps and Logs", "litter", b.litter)}
       ${select("rocks", "Rocks", "rocks", b.rocks)}${select("brush", "Bushes and Ferns", "brush", b.brush)}
-      ${select("story", "Story Props", "story", b.story)}<span data-site="wilderness">${select("hazard", "Hazard", "hazard", b.hazard)}</span>
+      <span data-sites="wilderness roadside camp" hidden>${select("story", "Story Props", "story", b.story)}</span><span data-site="wilderness">${select("hazard", "Hazard", "hazard", b.hazard)}</span>
     </div>
     <div data-site="roadside" hidden>
       <h4>Building</h4>
@@ -150,13 +150,20 @@ function showSite(root) {
   showBelow(root);
   // (a castle's size is the castle's own: a fort, a castle, a great castle, each with its map's size; a dungeon's the
   // dungeon's; a huge map a dungeon's only)
-  const sizes = site === "castle" ? BRIEF_LABELS.castleSize : site === "dungeon" ? BRIEF_LABELS.dungeonSize : site === "mine" ? BRIEF_LABELS.mineSize : BRIEF_LABELS.size;
+  const sizes = site === "castle" ? BRIEF_LABELS.castleSize : site === "dungeon" ? BRIEF_LABELS.dungeonSize : site === "mine" ? BRIEF_LABELS.mineSize : site === "ship" ? BRIEF_LABELS.shipSize : BRIEF_LABELS.size;
   const sz = root.querySelector('[name="b-size"]');
   for (const o of root.querySelectorAll('[name="b-size"] option')) { o.textContent = titleCase(sizes[o.value] ?? BRIEF_LABELS.size[o.value]); o.disabled = o.value === "huge" && site !== "dungeon" && site !== "mine"; }
   if (sz?.selectedOptions[0]?.disabled) sz.value = "large";
   // (a state the site has nothing for, grayed out: a wilderness can't be ruined; back to intact if it was picked)
   const st = root.querySelector('[name="b-state"]');
   if (st) { for (const o of st.options) o.disabled = o.value !== "intact" && !STATE_SITES[o.value]?.includes(site); if (st.selectedOptions[0]?.disabled) st.value = "intact"; }
+  // (scatter and ground a site has no use for, grayed out: under the ground, and a ship's ground)
+  for (const k of ["trees", "litter", "rocks", "brush", "ground"]) {
+    const el = root.querySelector(`[name="b-${k}"]`), off = ["cave", "dungeon", "mine"].includes(site) || (k === "ground" && site === "ship");
+    if (!el) continue;
+    el.disabled = off;
+    if (off) el.dataset.tooltipText = site === "ship" ? "A ship's map is its decks and the water around it" : "Underground, in solid rock: its own rock, rubble and water stand in for these"; else delete el.dataset.tooltipText;
+  }
   // (a feature the site never has room for, grayed out with why)
   for (const f of BRIEF.features) {
     const box = root.querySelector(`[name="b-f-${f}"]`), why = SITE_LACKS[site]?.[f];
@@ -167,7 +174,7 @@ function showSite(root) {
     if (label) {
       label.classList.toggle("as-off", !!why);
       const w = label.querySelector(".as-why");
-      if (w) w.textContent = why ? " (no room)" : "";
+      if (w) w.textContent = !why ? "" : /^Underground/.test(why) ? " (solid rock)" : site === "ship" ? " (a ship's map)" : " (no room)";
       if (why) label.dataset.tooltipText = why; else delete label.dataset.tooltipText;
     }
   }

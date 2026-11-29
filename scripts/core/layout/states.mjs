@@ -1,5 +1,5 @@
 /**
- * States of one place (the 1.5 plan's chunk 11, M1): the same battle map in another state, so scenes made from one
+ * States of one place: the same battle map in another state, so scenes made from one
  * plan in two states line up exactly. A plan's state changes only what stands on the ground it lays out, from its own
  * stream of the seed, after everything else is laid: the ground, the ways, the buildings' footprints and the trees
  * stay where they were.
@@ -122,8 +122,10 @@ function ruin(items, r, burned, notes) {
     if (i.kind === "prop" && (i.class === "stall" || i.class === "stall-long")) drop.add(i);
     if (i.kind === "prop" && MOVABLE_GOODS.has(i.class) && r.next() > R.goods) drop.add(i);
   }
+  const ways = items.filter((i) => i.kind === "way" && Array.isArray(i.path));
   const stones = (cx, cy, spread, n, id) => { for (let k = 0; k < n; k++) add.push({ kind: "prop", id: `${id}-${k + 1}`, from: "state", class: "rock", x: cx + r.range(-spread, spread), y: cy + r.range(-spread, spread), rot: r.int(360), variant: r.int(8), scale: 0.3 + r.next() * 0.25 }); };
   for (const sh of items.filter((i) => i.kind === "shell" && Array.isArray(i.walls))) {
+    const wasClosed = !!sh.closed;
     sh.ruined = true; delete sh.roofed; delete sh.closed;
     const wood = WOOD.has(sh.material);
     const out = [];
@@ -148,6 +150,22 @@ function ruin(items, r, burned, notes) {
         const m = [(gap.a[0] + gap.b[0]) / 2, (gap.a[1] + gap.b[1]) / 2], n = R.spill[0] + r.int(R.spill[1] - R.spill[0] + 1);
         stones(m[0], m[1], len / 2, n, `${sh.id}/spill${++k}`);
       } else out.push(w);
+    }
+    // (a roofs-only neighbor, opened now, has no door: its longest wall onto open ground breached in the middle when no
+    // breach fell on one, so its empty rooms can be reached; a wall shared with the next house in a row isn't one)
+    const span = (w) => Math.hypot(w.b[0] - w.a[0], w.b[1] - w.a[1]);
+    // (onto open ground; onto a street, near it, better still: a yard behind may be walled all around)
+    const outside = (w) => {
+      const m = [(w.a[0] + w.b[0]) / 2, (w.a[1] + w.b[1]) / 2], L = span(w), n = [-(w.b[1] - w.a[1]) / L, (w.b[0] - w.a[0]) / L];
+      return [1, -1].map((k) => [m[0] + n[0] * k * 0.7, m[1] + n[1] * k * 0.7]).find((q) => !(Array.isArray(sh.ring) && pointInPolygon(q, sh.ring)) && !buildings.some((b) => pointInPolygon(q, footprint(b))));
+    };
+    const ontoOpen = (w) => !!outside(w);
+    const ontoStreet = (w) => { const q = outside(w); return !!q && ways.some((x) => distanceToPath(q, x.path) < (x.width ?? 2) / 2 + 2.5); };
+    const by = ways.length && out.some((w) => w.type === "wall" && span(w) >= R.longest && ontoStreet(w)) ? ontoStreet : ontoOpen;
+    // (a breach of two squares or so, which crosses a square's side whichever way the wall runs)
+    if (wasClosed && !out.some((w) => (w.type === "breach" || w.type === "doorway") && span(w) >= 1.8 && by(w))) {
+      const long = out.filter((w) => w.type === "wall" && span(w) >= R.longest && by(w)).sort((a, b) => span(b) - span(a))[0];
+      if (long) { const L = span(long), len = Math.min(L - 0.4, 2), t0 = (L - len) / 2; out.splice(out.indexOf(long), 1, ...splitWall(long, t0, t0 + len)); }
     }
     sh.walls = out.filter((w) => Math.hypot(w.b[0] - w.a[0], w.b[1] - w.a[1]) > 0.02);
     if (burned) sh.sooted = true;
@@ -237,7 +255,10 @@ function flood(items, W, H, depth, notes) {
   // (its fires and lamps on the ground put out: the plan's own too, if under water)
   const wet = (p) => paint.filter((r) => pointInPolygon(p, r)).length % 2 === 1;
   for (const l of items.filter((i) => i.kind === "light" && Array.isArray(i.at) && !(i.floor > 0) && !(i.floor < 0 && below.length) && (i.elevation ?? 0) < depth)) if (wet(l.at)) l.cold = true;
-  notes?.push({ level: "info", id: null, message: `Flooded: water ${depth} ft deep over the ground outside the buildings${depth >= 5 ? " (deep enough to swim)" : " (difficult terrain; deeper over a hollow)"}; the buildings' floors stay dry.` });
+  // (under the ground there's no building: the water lies over the floor)
+  const under = items.some((i) => i.kind === "rock"), built = items.some((i) => i.kind === "building");
+  const how = depth >= 5 ? " (deep enough to swim)" : " (difficult terrain; deeper over a hollow)";
+  notes?.push({ level: "info", id: null, message: under && !built ? `Flooded: water ${depth} ft deep over the floor${below.length ? " of every level" : ""}${how}.` : `Flooded: water ${depth} ft deep over the ground outside the buildings${how}; the buildings' floors stay dry.` });
 }
 
 /**

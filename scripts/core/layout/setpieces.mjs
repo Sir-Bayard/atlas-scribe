@@ -1,5 +1,5 @@
 /**
- * A designed dungeon's set pieces (F13), each with working parts: a lever that opens a door elsewhere, a vault door to
+ * A designed dungeon's set pieces, each with working parts: a lever that opens a door elsewhere, a vault door to
  * the goal that opens only with two levers pulled, a pair of portals that carry a token each to the other. None, one or
  * two, from the stream given; each lever reachable from the entrance with the door it opens shut (and the goal's).
  * Squares are the plan's. Pure.
@@ -52,7 +52,8 @@ export function placeSetPieces(laid, r, { doors = [], taken = new Set(), landing
   // (a secret door counts as shut: a lever the goal needs is never behind one)
   const secret = doors.filter((d) => d.secret);
   // (all: the squares reached whichever group is shut; any: those reached with one group or the other shut)
-  const reached = (shutDoors, any = false) => {
+  // (blocked: squares not stepped onto, as a portal's)
+  const reached = (shutDoors, any = false, blocked = null) => {
     const groups = shifting.A.length ? [shifting.A, shifting.B] : [[]];
     let all = null;
     for (const g of groups) {
@@ -61,7 +62,7 @@ export function placeSetPieces(laid, r, { doors = [], taken = new Set(), landing
         const [x, y] = st.pop();
         for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
           const k = `${x + dx},${y + dy}`, step = dx + dy > 0 ? `${x},${y}|${k}` : `${k}|${x},${y}`;
-          if (!seen.has(k) && floor.has(k) && !cut.has(step)) { seen.add(k); st.push([x + dx, y + dy]); }
+          if (!seen.has(k) && floor.has(k) && !cut.has(step) && !blocked?.has(k)) { seen.add(k); st.push([x + dx, y + dy]); }
         }
       }
       all = all ? new Set(any ? [...all, ...seen] : [...all].filter((k) => seen.has(k))) : seen;
@@ -136,33 +137,46 @@ export function placeSetPieces(laid, r, { doors = [], taken = new Set(), landing
           for (const l of out.levers.filter((l) => ids.includes(l.id))) l.vault = true;
           for (const d of gd) { d.needs = ids; d.vault = true; }
           (out.roomNotes[goal.id] ??= []).push(`Its vault door opens when both levers are pulled, in ${the(picks[0][0].name)} and ${the(picks[1][0].name)}, and shuts when either is pushed back.`);
+          // (its key no longer opens it: the lines saying so, and the key room's, say what it is now)
+          const keyLine = (t) => t.includes(`into ${the(goal.name)} is locked; its key is in `);
+          const said = (laid.notes ?? []).find(keyLine), keyName = said?.split("its key is in ")[1]?.replace(/\.$/, "");
+          const keyRoom = keyName && laid.rooms.find((q) => the(q.name) === keyName);
+          if (said) laid.notes = laid.notes.filter((t) => t !== said);
+          for (const id of Object.keys(laid.roomNotes ?? {})) laid.roomNotes[id] = laid.roomNotes[id].filter((t) => t !== said);
+          if (keyRoom) { keyRoom.keyVoid = true; (out.roomNotes[keyRoom.id] ??= []).push(`Its key once opened the door into ${the(goal.name)}; that door is a vault door now, opened by its levers alone.`); }
           out.notes.push(`${the(goal.name).replace(/^the/, "The")}'s door is a vault door: it opens when both levers are pulled, in ${the(picks[0][0].name)} and ${the(picks[1][0].name)}.`);
           ok = true;
         }
       }
     } else if (kind === "portal" && !out.portals.length) {
-      // (two circles in two rooms far apart, each carrying a token to beside the other)
+      // (two circles in two rooms far apart, each carrying a token to beside the other; each circle and its landing a
+      // square in from the room's walls and openings, so no way through a doorway steps into it, and the dungeon still
+      // walked whole around the circles; never in a room a trap already holds)
+      const inner = ([a, b], q) => floor.get(`${a},${b}`) === q.id && !used.has(`${a},${b}`) && [[1, 0], [-1, 0], [0, 1], [0, -1]].every(([dx, dy]) => floor.get(`${a + dx},${b + dy}`) === q.id);
       const spotIn = (q) => {
         const c = mid(q), cands = [];
         for (let y = q.rect[1]; y < q.rect[3] - 1; y++) for (let x = q.rect[0]; x < q.rect[2] - 1; x++) {
           const sq = [[x, y], [x + 1, y], [x, y + 1], [x + 1, y + 1]];
-          if (!sq.every(([a, b]) => floor.get(`${a},${b}`) === q.id && !used.has(`${a},${b}`))) continue;
+          if (!sq.every((p) => inner(p, q))) continue;
           // (a landing beside it, two by two, clear too)
           for (const [lx, ly] of [[x + 2, y], [x - 2, y], [x, y + 2], [x, y - 2]]) {
             const ls = [[lx, ly], [lx + 1, ly], [lx, ly + 1], [lx + 1, ly + 1]];
-            if (ls.every(([a, b]) => floor.get(`${a},${b}`) === q.id && !used.has(`${a},${b}`))) cands.push({ d: Math.hypot(x + 1 - c[0], y + 1 - c[1]), circle: box(x, y, 2, 2), land: box(lx, ly, 2, 2), sq: [...sq, ...ls] });
+            if (ls.every((p) => inner(p, q))) cands.push({ d: Math.hypot(x + 1 - c[0], y + 1 - c[1]), circle: box(x, y, 2, 2), land: box(lx, ly, 2, 2), sq: [...sq, ...ls], ring: sq });
           }
         }
         cands.sort((a, b) => a.d - b.d);
         return cands[0] ?? null;
       };
-      const free = rooms.filter((q) => !roomUsed.has(q.id) && !q.pit);
+      const before = reached([]);
+      const walkable = (sa, sb) => { const now = reached([], false, new Set([...sa.ring, ...sb.ring].map((p) => `${p}`))); return laid.rooms.every((q) => !sqIn(q).some((p) => before.has(`${p}`)) || sqIn(q).some((p) => now.has(`${p}`))) && [...before].every((k) => now.has(k) || [...sa.ring, ...sb.ring].some((p) => `${p}` === k)); };
+      const trapped = (q) => sqIn(q).some(([a, b]) => taken.has(`${a},${b}`));
+      const free = rooms.filter((q) => !roomUsed.has(q.id) && !q.pit && !trapped(q));
       const pairs = [];
       for (let i = 0; i < free.length; i++) for (let j = i + 1; j < free.length; j++) pairs.push([free[i], free[j], Math.hypot(mid(free[i])[0] - mid(free[j])[0], mid(free[i])[1] - mid(free[j])[1])]);
       pairs.sort((a, b) => b[2] - a[2]);
       for (const [A, B] of pairs.slice(0, 6)) {
         const sa = spotIn(A), sb = sa && spotIn(B);
-        if (!sa || !sb) continue;
+        if (!sa || !sb || !walkable(sa, sb)) continue;
         for (const s of [...sa.sq, ...sb.sq]) used.add(`${s}`);
         out.keep.push(sa.circle, sa.land, sb.circle, sb.land);
         out.portals.push({ id: "portal1", poly: sa.circle, to: { poly: sb.land }, note: `A portal in ${the(A.name)}: a creature stepping into it comes out beside its twin in ${the(B.name)}.` });

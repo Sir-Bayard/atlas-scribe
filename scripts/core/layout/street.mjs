@@ -1,5 +1,5 @@
 /**
- * A street map's dressing (the 1.5 plan's chunk 7, B7 and L3's quarter dressing and street furniture): what a town's
+ * A street map's dressing (its quarter's goods and its street furniture): what a town's
  * street has besides its houses, laid once the houses' walls are (battleYards) and before the lights (lightsOf).
  *
  * - Market stalls inside the square's edge, facing in, gaps left where the streets come in (more in a market quarter).
@@ -50,7 +50,7 @@ export const STREET_FURNITURE = { awningOut: [0.6, 0.85], awningIn: 0.35, awning
 export function streetDressing(items, districts, W, H, seed) {
   const d = districts.find((x) => x.neighbors);
   if (!d) return 0;
-  const D = DRESSING[d.character] ?? DRESSING.homes;
+  const D = DRESSING[d.dressing ?? d.character] ?? DRESSING.homes;
   const r = rng(seed ?? 0, "street-dressing");
   const ways = items.filter((i) => i.kind === "way" && !i.faint && !i.approach && Array.isArray(i.path) && i.path.length >= 2);
   const feet = items.filter((i) => i.kind === "building").map(footprint);

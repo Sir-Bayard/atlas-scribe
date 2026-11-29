@@ -40,6 +40,9 @@ const ON_FLANK = new Set(["rock", "boulder", "log", "stump", "branch", "roots", 
  */
 export function tidyUp(ctx) {
   const { H, W, battle, items, lanes, notes, plan, sq } = ctx;
+  // (Quick Start's own scatter, laid before the houses, ramps and ways down it may come under: left out without a note,
+  // which is for what a GM placed)
+  const briefScatter = (i) => !!plan.brief && /^(litter|rocks|brush|cover)-\d/.test(i.id ?? "");
   const hard = items.filter((i) => i.kind === "way" && (!i.faint || lanes.includes(i))).map((w) => { const [x0, y0, x1, y1] = bbox(w.path), m = w.width / 2 + 0.05; return { w, m, box: [x0 - m, y0 - m, x1 + m, y1 + m] }; });
   const dropped = new Set();
   for (let k = items.length - 1; k >= 0; k--) {
@@ -69,9 +72,14 @@ export function tidyUp(ctx) {
       const t = items[k], loose = (t.kind === "prop" && ON_FLANK.has(t.class)) || (t.kind === "tree" && t.wild);
       if (!loose || !Number.isFinite(t.x) || !zones.some((z) => pointInPolygon([t.x, t.y], z))) continue;
       dropped.add(k);
-      if (!t.wild && t.kind === "prop") left++;
+      if (!t.wild && t.kind === "prop" && !briefScatter(t)) left++;
     }
     if (left) notes.push({ level: "info", id: null, message: `${left === 1 ? "A rock, log or the like" : `${left} rocks, logs and the like`} of the plan's lay on a cliff's flank beside a ramp, a waterfall or a way down, and ${left === 1 ? "was" : "were"} left out.` });
+  }
+  // (Quick Start's scatter lying across a cliff's edge, a castle's crag say, where nothing kept it off: left out)
+  if (battle && plan.brief) {
+    const rims = items.filter((i) => i.kind === "edge" && i.style === "cliff" && Array.isArray(i.path) && i.path.length >= 2);
+    if (rims.length) items.forEach((t, k) => { if (t.kind === "prop" && briefScatter(t) && Number.isFinite(t.x) && rims.some((e) => distanceToPath([t.x, t.y], e.path) < (t.class === "log" ? 1.2 : 0.6))) dropped.add(k); });
   }
   // (taken out in one pass, the rest kept in order)
   if (dropped.size) { let j = 0; for (let k = 0; k < items.length; k++) if (!dropped.has(k)) items[j++] = items[k]; items.length = j; }
@@ -147,7 +155,7 @@ export function tidyUp(ctx) {
       let dropped = 0;
       for (let k = items.length - 1; k >= 0; k--) {
         const i = items[k];
-        if (i.kind === "prop" && SCATTERED.has(i.class) && i.from === i.id && feet.some((f) => pointInPolygon([i.x, i.y], f))) { items.splice(k, 1); dropped++; }
+        if (i.kind === "prop" && SCATTERED.has(i.class) && i.from === i.id && feet.some((f) => pointInPolygon([i.x, i.y], f))) { items.splice(k, 1); if (!briefScatter(i)) dropped++; }
       }
       if (dropped) notes.push({ level: "info", id: null, message: `${dropped === 1 ? "A rock, log or bush" : `${dropped} rocks, logs and bushes`} of the plan's lay inside buildings and ${dropped === 1 ? "was" : "were"} left out.` });
     }
@@ -182,7 +190,9 @@ export function tidyUp(ctx) {
       if (rooms.length > ROOM.most) notes.push({ level: "warning", id: b.from ?? b.id, message: `${b.name ?? "A building"}: ${rooms.length} rooms named; only the first ${ROOM.most} are laid out.` });
     }
     // What the battle style doesn't draw: left off the map, with a note
-    const NOT_YET = { field: "fields", pit: "pits", kiln: "kilns" };
+    // (a potter's or brickmaker's kiln in a street's yard is the generator's own: left off without a word)
+    for (let k = items.length - 1; k >= 0; k--) if (items[k].kind === "kiln") items.splice(k, 1);
+    const NOT_YET = { field: "fields", pit: "pits" };
     const NOT_YET_SURFACE = { park: "parks", bed: "flower beds", farmyard: "farmyards", croft: "crofts" };
     const missing = [...new Set(items.map((i) => NOT_YET[i.kind] ?? (i.kind === "surface" ? NOT_YET_SURFACE[i.class] : i.kind === "boundary" && i.class === "clipped" ? "clipped hedges" : null)).filter(Boolean))];
     if (missing.length) notes.push({ level: "warning", id: "plan", message: `A battle map doesn't draw ${missing.join(", ")} yet; they're left off this map.` });

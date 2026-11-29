@@ -341,8 +341,8 @@ export class ArtBrowser extends Base {
           <div class="as-af-row">
             <span class="as-af-source">${esc(f.source === "data" ? "Data" : f.source)}</span>
             <input type="text" name="path-${i}" value="${esc(f.path)}" placeholder="folder" aria-label="Folder">
-            <button type="button" data-action="asBrowse" data-i="${i}" data-tooltip-text="Browse" aria-label="Browse"><i class="fa-solid fa-folder-open"></i></button>
-            <button type="button" data-action="asRemove" data-i="${i}" data-tooltip-text="Remove" aria-label="Remove"><i class="fa-solid fa-trash"></i></button>
+            <button type="button" data-action="asBrowse" data-i="${i}" data-tooltip-text="Browse" aria-label="Browse"><i class="fa-solid fa-folder-open" aria-hidden="true"></i></button>
+            <button type="button" data-action="asRemove" data-i="${i}" data-tooltip-text="Remove" aria-label="Remove"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
           </div>
           ${info ? `<div class="as-af-info">${info}</div>` : ""}
         </li>`;
@@ -350,9 +350,9 @@ export class ArtBrowser extends Base {
     return `<p class="hint">Folders of map art on the server, looked in for battle maps and the textured style. Forgotten Adventures files are found by name; another pack needs a manifest (atlas-scribe.json) in its folder, or rules (the Rules tab), or art chosen in the Art tab.</p>
       <ol class="as-af-list">${rows || `<li class="as-af-none">No folders.</li>`}</ol>
       <div class="as-af-buttons">
-        <button type="button" data-action="asAdd"><i class="fa-solid fa-plus"></i> Add a Folder</button>
+        <button type="button" data-action="asAdd"><i class="fa-solid fa-plus" aria-hidden="true"></i> Add a Folder</button>
         <button type="button" data-action="asDefault">Default</button>
-        <button type="button" class="as-af-save" data-action="asSaveFolders" ${this.#reading ? "disabled" : ""}><i class="fa-solid fa-floppy-disk"></i> Save and Read</button>
+        <button type="button" class="as-af-save" data-action="asSaveFolders" ${this.#reading ? "disabled" : ""}><i class="fa-solid fa-floppy-disk" aria-hidden="true"></i> Save and Read</button>
       </div>`;
   }
 
@@ -364,7 +364,7 @@ export class ArtBrowser extends Base {
     this.render();
   }
 
-  // The Sounds tab (chunk 27C): the GM's sound folders, and what each kind of sound plays; saved as it's changed
+  // The Sounds tab: the GM's sound folders, and what each kind of sound plays; saved as it's changed
   /** What the Sounds tab shows (soundChoices), null until read; whether it's being read. */
   #sounds = null;
   #soundsReading = false;
@@ -390,23 +390,23 @@ export class ArtBrowser extends Base {
     const s = this.#sounds, hand = storedSoundKinds(), folders = storedSoundFolders();
     const name = (p) => decodedPath(String(p).split("?")[0]).split("/").pop();
     const rows = folders.map((f, i) => `<li><div class="as-af-row"><span class="as-af-source">${esc(f.source === "data" ? "Data" : f.source)}</span><span class="as-af-path">${esc(f.path || "(the top)")}</span>
-        <button type="button" data-action="asSoundRemove" data-key="${esc(folderKey(f))}" data-tooltip-text="Remove" aria-label="Remove"><i class="fa-solid fa-trash"></i></button></div></li>`).join("");
+        <button type="button" data-action="asSoundRemove" data-key="${esc(folderKey(f))}" data-tooltip-text="Take this folder out of the sound folders" aria-label="Remove This Folder"><i class="fa-solid fa-trash" aria-hidden="true"></i></button></div></li>`).join("");
     const kinds = Object.entries(SOUND_KINDS).map(([k, what]) => {
       const files = s?.files?.[k] ?? [], off = Array.isArray(hand[k]) && !hand[k].length, mine = (hand[k] ?? []).length > 0;
       const info = this.#soundsReading && !s ? "Reading..." : off ? "Turned off: none is placed" : mine ? `Chosen: ${esc(name(hand[k][0]))}` : files.length ? `${files.length} ${files.length === 1 ? "file" : "files"} from your folders: ${esc(files.slice(0, 2).map(name).join(", "))}${files.length > 2 ? ", ..." : ""}` : `<span class="as-bad">None</span>`;
       return `<li class="as-snd-row"><div><strong>${esc(SOUND_NAMES[k] ?? titleCase(k))}</strong> <span class="hint">${esc(what)}</span><br><span class="as-af-info">${info}</span></div>
           <div class="as-snd-buttons">
-            <button type="button" data-action="asSoundListen" data-kind="${k}" ${files.length ? "" : "disabled"} data-tooltip-text="Listen to it here (only you hear it); again to stop" aria-label="Listen"><i class="fa-solid fa-play"></i></button>
-            <button type="button" data-action="asSoundPick" data-kind="${k}" data-tooltip-text="Choose a sound file for it" aria-label="Choose a File"><i class="fa-solid fa-file-audio"></i></button>
-            ${off ? "" : `<button type="button" data-action="asSoundOff" data-kind="${k}" data-tooltip-text="Place no sound for it" aria-label="Turn Off"><i class="fa-solid fa-volume-xmark"></i></button>`}
-            ${mine || off ? `<button type="button" data-action="asSoundClear" data-kind="${k}" data-tooltip-text="Go back to the files your folders' names give" aria-label="Clear"><i class="fa-solid fa-xmark"></i></button>` : ""}
+            <button type="button" data-action="asSoundListen" data-kind="${k}" ${files.length ? "" : "disabled"} data-tooltip-text="Listen to it here (only you hear it); again to stop" aria-label="Listen"><i class="fa-solid fa-play" aria-hidden="true"></i></button>
+            <button type="button" data-action="asSoundPick" data-kind="${k}" data-tooltip-text="Choose a sound file for it" aria-label="Choose a File"><i class="fa-solid fa-file-audio" aria-hidden="true"></i></button>
+            ${off ? "" : `<button type="button" data-action="asSoundOff" data-kind="${k}" data-tooltip-text="Place no sound for it" aria-label="Turn Off"><i class="fa-solid fa-volume-xmark" aria-hidden="true"></i></button>`}
+            ${mine || off ? `<button type="button" data-action="asSoundClear" data-kind="${k}" data-tooltip-text="Go back to the files your folders' names give" aria-label="Clear"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>` : ""}
           </div></li>`;
     }).join("");
     const errors = (s?.errors ?? []).slice(0, 3).map((e) => `<p class="as-bad">${esc(e)}</p>`).join("");
     return `<p class="hint">Sounds a battle map plays when it's made a scene: running water, a waterfall, the sea, fires, an inn's common room, a forge, a market, wind on a cliff, a wood by day and by night, drips under the ground, a ship. AtlasScribe has no sounds of its own: it uses the files in the folders you add here, matched to each kind by the words in their names (a file named "river loop" for running water), or a file you choose for a kind. With no folder and nothing chosen, no sounds are placed.</p>
       <h3>Sound Folders</h3>
       <ol class="as-af-list">${rows || `<li class="as-af-none">No folders.</li>`}</ol>
-      <div class="as-af-buttons"><button type="button" data-action="asSoundAdd"><i class="fa-solid fa-plus"></i> Add a Folder</button></div>
+      <div class="as-af-buttons"><button type="button" data-action="asSoundAdd"><i class="fa-solid fa-plus" aria-hidden="true"></i> Add a Folder</button></div>
       ${errors}${s?.cut ? `<p class="as-bad">Your folders hold too many files: only part of them was read.</p>` : ""}
       <h3>What Each Sound Plays</h3>
       <ol class="as-snd-list">${kinds}</ol>`;
@@ -575,7 +575,7 @@ export class ArtBrowser extends Base {
     const names = this.#rows.map((r) => r.role);
     const hasKinds = (role) => names.some((n) => n.startsWith(`${role}.`));
     const fileName = (f) => { try { return decodeURIComponent(String(f).split("/").pop()); } catch { return String(f).split("/").pop(); } };
-    const btn = (action, role, label, icon, extra = "") => `<button type="button" data-action="${action}" data-role="${esc(role)}" data-tooltip-text="${label}" aria-label="${titleCase(label)}" ${extra}><i class="fa-solid ${icon}"></i></button>`;
+    const btn = (action, role, label, icon, extra = "") => `<button type="button" data-action="${action}" data-role="${esc(role)}" data-tooltip-text="${label}" aria-label="${titleCase(label)}" ${extra}><i class="fa-solid ${icon}" aria-hidden="true"></i></button>`;
     const html = [...groups].sort(([a], [b]) => groupLabel(a).localeCompare(groupLabel(b))).map(([g, rows]) => {
       const none = rows.filter((r) => r.source === "none").length;
       const items = rows.map((r) => {
@@ -594,8 +594,8 @@ export class ArtBrowser extends Base {
               ${btn("asClear", r.role, "Clear", "fa-xmark")}` : ""}
             </span>
             ${mine ? `<ul class="as-art-mine">${[
-              ...(mine.files ?? []).map((f, i) => `<li><i class="fa-solid fa-image"></i> ${esc(fileName(f))}<button type="button" data-action="asDrop" data-role="${esc(r.role)}" data-file="${i}" aria-label="Remove" data-tooltip-text="Remove"><i class="fa-solid fa-xmark"></i></button></li>`),
-              ...(mine.folders ?? []).map((f, i) => `<li><i class="fa-solid fa-folder"></i> ${esc(folderOf(f).path || folderOf(f).source)}<button type="button" data-action="asDrop" data-role="${esc(r.role)}" data-folder="${i}" aria-label="Remove" data-tooltip-text="Remove"><i class="fa-solid fa-xmark"></i></button></li>`),
+              ...(mine.files ?? []).map((f, i) => `<li><i class="fa-solid fa-image" aria-hidden="true"></i> ${esc(fileName(f))}<button type="button" data-action="asDrop" data-role="${esc(r.role)}" data-file="${i}" aria-label="Remove" data-tooltip-text="Remove"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button></li>`),
+              ...(mine.folders ?? []).map((f, i) => `<li><i class="fa-solid fa-folder" aria-hidden="true"></i> ${esc(folderOf(f).path || folderOf(f).source)}<button type="button" data-action="asDrop" data-role="${esc(r.role)}" data-folder="${i}" aria-label="Remove" data-tooltip-text="Remove"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button></li>`),
             ].join("")}</ul>` : ""}
           </li>`;
       }).join("");
@@ -682,14 +682,14 @@ export class ArtBrowser extends Base {
         <input type="text" name="role-${i}" value="${esc(r.role)}" placeholder="roof.slate" list="as-art-roles" aria-label="Role">
         <input type="number" name="px-${i}" value="${esc(r.px)}" placeholder="200" min="20" max="2000" data-tooltip-text="Pixels a square" aria-label="Pixels a Square">
         <span class="as-rule-n">${!this.#reading && same(r, i) && matches[i] !== undefined ? matches[i].toLocaleString() : ""}</span>
-        <button type="button" data-action="asRemoveRule" data-i="${i}" data-tooltip-text="Remove" aria-label="Remove"><i class="fa-solid fa-trash"></i></button>
+        <button type="button" data-action="asRemoveRule" data-i="${i}" data-tooltip-text="Remove" aria-label="Remove"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
       </li>`).join("");
     return `<div class="as-rule-head"><span>Pattern</span><span>Role</span><span>px</span><span>Files</span></div>
       <ol class="as-rule-list">${rows || `<li class="as-af-none">No rules.</li>`}</ol>
       <datalist id="as-art-roles">${roles.map((r) => `<option value="${esc(r)}">${esc(roleLabel(r))}</option>`).join("")}</datalist>
       <div class="as-af-buttons">
-        <button type="button" data-action="asAddRule"><i class="fa-solid fa-plus"></i> Add a Rule</button>
-        <button type="button" class="as-af-save" data-action="asSaveRules" ${this.#reading ? "disabled" : ""}><i class="fa-solid fa-floppy-disk"></i> Save and Read</button>
+        <button type="button" data-action="asAddRule"><i class="fa-solid fa-plus" aria-hidden="true"></i> Add a Rule</button>
+        <button type="button" class="as-af-save" data-action="asSaveRules" ${this.#reading ? "disabled" : ""}><i class="fa-solid fa-floppy-disk" aria-hidden="true"></i> Save and Read</button>
       </div>`;
   }
 

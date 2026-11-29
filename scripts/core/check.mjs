@@ -100,7 +100,7 @@ export function checkPlan(raw) {
   if (!["settlement", "battle", "region"].includes(plan.kind)) warn(null, "kind", `kind "${plan.kind}" isn't one AtlasScribe knows (settlement, battle, region); it's drawn as a settlement.`);
   for (const [name, values] of [["season", SEASONS], ["style", plan.kind === "region" ? (overland ? ["painted"] : ["region"]) : STYLES], ["ground", SURFACES]])
     if (!values.includes(plan[name])) warn(null, name, `${name} "${plan[name]}" isn't one AtlasScribe knows (${values.join(", ")}); ${name === "season" ? "summer" : name === "style" ? "illustrated" : "a plain fill"} will be used.`);
-  // (a battle map's state: ruined, burned, flooded and so on, chunk 11's M1)
+  // (a battle map's state: ruined, burned, flooded and so on)
   if (plan.state != null && !STATES.includes(plan.state)) warn(null, "state", `state "${plan.state}" isn't one AtlasScribe knows (${STATES.join(", ")}); the map is made intact.`);
   else if (plan.state != null && plan.state !== "intact" && plan.kind !== "battle") warn(null, "state", `A state (${plan.state}) is for battle maps; this map is made as it is.`);
   // (a settlement's ground, terrain.mjs)
@@ -133,7 +133,7 @@ export function checkPlan(raw) {
   // (an overland map's grid sets its extent: hex columns overlap, so a wrong value would change the map's size)
   if (overland && raw.output?.grid !== undefined && !["square", "hex"].includes(raw.output.grid)) err(null, "output.grid", `output.grid must be "square" or "hex" (lowercase); "${raw.output.grid}" isn't one.`);
 
-  // A plan so big it takes minutes to lay out (C2): said before it's drawn, with how long, as near as can be told
+  // A plan so big it takes minutes to lay out: said before it's drawn, with how long, as near as can be told
   const plots = estimatePlots(plan);
   if (plots > BIG_PLOTS) warn(null, "size", `This plan has about ${(Math.round(plots / 1000) * 1000).toLocaleString()} plots to build on: laying it out takes about ${minutesFor(plots)}, and painting it longer. A smaller map, fewer districts or fewer feet a square make it quicker.`);
 
@@ -503,7 +503,7 @@ function isPath(p) {
   return Array.isArray(p) && p.length >= 2 && p.every(isPoint);
 }
 
-/** Past this many plots a plan's checker warns how long it will take (C2). */
+/** Past this many plots a plan's checker warns how long it will take. */
 export const BIG_PLOTS = 15000;
 /** Plots a square at 25 ft a square, by a district's profile (measured on Quick Start's maps), and the time a plot takes. */
 const PLOTS_PER_SQUARE = { city: 0.25, town: 0.14, village: 0.07, hamlet: 0.04 };

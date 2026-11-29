@@ -13,7 +13,7 @@ export function roadsAndDistricts(ctx) {
   // and the place moved a little away from it, so the water has room on the map)
   const shore = choices.water === "coast" || choices.water === "lake";
   if (shore) ctx.shoreAt = (choices.water === "lake" ? dirs?.lake ?? dirs?.coast : dirs?.coast ?? dirs?.lake) ?? rng(ctx.seed, "quick", "shore-side").pick([-90, 0, 90, 180]) + rng(ctx.seed, "quick", "shore-turn").range(-25, 25);
-  const k = ctx.k ?? 1; // (a place scaled by its people: chunk 12)
+  const k = ctx.k ?? 1; // (a place scaled by its people)
   const away = shore ? ({ hamlet: 4, village: 5, town: 7 }[choices.size] ?? 5) * k : 0;
   const C = shore ? add(C0, mul(dirOf(ctx.shoreAt), -away)) : C0; ctx.C = C;
   // (the roads' own directions when a region gives them: the two most nearly opposite are the main road, through the

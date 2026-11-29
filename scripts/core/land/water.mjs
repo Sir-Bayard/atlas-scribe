@@ -19,7 +19,7 @@ export const DRY_END = 0.7;
 export const RIVER_CATCHMENT = { kingdom: 1000, realm: 6000, continent: 40000, world: 150000 };
 
 /**
- * Flat valley floors (E5): along rivers whose catchment exceeds `big`, ground within a width set by flow is pulled
+ * Flat valley floors: along rivers whose catchment exceeds `big`, ground within a width set by flow is pulled
  * toward the river's height with a smooth ramp at the edge (only lowered). h is changed in place.
  */
 export function valleyFloors(g, h, w, big, land, fixed) {

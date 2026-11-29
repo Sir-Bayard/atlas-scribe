@@ -465,7 +465,7 @@ export async function publish({ plan, image, width, height, folder, layout = nul
     if (traps) try { await linkTraps(sceneById(sceneId)); } catch (e) { warnings.push(`The traps that carry a token couldn't all be linked to where they land (${e.message}).`); }
   } else if (plan.kind === "battle") warnings.push("This battle map's walls, doors, roofs, ground regions and lights were left as they were: the map couldn't be laid out again for them.");
 
-  // Its stories (M3): a pin only the GM sees at each, opening its line in a GM-only journal entry for the map
+  // Its stories: a pin only the GM sees at each, opening its line in a GM-only journal entry for the map
   let stories = 0;
   if (layout && battle) {
     // (a designed dungeon's GM key: its rooms numbered, a Key page, and its reference picture saved to the keys folder)
@@ -488,7 +488,7 @@ export async function publish({ plan, image, width, height, folder, layout = nul
     try { stories = await storyNotes(layout, sceneById(sceneId), plan, levelOf?.get(0) ?? null, levelOf, { numbers, extra, keep }); } catch (e) { warnings.push(`The stories' pins couldn't all be placed (${e.message}); their lines are in the map's notes.`); }
   }
 
-  // Its sounds (chunk 27C): on a battle map, from the GM's sound folders as they are now, where the map's water, fires,
+  // Its sounds: on a battle map, from the GM's sound folders as they are now, where the map's water, fires,
   // inns and the rest are; the old ones out whenever the map is laid out again (all of them when no folder is set now,
   // or the map is no longer a battle map)
   let sounds = 0;
@@ -508,7 +508,7 @@ export async function publish({ plan, image, width, height, folder, layout = nul
     if (old.length) await sceneById(sceneId).deleteEmbeddedDocuments("AmbientSound", old);
   } catch (e) { warnings.push(`The map's sounds couldn't all be placed (${e.message}).`); }
 
-  // Its links (chunk 27): where its ways through are and what it was made from kept on the scene, then a pin (and a
+  // Its links: where its ways through are and what it was made from kept on the scene, then a pin (and a
   // way through) each end of every link to a scene it was made from or that was made from it
   let links = 0;
   try {
@@ -1003,7 +1003,7 @@ export function battleWalls(layout, sceneX, sceneY, pps, plan) {
 }
 
 /**
- * A battle map's stories as map notes (M3): one GM-only journal entry for the plan ("<map> Stories", a page a story,
+ * A battle map's stories as map notes: one GM-only journal entry for the plan ("<map> Stories", a page a story,
  * its line), and a pin on the scene at each story opening its page, its name as the pin's text, on the ground level
  * (level: its id, on a scene with levels). The entry's pages are updated in place by story, so pins on another scene
  * made from the same plan still open theirs, and a GM's name for the entry is kept; on this scene every story pin
@@ -1270,7 +1270,7 @@ export function battleHeights(layout, sceneX, sceneY, pps, plan, rules = CORE) {
   const keys = Object.keys(CONFIG.RegionBehavior?.dataModels?.modifyMovementCost?.schema?.fields?.difficulties?.fields ?? {});
   const slows = (cost) => [{ type: "modifyMovementCost", name: "Walking Cost", system: { difficulties: Object.fromEntries(keys.map((k) => [k, WALKING.includes(k) ? cost : 1])) } }];
   const core = (r) => (r.kind === "ground" || !keys.length || !r.cost ? [] : slows(r.cost));
-  // (a region that slows a walker on whole squares, L14: a square is in it or not; the ground's levels keep their
+  // (a region that slows a walker on whole squares: a square is in it or not; the ground's levels keep their
   // outlines, which set a token's elevation)
   const [W, H] = layout?.size?.squares ?? [0, 0];
   const rect = ([x0, y0, x1, y1]) => ({ type: "rectangle", x: Math.round(sceneX + x0 * pps), y: Math.round(sceneY + y0 * pps), width: Math.round((x1 - x0) * pps), height: Math.round((y1 - y0) * pps), rotation: 0, hole: false });

@@ -234,7 +234,7 @@ function crypts(items, W, H, seed, notes) {
     const { o, gallery, tomb, ossuary, ossuaryDoor, at } = laid;
     cutDoor(it, at, o.u, BELOW.passage);
     const rooms = [{ kind: "gallery", poly: gallery, floor: "stone", private: false }, { kind: "tomb", poly: tomb, floor: "stone", private: false }, { kind: "ossuary", poly: ossuary, floor: "stone", private: false }];
-    const joined = union([gallery, tomb, ossuary]);
+    const joined = union(laid.joins);
     const atHall = (w) => distanceToPath(mid(w.a, w.b), [o.w.a, o.w.b]) < 0.05;
     // (its outline's walls, but where it meets the hall, whose door is there; the ossuary's doorway left open)
     const wallsOut = joined.flatMap((poly) => outline(poly, (w) => !atHall(w)));
@@ -279,5 +279,9 @@ function cryptPlan(o, len, side) {
   const s0 = Math.max(1.3, len * 0.3), s1 = s0 + ol;
   const ossuary = side > 0 ? rect(s0, s1, gw, gw + ow) : rect(s0, s1, -gw - ow, -gw);
   const dm = (s0 + s1) / 2, ossuaryDoor = [G(dm - 0.6, side * gw), G(dm + 0.6, side * gw)];
-  return { gallery, tomb, ossuary, ossuaryDoor, side, len, s0, s1, at: G(0, 0), frame: G, ossuaryMid: [dm, side * (gw + ow / 2)] };
+  // (the pieces as they're joined into one outline: with a strip across each joint, inside both pieces, so edges
+  // rounded apart on a turned building still meet and no outline steps out past either)
+  const nw = Math.min(gw, tw / 2);
+  const joins = [gallery, tomb, ossuary, rect(len - 0.1, len + 0.1, -nw, nw), side > 0 ? rect(s0, s1, gw - 0.1, gw + 0.1) : rect(s0, s1, -gw - 0.1, -gw + 0.1)];
+  return { gallery, tomb, ossuary, joins, ossuaryDoor, side, len, s0, s1, at: G(0, 0), frame: G, ossuaryMid: [dm, side * (gw + ow / 2)] };
 }

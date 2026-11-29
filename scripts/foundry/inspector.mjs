@@ -154,23 +154,23 @@ export function featureHTML(plan, id, { working = false, fonts = [], madeNames =
   const parts = f.type === "landmark" && Array.isArray(f.buildings) ? `<p class="as-pv-hint">${f.buildings.length} building${f.buildings.length === 1 ? "" : "s"}; their own settings can't be changed here yet.</p>` : "";
   return `<section class="as-pv-insp" data-id="${esc(id)}">
       <header>
-        <button type="button" data-action="asBack" data-tooltip-text="Back to the list" aria-label="Back to the list"><i class="fa-solid fa-arrow-left"></i></button>
+        <button type="button" data-action="asBack" data-tooltip-text="Back to the list" aria-label="Back to the list"><i class="fa-solid fa-arrow-left" aria-hidden="true"></i></button>
         <span class="as-pv-name"><strong>${esc(f.name ?? f.text ?? id)}</strong><em>${esc(titleCase(kindOf(f)))}${f.name || f.text ? ` · ${esc(id)}` : ""}</em></span>
         ${roll}
       </header>
       <div class="as-pv-fields">${fields.length ? groupsHTML(fields, working, fonts) : `<p class="as-pv-hint">Nothing to set.</p>`}${cultureSet}${parts}</div>
       <div class="as-pv-tools">
         ${f.type === "place" && ["city", "town", "village", "hamlet", "castle"].includes(f.class) ? `<button type="button" data-action="asPlaceMap" data-id="${esc(id)}"${labelAttr(f.class === "castle" ? "A battle map of this castle, named for it" : "Quick Start with this place filled in: its size, name, water, roads and the way they run, and what's around it, to change before making it")} ${working ? "disabled" : ""}><i class="fa-solid fa-map-location-dot" aria-hidden="true"></i> ${f.class === "castle" ? "Make This Castle" : "Make This Town"}</button>` : ""}
-        ${behindable(f) ? `<button type="button" data-action="asBehind" data-id="${esc(id)}" data-tooltip-text="${esc(behindable(f))}" ${working ? "disabled" : ""}><i class="fa-solid fa-door-open"></i> Make the Place Behind</button>` : ""}
-        ${f.type === "district" ? `<button type="button" data-action="asWallIn" data-id="${esc(id)}" data-tooltip-text="A town wall around it, just outside its edge, with a gate wherever a road crosses" ${working ? "disabled" : ""}><i class="fa-solid fa-chess-rook"></i> Wall In</button>` : ""}
-        ${f.type === "district" && f.blocks === true && plan?.size?.ftPerSquare > 25 ? `<button type="button" data-action="asWard" data-id="${esc(id)}" data-tooltip-text="This ward drawn house by house as a town map of its own, its streets, walls and landmarks where they stand here; from it, the Battle Map tool goes on to a street" ${working ? "disabled" : ""}><i class="fa-solid fa-magnifying-glass-plus"></i> Make This Ward</button>` : ""}
-        <button type="button" data-action="asDelete" data-id="${esc(id)}" class="as-danger" data-tooltip-text="Take it out of the plan (Undo brings it back)" ${working ? "disabled" : ""}><i class="fa-solid fa-trash"></i> Delete</button>
+        ${behindable(f) ? `<button type="button" data-action="asBehind" data-id="${esc(id)}" data-tooltip-text="${esc(behindable(f))}" ${working ? "disabled" : ""}><i class="fa-solid fa-door-open" aria-hidden="true"></i> Make the Place Behind</button>` : ""}
+        ${f.type === "district" ? `<button type="button" data-action="asWallIn" data-id="${esc(id)}" data-tooltip-text="A town wall around it, just outside its edge, with a gate wherever a road crosses" ${working ? "disabled" : ""}><i class="fa-solid fa-chess-rook" aria-hidden="true"></i> Wall In</button>` : ""}
+        ${f.type === "district" && f.blocks === true && plan?.size?.ftPerSquare > 25 ? `<button type="button" data-action="asWard" data-id="${esc(id)}" data-tooltip-text="This ward drawn house by house as a town map of its own, its streets, walls and landmarks where they stand here; from it, the Battle Map tool goes on to a street" ${working ? "disabled" : ""}><i class="fa-solid fa-magnifying-glass-plus" aria-hidden="true"></i> Make This Ward</button>` : ""}
+        <button type="button" data-action="asDelete" data-id="${esc(id)}" class="as-danger" data-tooltip-text="Take it out of the plan (Undo brings it back)" ${working ? "disabled" : ""}><i class="fa-solid fa-trash" aria-hidden="true"></i> Delete</button>
       </div>
     </section>`;
 }
 
 /**
- * What Make the Place Behind would make from a feature (chunk 27), as its button's tooltip, or null: a way down's
+ * What Make the Place Behind would make from a feature, as its button's tooltip, or null: a way down's
  * cave, mine or dungeon; the ground outside a chambered cave's mouth, a mine's adit or a designed dungeon's entrance.
  */
 export function behindable(f) {
@@ -211,7 +211,7 @@ export function generatedHTML(gen, { working = false, nameOf = (id) => id } = {}
     : "Pinned, it becomes a road in the plan along the same line, and stays when the district is rerolled; the district's other streets then follow it, so they change.";
   return `<section class="as-pv-insp" data-id="${esc(`@gen:${item.id}`)}">
       <header>
-        <button type="button" data-action="asBack" data-tooltip-text="Back to the list" aria-label="Back to the list"><i class="fa-solid fa-arrow-left"></i></button>
+        <button type="button" data-action="asBack" data-tooltip-text="Back to the list" aria-label="Back to the list"><i class="fa-solid fa-arrow-left" aria-hidden="true"></i></button>
         <span class="as-pv-name"><strong>${esc(titleCase(kind === "house" ? called : item.class === "street" ? "Street" : "Lane"))}</strong><em>generated · ${esc(item.id)}</em></span>
       </header>
       <div class="as-pv-fields">
@@ -219,7 +219,7 @@ export function generatedHTML(gen, { working = false, nameOf = (id) => id } = {}
         <p class="as-pv-hint">${esc(after)}</p>
       </div>
       <div class="as-pv-tools">
-        <button type="button" data-action="asPin" ${working || fixed ? "disabled" : ""} data-tooltip-text="${fixed ? "Its district's Centerpiece setting keeps it" : "Keep it when the district is rerolled"}"><i class="fa-solid fa-thumbtack"></i> Pin</button>
+        <button type="button" data-action="asPin" ${working || fixed ? "disabled" : ""} data-tooltip-text="${fixed ? "Its district's Centerpiece setting keeps it" : "Keep it when the district is rerolled"}"><i class="fa-solid fa-thumbtack" aria-hidden="true"></i> Pin</button>
       </div>
     </section>`;
 }
@@ -234,7 +234,7 @@ export function underlayHTML(u, { working = false } = {}) {
   const box = (key, label, on, help) => `<div class="as-pv-field as-k-boolean"><label data-tooltip-text="${esc(help)}">${esc(label)}</label><div class="as-pv-input"><input type="checkbox" data-under="${key}" ${on ? "checked" : ""}></div></div>`;
   return `<section class="as-pv-insp" data-id="@underlay">
       <header>
-        <button type="button" data-action="asBack" data-tooltip-text="Back to the list" aria-label="Back to the list"><i class="fa-solid fa-arrow-left"></i></button>
+        <button type="button" data-action="asBack" data-tooltip-text="Back to the list" aria-label="Back to the list"><i class="fa-solid fa-arrow-left" aria-hidden="true"></i></button>
         <span class="as-pv-name"><strong>Underlay</strong><em>${esc(u.path.split("/").pop())}</em></span>
       </header>
       <div class="as-pv-fields">
@@ -247,8 +247,8 @@ export function underlayHTML(u, { working = false } = {}) {
         ${num("width", "Width", x1 - x0)}
       </div>
       <div class="as-pv-tools">
-        <button type="button" data-action="asUnderPick" ${working ? "disabled" : ""}><i class="fa-solid fa-folder-open"></i> Another Image</button>
-        <button type="button" data-action="asUnderRemove" class="as-danger" ${working ? "disabled" : ""}><i class="fa-solid fa-trash"></i> Remove</button>
+        <button type="button" data-action="asUnderPick" ${working ? "disabled" : ""}><i class="fa-solid fa-folder-open" aria-hidden="true"></i> Another Image</button>
+        <button type="button" data-action="asUnderRemove" class="as-danger" ${working ? "disabled" : ""}><i class="fa-solid fa-trash" aria-hidden="true"></i> Remove</button>
       </div>
     </section>`;
 }
@@ -261,7 +261,7 @@ export function planHTML(plan, { working = false, fonts = [], nameSets = [], lan
   const land = fields.filter((f) => f.group === "land");
   return `<section class="as-pv-insp" data-id="@plan">
       <header>
-        <button type="button" data-action="asBack" data-tooltip-text="Back to the list" aria-label="Back to the list"><i class="fa-solid fa-arrow-left"></i></button>
+        <button type="button" data-action="asBack" data-tooltip-text="Back to the list" aria-label="Back to the list"><i class="fa-solid fa-arrow-left" aria-hidden="true"></i></button>
         <span class="as-pv-name"><strong>Plan Settings</strong><em>${esc(plan.name ?? plan.id ?? "")}</em></span>
       </header>
       ${overlandActionsHTML(plan, working, nameSets)}
@@ -354,7 +354,7 @@ export function paletteHTML(tool, { points = 0, working = false, kind = "settlem
   const active = tool ? by.get(tool) : null;
   return `<section class="as-pv-insp as-pv-palette">
       <header>
-        <button type="button" data-action="asBack" data-tooltip-text="Back to the list" aria-label="Back to the list"><i class="fa-solid fa-arrow-left"></i></button>
+        <button type="button" data-action="asBack" data-tooltip-text="Back to the list" aria-label="Back to the list"><i class="fa-solid fa-arrow-left" aria-hidden="true"></i></button>
         <span class="as-pv-name"><strong>Draw</strong><em>${esc(active ? `a new ${active.label.toLowerCase()}` : "pick what to add")}</em></span>
       </header>
       <div class="as-pv-fields">
@@ -363,14 +363,14 @@ export function paletteHTML(tool, { points = 0, working = false, kind = "settlem
           const wait = kept && name === "Shape the Land";
           return `<p class="as-pv-group">${esc(titleCase(name))}</p>${wait ? `<p class="as-pv-hint">This land is kept, so painted terrain would change nothing yet. Forget the Kept Land (Plan Settings, Land) to shape it.</p>` : ""}<div class="as-pv-tools-grid">${ids.map((id) => {
             const t = by.get(id);
-            return `<button type="button" data-action="asTool" data-tool="${esc(id)}" class="${tool === id ? "as-on" : ""}" ${working || wait ? "disabled" : ""}><i class="fa-solid ${esc(t.icon)}"></i> ${esc(titleCase(t.label))}</button>`;
+            return `<button type="button" data-action="asTool" data-tool="${esc(id)}" class="${tool === id ? "as-on" : ""}" ${working || wait ? "disabled" : ""}><i class="fa-solid ${esc(t.icon)}" aria-hidden="true"></i> ${esc(titleCase(t.label))}</button>`;
           }).join("")}</div>`;
         }).join("")}
         ${active ? `<p class="as-pv-hint as-pv-how">${esc(howText(active, points))}</p>` : ""}
       </div>
       ${active && active.geometry !== "point" && active.geometry !== "box" ? `<div class="as-pv-tools">
-        <button type="button" data-action="asFinish" ${points >= (active.geometry === "path" ? 2 : 3) && !working ? "" : "disabled"}><i class="fa-solid fa-check"></i> Finish</button>
-        <button type="button" data-action="asStopTool"><i class="fa-solid fa-xmark"></i> Cancel</button>
+        <button type="button" data-action="asFinish" ${points >= (active.geometry === "path" ? 2 : 3) && !working ? "" : "disabled"}><i class="fa-solid fa-check" aria-hidden="true"></i> Finish</button>
+        <button type="button" data-action="asStopTool"><i class="fa-solid fa-xmark" aria-hidden="true"></i> Cancel</button>
       </div>` : ""}
     </section>`;
 }
@@ -389,7 +389,7 @@ export function battleHTML(st) {
   const zoomLabel = (z) => (z === 1 ? "True Size" : z === 1.5 ? "1.5 Times True Size" : `${z} Times True Size`);
   return `<section class="as-pv-insp as-pv-palette as-pv-battle">
       <header>
-        <button type="button" data-action="asBattle" data-tooltip-text="Back to the list" aria-label="Back to the list" ${st.working ? "disabled" : ""}><i class="fa-solid fa-arrow-left"></i></button>
+        <button type="button" data-action="asBattle" data-tooltip-text="Back to the list" aria-label="Back to the list" ${st.working ? "disabled" : ""}><i class="fa-solid fa-arrow-left" aria-hidden="true"></i></button>
         <span class="as-pv-name"><strong>Battle Map</strong><em>an area of this map, at battle size</em></span>
       </header>
       <div class="as-pv-fields">
@@ -402,7 +402,7 @@ export function battleHTML(st) {
       </div>
       <div class="as-pv-tools">
         <button type="button" data-action="asBattleMake" ${st.placed && !st.working && !st.tooBig ? "" : "disabled"} data-tooltip-text="Make the battle map and open it here (save it to keep it)"><i class="fa-solid ${st.zooming ? "fa-spinner fa-spin" : "fa-chess-board"}"></i> ${st.zooming ? "Making It" : "Make Battle Map"}</button>
-        ${st.zooming ? `<button type="button" data-action="asBattleStop"><i class="fa-solid fa-stop"></i> Stop</button>` : `<button type="button" data-action="asBattle" ${st.working ? "disabled" : ""}><i class="fa-solid fa-xmark"></i> Cancel</button>`}
+        ${st.zooming ? `<button type="button" data-action="asBattleStop"><i class="fa-solid fa-stop" aria-hidden="true"></i> Stop</button>` : `<button type="button" data-action="asBattle" ${st.working ? "disabled" : ""}><i class="fa-solid fa-xmark" aria-hidden="true"></i> Cancel</button>`}
       </div>
     </section>`;
 }

@@ -204,5 +204,5 @@ export function layMaze(box, r, { theme = "crypt", size = "complex", wide = fals
   notes.push(`A maze of ${cols} by ${rows} cells, ${loops} of its dead ends opened into loops, with ${the(rooms[0].name)} at its center.`);
   if (shifts) notes.push(`Shifting doors stand in ${shifts} of its passages, in two groups: one group shut while the other is open, every room reached either way. Shift the Maze in the window swaps them.`);
   for (const q of hide) roomNotes[q.id].push("Behind a secret door.");
-  return { rooms: rooms.map(({ cells: _c, ...q }) => q), corridors: [{ a: rooms[1]?.id, b: rooms[0].id, kind: "open", cells, wide: 1 }], doors: kept, zones: [], rubble: [], theme, notes, roomNotes, missing: 0, maze: { cells: [cols, rows], loops, shifting: shifts } };
+  return { rooms: rooms.map(({ cells: _c, ...q }) => q), corridors: [{ a: rooms[1]?.id, b: rooms[0].id, kind: "open", cells, wide: 1, span: w }], doors: kept, zones: [], rubble: [], theme, notes, roomNotes, missing: 0, maze: { cells: [cols, rows], loops, shifting: shifts } };
 }

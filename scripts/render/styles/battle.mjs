@@ -102,7 +102,7 @@ export const BLEND = {
   mud: { rut: 0.45, step: 2.6, spring: 0.08, autumn: 0.07, summer: 0.02 },
   ford: { water: 0.55, tint: 0.12, shade: 0.3, lip: 0.14, foam: 0.85, ripple: 0.3, rippleStep: 0.55, stone: 0.17, stoneStep: 0.5 },
   trunk: { broad: ["rgb(96,74,52)", "rgb(70,52,36)", "rgb(138,112,84)"], conifer: ["rgb(104,66,48)", "rgb(74,46,34)", "rgb(146,104,78)"], charred: ["rgb(40,34,30)", "rgb(24,20,18)", "rgb(70,62,56)"], shadow: 0.35, snow: 0.55 },
-  // (chunk 11's weather and states: rain's puddles (a cell of the lattice they lie on, their chance on a way and on
+  // (weather and states: rain's puddles (a cell of the lattice they lie on, their chance on a way and on
   // other bare ground, their size, darkness and the sky's pale reflection in them); a flood's water (its strength,
   // shallow and deep, its edge's wet line); a fire's scorch (its darkness and blur, its ash) and a ruin's dusty floor)
   puddle: { cell: 1.6, way: 0.32, bare: 0.2, size: [0.3, 0.75], dark: 0.62, sky: 0.24 },
@@ -119,23 +119,23 @@ export const BLEND = {
   ditch: { blur: 0.2, earth: 0.92, sunk: 0.22, floor: 0.45, floorBlur: 0.35, floorAlpha: 0.4, bankBlur: 0.18, lit: 0.22, shade: 0.6, lip: 0.08, lipAlpha: 0.55 },
   deadEnd: { reach: 2.6, perHalf: 2.2, tip: 0.35, blur: 0.35, alpha: 0.85, bare: 0.75, rag: 0.7, cut: -0.45 },
   ice: { shadow: { width: 0.4, blur: 0.14, alpha: 0.5 }, cracked: 0.55, snow: 0.6, edge: 0.95, edgeWidth: 0.5, drift: { step: 1.3, chance: 0.5, floe: 0.85, icechunk: 0.55, foam: 0.75, foamAlpha: 0.85 } },
-  // (D7: a ragged edge between materials: fine noise moves each edge within its blur, so it wanders at the scale of a
+  // (a ragged edge between materials: fine noise moves each edge within its blur, so it wanders at the scale of a
   // footprint; its scale in squares, how far it moves the edge, how much sharper the edge is kept; an unpaved way's
   // edge blur, and the pebbles along its edges: how often one may lie, its chance, its size and how far off the edge)
   rag: { scale: 0.6, amount: 3.2, gain: 2.6, way: 0.3, verge: 0.4, pebble: { step: 0.32, chance: 0.22, size: [0.035, 0.075], spread: 0.2 } },
-  // (B14: the ground laid again turned a quarter in broad patches, so its repeat doesn't show across a field)
+  // (the ground laid again turned a quarter in broad patches, so its repeat doesn't show across a field)
   again: { alpha: 0.55, scale: 9, cut: 0.05, soft: 0.35 },
-  // (D8, L5: ground cover by place: the grass muted a little, broad lusher and drier patches, lusher near water and in
+  // (ground cover by place: the grass muted a little, broad lusher and drier patches, lusher near water and in
   // the shade north of a building, drier on a rise)
   cover: { mute: 0.12, lush: { color: "rgb(150,184,116)", alpha: 0.3, scale: 15, cut: 0.15, soft: 0.35 }, dry: { color: "rgb(206,192,126)", alpha: 0.16, scale: 19, cut: 0.25, soft: 0.35 }, water: { reach: 2.4, alpha: 0.34, blur: 0.9 }, shade: { reach: 1.8, alpha: 0.28, blur: 0.7 }, rise: { alpha: 0.22, blur: 0.6 } },
-  // (L5: a small accent set on open grass, per season: clusters of flowers or fallen leaves on a lattice of cells, none
+  // (a small accent set on open grass, per season: clusters of flowers or fallen leaves on a lattice of cells, none
   // within clear of a building, way, yard, quarter or water; each cluster's flowers and their size)
   accent: { cell: 1.7, chance: 0.24, clear: 1.1, spread: 0.3, flowers: [3, 7], size: [0.025, 0.048], leaf: 1.7 },
-  // (L14: rough ground painted on the squares its region lies on: its strength, edge blur and how far past a square)
+  // (rough ground painted on the squares its region lies on: its strength, edge blur and how far past a square)
   rough: { alpha: 0.5, blur: 0.25, grow: 0.08 },
 };
 
-/** L5: each season's accents: flower colors (spring, summer) or fallen leaves (autumn); none in winter. */
+/** Each season's accents: flower colors (spring, summer) or fallen leaves (autumn); none in winter. */
 export const ACCENTS = {
   spring: { kind: "flower", colors: ["rgb(246,244,232)", "rgb(240,222,120)", "rgb(214,180,226)", "rgb(250,206,214)"] },
   summer: { kind: "flower", colors: ["rgb(242,206,74)", "rgb(176,128,206)", "rgb(244,242,230)", "rgb(220,96,84)"] },
@@ -439,13 +439,13 @@ function crownOf(t, s) {
 /** Where a tree's art is turned and which variant it takes: from its own, else from where it stands. */
 const treeTurn = (t) => (Number.isFinite(t.rot) ? t.rot : hashAt(t.x, t.y) * 360);
 /**
- * The shadow's direction (D2): one sun on both kinds of map, a settlement map's high southern sun, so shadows fall north
+ * The shadow's direction: one sun on both kinds of map, a settlement map's high southern sun, so shadows fall north
  * and a little east (illustrated.mjs and textured.mjs throw theirs 0.3 east for every 1 north). Its length is about a
  * square's for a 5 ft rise in the ground.
  */
 export const SHADOW = [0.29, -0.95];
 /**
- * D12: the light by time and weather: the way shadows fall and how long they are (the sun low in the east at dawn, so
+ * The light by time and weather: the way shadows fall and how long they are (the sun low in the east at dawn, so
  * long shadows west, a little north; low in the west at dusk, shadows east), and an overcast sky's soft, faint
  * shadows. Set for each map as its painting starts (aim), so every shadow in the passes follows it.
  */
@@ -466,9 +466,9 @@ const shadowLen = (b) => ((b.razed ? 2 : b.shipKind ? 6 : b.roofless && !b.tower
 /** A box grown on the side its shadow falls by d squares: what a fill of a thing's cast shadow can reach. */
 const shadowBox = (bb, d) => [bb[0] + Math.min(0, SHADOW[0] * d), bb[1] + Math.min(0, SHADOW[1] * d), bb[2] + Math.max(0, SHADOW[0] * d), bb[3] + Math.max(0, SHADOW[1] * d)];
 /**
- * Light and shade (chunk 9): a cast shadow's color (a dark blue, L16), its blur and strength (hard: D2); the contact
+ * Light and shade: a cast shadow's color (a dark blue), its blur and strength (hard); the contact
  * line at the foot of a wall (width, darkness); contact shade around a building's walls, deepest in alleys and courts
- * where two walls' shade meet (width, blur, darkness: D3); and the edge grade's loss of color outdoors (D13).
+ * where two walls' shade meet (width, blur, darkness); and the edge grade's loss of color outdoors.
  */
 export const SHADE = { color: "rgb(14,22,46)", castBlur: 0.1, castAlpha: 0.3, contact: 0.07, contactAlpha: 0.55, around: 1.6, aroundBlur: 0.5, aroundAlpha: 0.2, fade: 0.45 };
 
@@ -499,10 +499,10 @@ const ROOM_FLOOR = { wood: "floor.wood", stone: "floor.stone", dirt: "surface.di
 export const SILL = { over: 0.06, worn: 0.08, edge: 0.03 };
 /** Daylight through a window: how far in it reaches and how much wider it spreads either side, its blur, its strength. */
 export const WINDOW_LIGHT = { reach: 1.6, spread: 0.4, blur: 0.3, alpha: 0.32 };
-/** L14: the ground painted on rough squares: a plants square's leaf litter (in winter, trodden snow), rubble's gravel. */
+/** The ground painted on rough squares: a plants square's leaf litter (in winter, trodden snow), rubble's gravel. */
 const roughRole = (kind, s) => (kind === "rubble" ? `surface.gravel.${s}` : s === "winter" ? "ground.snow.disturbed" : `ground.forest.${s}`);
 /**
- * L14: the rough squares a layout's ground is painted on, as its Difficult Terrain regions lie (height.mjs: each square a
+ * The rough squares a layout's ground is painted on, as its Difficult Terrain regions lie (height.mjs: each square a
  * bush, a fern or loose rock stands on, on the ground floor): Map(role => [[x, y]]).
  */
 export function roughCells(items, s) {
@@ -843,7 +843,7 @@ function brushOf(ctx) {
     return out;
   };
   /**
-   * D7: a soft mask's edge made ragged: each pixel's alpha moved by fine noise (and sharpened by gain), most at the
+   * A soft mask's edge made ragged: each pixel's alpha moved by fine noise (and sharpened by gain), most at the
    * middle of the soft band and not at all where it's solid or empty, so the boundary wanders at the scale of a
    * footprint instead of fading evenly, and no speck is thrown far out into the blur's faint tail. The noise is read
    * from its lattice (bilinear), anchored to the map, so every tile agrees.
@@ -1634,7 +1634,7 @@ function groundPass(brush) {
   const [gBase, gLight, gThird] = groundRoles(gb, s);
   const B = BLEND.ground;
   g.fillStyle = tex(gBase); g.fillRect(0, 0, W, H);
-  // (B14: the base laid again, another variant turned a quarter, in broad patches, so its repeat doesn't show across a
+  // (the base laid again, another variant turned a quarter, in broad patches, so its repeat doesn't show across a
   // field; the lighter and third grounds each turned their own way)
   const A = BLEND.again;
   soft((k) => k.fillRect(0, 0, W, H), tex(gBase, 1, 90), { noise: noiseMask("battle-g0", A.scale, A.cut, A.soft), alpha: A.alpha });
@@ -1679,7 +1679,7 @@ function groundPass(brush) {
   // (a wood's own trees, not a park's or a hedgerow's; none in winter)
   const woods = s === "winter" ? [] : L.items.filter((i) => i.kind === "tree" && i.wild && meets([i.x, i.y, i.x, i.y], 4));
   if (woods.length && art(`ground.forest.${s}`)) soft((k) => { for (const t of woods) { k.beginPath(); k.arc(X(t.x), Y(t.y), 3.2 * pp, 0, 2 * Math.PI); k.fill(); } }, tex(`ground.forest.${s}`), { blur: 0.9, alpha: 0.4, noise: () => noiseMask("battle-forest", 4, -0.15, 0.3), box: boxAround(woods.map((t) => [t.x, t.y, t.x, t.y]), 3.5), rag: { key: "battle-rag-forest", scale: 1.1 } });
-  // (L14: each rough square's ground, laid on the squares its region lies on, so what slows a walker can be seen where
+  // (each rough square's ground, laid on the squares its region lies on, so what slows a walker can be seen where
   // it does: leaf litter under undergrowth, gravel under rubble, its edges ragged; in clusters of squares near each
   // other, each worked on in its own box)
   const R = BLEND.rough, rough = roughCells(L.items, s);
@@ -1702,8 +1702,8 @@ function groundPass(brush) {
 }
 
 /**
- * D8, L5: ground cover by place, on grass out of doors: the grass muted a little, broad lusher and drier patches, lusher
- * and darker near water and in the shade north of each building, paler and drier on a rise; then L5's accents, flowers
+ * Ground cover by place, on grass out of doors: the grass muted a little, broad lusher and drier patches, lusher
+ * and darker near water and in the shade north of each building, paler and drier on a rise; then its accents, flowers
  * or fallen leaves by season in small clusters on open grass. Painted before a quarter's own ground, so a market's
  * dirt isn't greened.
  */
@@ -1741,7 +1741,7 @@ function coverOf(brush, levels) {
 }
 
 /**
- * L5: the season's accents on open grass, out of doors (as coverOf): on a lattice of cells anchored to the map (so every
+ * The season's accents on open grass, out of doors (as coverOf): on a lattice of cells anchored to the map (so every
  * tile agrees), now and then a small cluster of flowers (spring, summer) or fallen leaves (autumn), kept clear of
  * buildings, ways, worn paths, every surface (yards, quarters, gardens, squares), water, ditches, fires and the rough
  * squares. Returns [{ p, r (squares), color, kind, turn }] for the cells over box [x0, y0, x1, y1].
@@ -1929,7 +1929,7 @@ function wornPass(brush) {
   const trodden = tex(`surface.trodden.${s}`);
   const near = feet.filter(({ bb }) => meets(bb, 4));
   if (near.length) soft((k) => { k.lineJoin = "round"; k.lineWidth = 2.2 * pp; for (const { f } of near) { poly(k, f); k.stroke(); k.fill(); } }, trodden, { blur: 0.9, noise: noiseMask("battle-yard", 3, -0.2, 0.3), alpha: 0.75, box: boxAround(near.map((x) => x.bb), 1.2), rag: { key: "battle-rag-yard", scale: 0.9 } });
-  // (B6: the worn paths between doors, fires, wells and the road, and bare earth around each fire)
+  // (the worn paths between doors, fires, wells and the road, and bare earth around each fire)
   const WP = BLEND.worn, paths = items("worn").filter((w) => Array.isArray(w.path) && meets(bboxOf(w.path), 2));
   if (paths.length) soft((k) => { for (const w of paths) stroke(k, w.path, w.width ?? 0.9); }, trodden, { blur: WP.blur, alpha: WP.path, noise: noiseMask("battle-worn", 1.1, -0.3, 0.4), box: boxAround(paths.map((w) => bboxOf(w.path)), 1), rag: { key: "battle-rag-worn", scale: 0.5 } });
   const fires = firesOf(brush.L.items).filter((p) => meets([p.x, p.y, p.x, p.y], WP.fire + 1));
@@ -2749,7 +2749,7 @@ function waysPass(brush) {
   // (in winter an unpaved way is trodden snow, laid apart below: snow on snow needs its own marks to read)
   const snowWays = s === "winter" ? ways.filter((w) => !wayPaving(w)) : [];
   const verged = ways.filter((w) => !snowWays.includes(w));
-  // (D7: an unpaved way's verge and its dirt each with a ragged edge, tufts reaching in and bare ground reaching out)
+  // (an unpaved way's verge and its dirt each with a ragged edge, tufts reaching in and bare ground reaching out)
   const RG = BLEND.rag;
   // (a blur no more than a quarter of a way's width, so a narrow way keeps a solid middle for its edge to wander about)
   const narrowest = (list, add) => Math.min(...list.map((w) => (w.width ?? 1) + add)) / 4;
@@ -2781,7 +2781,7 @@ function waysPass(brush) {
       g.fillStyle = "rgba(255,250,236,0.25)"; g.beginPath(); g.ellipse(px - SHADOW[0] * st.r * 0.3, py - SHADOW[1] * st.r * 0.3, st.r * 0.45, st.r * 0.3, st.a, 0, 2 * Math.PI); g.fill();
     }
   }
-  // (B6: an unpaved way with ruts: two worn ruts a cart's width apart, broken here and there, and in a wet season
+  // (an unpaved way with ruts: two worn ruts a cart's width apart, broken here and there, and in a wet season
   // mud and puddles in them now and then)
   const rutted = ways.filter((w) => w.ruts && !wayPaving(w) && !snowWays.includes(w) && (w.width ?? 1) >= 1.4);
   if (rutted.length) {
@@ -3113,7 +3113,7 @@ function buildingsPass(brush) {
       f.forEach((p, i) => { const j = (i + 1) % f.length; poly(k, [p, f[j], g2[j], g2[i]]); k.fill(); });
     }
   }, castNow().color, { blur: castNow().blur, alpha: castNow().alpha, box: boxAround(feet.map(({ b, bb }) => shadowBox(bb, shadowLen(b)))) });
-  // (contact shade (D3): soft dark around every building's walls, so where two stand close, in an alley or a court,
+  // (contact shade: soft dark around every building's walls, so where two stand close, in an alley or a court,
   // their shade meets and the ground between lies deeper in it)
   if (feet.length) soft((k) => { k.lineWidth = SHADE.around * pp; k.lineJoin = "round"; for (const { f } of feet) { poly(k, f); k.stroke(); } }, SHADE.color, { blur: SHADE.aroundBlur, alpha: SHADE.aroundAlpha, box: boxAround(feet.map((x) => x.bb), SHADE.around) });
   for (const { b, f } of feet) fill((k) => { poly(k, f); k.fill(); }, tex(floorRole(b), floorRole(b) === "floor.wood" ? Math.round(b.cx * 3 + b.cy) : 0, b.rot ?? 0));
@@ -3139,7 +3139,7 @@ function buildingsPass(brush) {
     if (b && role === floorRole(b)) continue;
     fill((k) => { poly(k, r.poly); k.fill(); }, tex(role, role === "floor.wood" ? woodV : 0, rot));
   }
-  // Daylight through the windows (D6): a soft warm patch on the floor inside each window of a building with a way in,
+  // Daylight through the windows: a soft warm patch on the floor inside each window of a building with a way in,
   // spreading as it comes in, by day only (at dawn and dusk fainter); on the floor of the room it lights, under the walls
   const dayK = { dawn: 0.55, dusk: 0.55, night: 0, dark: 0 }[L.time] ?? 1;
   if (dayK > 0) {
@@ -3162,7 +3162,7 @@ function buildingsPass(brush) {
   if (feet.length) {
     const outlines = (k, w) => { k.lineWidth = w * pp; k.lineJoin = "miter"; for (const { f } of feet) { poly(k, f); k.stroke(); } };
     soft((k) => outlines(k, 0.8), "rgb(10,12,18)", { blur: 0.25, alpha: 0.35, box: boxAround(feet.map((x) => x.bb), 0.4) });
-    // (a hard thin line where each wall meets the ground: D2's contact line)
+    // (a hard thin line where each wall meets the ground: the contact line)
     soft((k) => outlines(k, SHADE.contact * 2), SHADE.color, { blur: 0.02, alpha: SHADE.contactAlpha, box: boxAround(feet.map((x) => x.bb), 0.2) });
   }
   for (const { it, woodV } of interiors) {
@@ -3217,7 +3217,7 @@ function buildingsPass(brush) {
       }
     }
   }
-  // Door thresholds (B11): a sill across each door's gap in the wall, stone in a stone or timber-framed building's outer
+  // Door thresholds: a sill across each door's gap in the wall, stone in a stone or timber-framed building's outer
   // wall, a board in a wooden one's and between rooms, worn pale along its middle and edged in shade
   const sills = [
     ...shells.flatMap((sh) => sh.walls.filter((w) => w.type === "door").map((w) => ({ w, t: sh.thickness, stone: sh.material !== "wood" }))),
@@ -3507,14 +3507,14 @@ function gradePass(brush) {
     // (painted once over the whole tile when it reaches any edge, so corners aren't darkened twice)
     const near = [[-3, -3, MW + 3, GRADE + 1.5], [-3, MH - GRADE - 1.5, MW + 3, MH + 3], [-3, -3, GRADE + 1.5, MH + 3], [MW - GRADE - 1.5, -3, MW + 3, MH + 3]].some((box) => meets(box, 1));
     if (near) soft(frame, "rgb(12,18,28)", { blur: 1.1, alpha: 0.24, noise: noiseMask("battle-grade", 3, -0.2, 0.9) });
-    // (and out of doors its color falling away toward the edges, D13: a gray laid on in saturation, the same soft frame)
+    // (and out of doors its color falling away toward the edges: a gray laid on in saturation, the same soft frame)
     if (near && outdoors(L)) soft(frame, "rgb(128,128,128)", { blur: 1.1, alpha: SHADE.fade, op: "saturation" });
   }
   skyGrade(brush.g, brush.W, brush.H, L);
   progress(1, "Ground");
 }
 /**
- * D12: the whole picture graded by its light, out of doors: dawn and dusk warm; an overcast or rainy day grayer and a
+ * The whole picture graded by its light, out of doors: dawn and dusk warm; an overcast or rainy day grayer and a
  * little dimmer. On the ground's picture and on every overhead tile alike (paintOverhead), so a roof matches the
  * ground around it.
  */
@@ -3582,7 +3582,7 @@ function farmsAndDocksPass(brush) {
 }
 
 /**
- * An outdoor map's centerpiece hazard (a hazard region with a trap, L15), painted where it lies: quicksand a smooth
+ * An outdoor map's centerpiece hazard (a hazard region with a trap), painted where it lies: quicksand a smooth
  * pale crust with a dark wet rim, loose scree a spill of small stones, webs strands between the trees; a rotten
  * footbridge is the bridge as drawn.
  */
@@ -3610,7 +3610,7 @@ function hazardPass(brush) {
 }
 
 /**
- * A battle map's ways down (chunk 27), over the cliffs they're cut into: a cave's mouth as a dark notch in the cliff's
+ * A battle map's ways down, over the cliffs they're cut into: a cave's mouth as a dark notch in the cliff's
  * face, its rim of rock lit on the sun's side, rubble at its foot and trodden earth in front; a mine's adit a square-cut
  * notch framed in timber, its rails running out of it; with no cliff, the opening cut into a knoll of rock; a stair
  * down as steps darkening into the ground inside a broken curb, open at the top. In the way's own frame: u along the
@@ -3820,7 +3820,7 @@ function shipPass(brush) {
 }
 
 /**
- * 10a. Chunk 11: rain's wet ground and puddles, and a flood's water, over the ground and its ways, under the buildings
+ * 10a. Rain's wet ground and puddles, and a flood's water, over the ground and its ways, under the buildings
  * and what stands on the ground.
  */
 function wetPass(brush) {
@@ -3869,7 +3869,7 @@ function wetPass(brush) {
 }
 
 /**
- * 11a. Chunk 11: a ruin's or a burned building's floor, dusty and strewn; a fire's scorch over the ground around it and
+ * 11a. A ruin's or a burned building's floor, dusty and strewn; a fire's scorch over the ground around it and
  * over its walls; after the buildings, before what stands on the ground.
  */
 function ruinPass(brush) {
@@ -4000,7 +4000,7 @@ const millSails = (layout, parts) => { const ids = new Set(parts.map((b) => `${b
 const sailsSpan = (sl) => (PROP_SQUARES.sails ?? 2.4) * (sl.scale ?? 1);
 
 /**
- * D11: each house's roof a little its own within its quarter's material: by its group's id, a touch lighter or darker and a
+ * Each house's roof a little its own within its quarter's material: by its group's id, a touch lighter or darker and a
  * touch warmer or cooler (ROOF_TINT), laid over its own outline, so a row of one material doesn't read as one sheet.
  */
 export const ROOF_TINT = { light: 0.07, dark: 0.1, warm: 0.07, cool: 0.06 };
@@ -4039,7 +4039,7 @@ function roofArt(g, parts, { X, Y, pp, art, s, L, origin = [0, 0] }) {
     roofTint(g, b, X, Y, L);
   }
   g.restore();
-  // (a windmill's sails over its cap: no shadow, which would hang in the clear of the tile around them, D16)
+  // (a windmill's sails over its cap: no shadow, which would hang in the clear of the tile around them)
   for (const sl of millSails(L, parts)) {
     const im = art(propRole("sails", s), sl.variant ?? 0);
     if (!im) continue;

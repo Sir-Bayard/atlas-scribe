@@ -80,7 +80,7 @@ export async function quickDialog({ tab = "settlement", seed, fill = null, onTab
           return { ...settlementTab?.options(), name: name.value, seed: s.value, ...(follow ? { directions: fill.directions } : {}) };
         }
         battleTab?.flush();
-        // (a set of maps along a road, chunk 27B: its count, when the site can have one)
+        // (a set of maps along a road: its count, when the site can have one)
         const brief = briefFromForm(button.form, Number(button.form.elements.seed.value) || seed), count = Number(button.form.elements["b-set"]?.value) || 1;
         return { battle: brief, ...(count > 1 && SET_SITES.includes(brief.site) ? { set: count } : {}) };
       } },
@@ -196,12 +196,12 @@ export async function importDialog() {
   return text && text !== "cancel" ? text : null;
 }
 
-/** Whether to save over another plan's file. */
 /** Whether to save a set's plans over plans of the same names already saved. */
 export function confirmSetOver(name, n) {
-  return Dialog().confirm({ window: { title: "AtlasScribe: Save Over Plans" }, content: `<p>${n === 1 ? "A plan" : `${n} plans`} of the set ${esc(name)} ${n === 1 ? "is" : "are"} already saved (a set made before with the same seed). Make the set again, saving over ${n === 1 ? "it" : "them"} and making new scenes?</p>`, rejectClose: false });
+  return Dialog().confirm({ window: { title: "AtlasScribe: Save Over Plans" }, content: `<p>${n === 1 ? "A plan" : `${n} plans`} of the set ${esc(name)} ${n === 1 ? "is" : "are"} already saved (a set made before with the same seed). Make the set again, saving over ${n === 1 ? "it" : "them"} and making new scenes? The old set's scenes stay, but their links pass to the new ones.</p>`, rejectClose: false });
 }
 
+/** Whether to save over another plan's file. */
 export function confirmSaveOver(file) {
   return Dialog().confirm({ window: { title: "AtlasScribe: Save Over a Plan" }, content: `<p>A plan is already saved as ${esc(file)}. Save this one over it?</p>`, rejectClose: false });
 }
@@ -209,6 +209,24 @@ export function confirmSaveOver(file) {
 /** Whether to drop a plan's unsaved changes. */
 export function confirmDrop(name) {
   return Dialog().confirm({ window: { title: "AtlasScribe: Unsaved Changes" }, content: `<p>${esc(name)} has changes that aren't saved. Drop them?</p>`, rejectClose: false });
+}
+
+/**
+ * Before Make the Place Behind on a plan with unsaved changes: save it first (so the two maps can be linked), go on
+ * without it, or stay. Resolves to "save", "drop" or null.
+ */
+export async function confirmSaveFirst(name) {
+  const pick = await Dialog().wait({
+    window: { title: "AtlasScribe: Unsaved Changes" },
+    content: `<p>${esc(name)} has changes that aren't saved. The map behind it is linked to it only once it's saved. Save it first?</p>`,
+    buttons: [
+      { action: "save", label: "Save and Go On", icon: "fa-solid fa-floppy-disk", default: true },
+      { action: "drop", label: "Drop the Changes and Go On" },
+      { action: "cancel", label: "Cancel" },
+    ],
+    rejectClose: false,
+  });
+  return pick === "save" || pick === "drop" ? pick : null;
 }
 
 /** Whether to bring back a plan's unsaved changes, kept from before a reload or a crash. at: when they were made (ms). */

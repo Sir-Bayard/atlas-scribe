@@ -62,15 +62,17 @@ export function fillFarmstead({ area, r, free, addBuilding, items, ftPerSquare =
       continue;
     }
     if (!free(cx, cy, Math.max(b.len, b.dep) * 0.5, b.dep / 2)) {
+      // (at block level a farmstead's buildings are specks a few feet across on the map: one that won't fit goes unsaid)
+      if (u < 1) continue;
       notes.push({ level: "warning", id: area.id, message: `"${area.id}": its ${b.id.split("/")[1]} would sit on something already there, so it's left out.` });
       continue;
     }
     addBuilding({ shape, rot: b.rot, roof: b.roof, height: 20, ...(b.chimney === false ? { chimney: false } : {}) }, b.id, b.r);
   }
-  // Something in the yard, now and then, where it's clear
+  // Something in the yard, now and then, where it's clear (a farmstead given a form: one without keeps a bare yard)
   const yr = r.fork("yard"), what = yr.pick(["hay", "hay", "cart", "well", "trough", null]), spot = form === "court" ? [xm, y0 + 3.2 * u] : form === "pair" ? [xm + 1.3 * u, (y0 + y1) / 2 + 0.1 * u] : form === "row" ? [xm, y0 + 3.1 * u] : [x0 + 1.0 * u, y1 - 1.0 * u];
   const turn = Math.round(yr.range(0, 360)), variant = yr.int(8);
-  if (what) {
+  if (what && area.form) {
     const [px, py] = rot ? rotateAbout(spot, c, rot) : spot;
     const ft = { hay: 9, cart: 10, well: 6, trough: 7 }[what], size = ft / ftPerSquare;
     if (pointInPolygon([px, py], yard) && free(px, py, size * 0.6, size * 0.4)) items.push({ kind: "prop", id: `${area.id}/${what}`, from: area.id, class: what, x: px, y: py, rot: turn, variant, scale: size / (PROP_SQUARES[what] ?? 0.45) });

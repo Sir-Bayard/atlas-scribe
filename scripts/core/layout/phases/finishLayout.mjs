@@ -29,7 +29,7 @@ export function finishLayout(ctx) {
   // style draws (a camp's or a fair's), and torches, lamp posts and fire pits aren't drawn
   const lit = items.filter((i) => i.kind === "prop" && LIGHT_PROPS.includes(i.class) && (battle || (i.class !== "campfire" && i.class !== "brazier")));
   if (battle) {
-    // (its ways down, chunk 27: each laid on the cliff it's cut into, scatter and trees cleared from in front of it)
+    // (its ways down: each laid on the cliff it's cut into, scatter and trees cleared from in front of it)
     items.push(...waysDown(plan, items, notes));
     items.push(...lightsOf(items, plan.seed, { size: plan.size?.squares }));
     items.push(...mistOf(items, plan.seed, { fog: plan.output?.scene?.weather === "fog" }));
@@ -55,7 +55,7 @@ export function finishLayout(ctx) {
   // A battle map read as an encounter: where a walker and a Large creature can go, and its notes
   // (a battle map's trees each with a trunk: painted at the crown's foot, a wall on the scene)
   if (battle) for (const t of items) if (t.kind === "tree") t.trunk = trunkOf(t);
-  // (and its worn paths, from doors and fires to the road: B6)
+  // (and its worn paths, from doors and fires to the road)
   if (battle && !items.some((i) => i.kind === "rock")) items.push(...wornPaths(items, W, H));
   // (a battle map in another state: ruined, burned, flooded, market day or quiet; what stands on its ground changed,
   // the ground, its worn paths, the footprints and the trees kept, so it lines up with the map intact; its lights put
@@ -106,7 +106,7 @@ export function finishLayout(ctx) {
 const KNOLL = 1.4, SNAP = 2;
 
 /**
- * A battle map's ways down (entrance features, chunk 27) as items: { kind: "entrance", id, from, class, name, at, rot,
+ * A battle map's ways down (entrance features) as items: { kind: "entrance", id, from, class, name, at, rot,
  * width, depth, length, knoll }. A cave's mouth or an adit within SNAP of a cliff's edge is laid on it, facing its low
  * ground (an edge runs with its high side on its left), depth the face's reach; else in a knoll of rock behind it.
  * A stair's at is its middle, length 3 along the way it faces. Trees, scatter and props on it or in front of it go.
@@ -146,7 +146,8 @@ function waysDown(plan, items, notes) {
       // (a log by its length, a tree by its crown)
       if (near(p, i.kind === "tree" ? 0.6 : i.class === "log" ? 1.6 : 0.3)) items.splice(k, 1);
     }
-    if (knoll && cls !== "stair") notes.push({ level: "info", id: f.id, message: `${it.name} has no cliff by it, so it's cut into a knoll of rock.` });
+    // (Quick Start's own way down: its brief says so already)
+    if (knoll && cls !== "stair" && !(plan.brief && f.id === "way-down")) notes.push({ level: "info", id: f.id, message: `${it.name} has no cliff by it, so it's cut into a knoll of rock.` });
   }
   return out;
 }

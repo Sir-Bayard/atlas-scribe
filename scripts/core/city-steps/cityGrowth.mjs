@@ -81,7 +81,7 @@ export function cityGrowth(ctx) {
 
   // The area its people need: the land its wall was laid out to hold (a headland's tip and a city under a cliff
   // leaving room behind them)
-  const landWas = difference([ring0], ctx.wet).reduce((s, q) => s + area(q), 0);
+  const landWas = Math.abs(difference([ring0], ctx.wet).reduce((s, q) => s + signedArea(q), 0));
   const want = Math.max(R * R, landWas * (ctx.headland ? 0.85 : ctx.beyond ? 0.9 : 1));
 
   // The city as it grew from its site

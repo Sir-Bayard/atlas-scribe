@@ -41,8 +41,8 @@ export const TRAP_COUNTS = { none: 0, few: 0, some: 2, many: 5 };
 const NO_TRAP = new Set(["entrance", "arrival", "descent"]);
 /** Rooms a party must be able to reach without crossing a trap on the floor: the goal (a level's stair down), its key, a lair. */
 const MUST = new Set(["goal", "key", "lair"]);
-/** Rooms whose doors can seal: side rooms, a key's room, the guards' (never a hall on the way, which would shut it). */
-const SEALABLE = new Set(["shrine", "store", "cells", "quarters", "key", "guard"]);
+/** Rooms whose doors can seal: side rooms and a key's room (never a room on the way, the guards' among them, which would shut it). */
+const SEALABLE = new Set(["shrine", "store", "cells", "quarters", "key"]);
 /** What a room is for, by its role or, on a level, its arrival or stair down. */
 const roleOf = (q) => q.as ?? q.role;
 
@@ -55,7 +55,8 @@ const roleOf = (q) => q.as ?? q.role;
 export function placeTraps(laid, r, { amount = "few", tells = "faint", avoid = [], doorIds = new Map(), say = true } = {}) {
   const out = { traps: [], tells: [], roomNotes: {}, notes: [] };
   if (amount === "none" || !laid?.rooms?.length) return out;
-  const wide = laid.corridors[0]?.wide ?? 1;
+  // (a passage's width across: a maze's cells are single squares, its passages one or two wide)
+  const wide = laid.corridors[0]?.span ?? laid.corridors[0]?.wide ?? 1;
   const roomOf = new Map(laid.rooms.map((q) => [q.id, q]));
   const sqIn = (q) => { const s = []; for (let y = q.rect[1]; y < q.rect[3]; y++) for (let x = q.rect[0]; x < q.rect[2]; x++) if (pointInPolygon([x + 0.5, y + 0.5], q.poly)) s.push([x, y]); return s; };
   // The floor, square by square, and which room each of a room's squares is in
@@ -163,7 +164,9 @@ export function placeTraps(laid, r, { amount = "few", tells = "faint", avoid = [
       for (const [dx, dy] of r.chance(0.5) ? [[1, 0], [0, 1]] : [[0, 1], [1, 0]]) {
         const sq = [];
         for (let i = 0; i < len; i++) for (let j = 0; j < wide; j++) sq.push(dx ? [x + i, y + j] : [x + j, y + i]);
-        if (sq.every(([a, b]) => floor.get(`${a},${b}`) === null && !taken.has(`${a},${b}`)) && reachAll(new Set(sq.map((s) => `${s}`)))) return { sq, dx, dy, x, y };
+        // (a passage wider than one square: the run spans it, wall on either side, never lying along it)
+        const spans = wide < 2 || [...Array(len).keys()].every((i) => [-1, wide].every((j) => !floor.has(dx ? `${x + i},${y + j}` : `${x + j},${y + i}`)));
+        if (spans && sq.every(([a, b]) => floor.get(`${a},${b}`) === null && !taken.has(`${a},${b}`)) && reachAll(new Set(sq.map((s) => `${s}`)))) return { sq, dx, dy, x, y };
       }
     }
     return null;

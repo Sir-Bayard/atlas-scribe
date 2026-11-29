@@ -1,5 +1,5 @@
 /**
- * A finished battle plan turned or mirrored as a whole: one of the eight ways a rectangle can lie (B2). k: 0 to 7, its
+ * A finished battle plan turned or mirrored as a whole: one of the eight ways a rectangle can lie. k: 0 to 7, its
  * quarter turns clockwise (k mod 4) after a mirror left to right (k of 4 or more). A quarter turn swaps the map's sides,
  * so a wide map comes out tall. Pure: the plan is copied, not changed.
  *

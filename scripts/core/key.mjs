@@ -1,5 +1,5 @@
 /**
- * A designed dungeon's GM key (F9, M4): its rooms numbered in the order a party walking in from the entrance reaches
+ * A designed dungeon's GM key: its rooms numbered in the order a party walking in from the entrance reaches
  * them, level by level (one count through the whole dungeon), with what each room is; its traps, secret doors, locks
  * and keys, set pieces, how its levels join, and where a big creature can't go. From a battle layout; null for one
  * with no designed dungeon. Squares are the layout's. Pure.
@@ -8,7 +8,7 @@
 import { pointInPolygon } from "./geom.mjs";
 
 /**
- * The key: { floors: [{ floor, name, rooms: [{ n, id, name, note, at, poly }], traps, secrets, locks, levers, stairs }],
+ * The key: { floors: [{ floor, name, rooms: [{ n, id, name, note, at, poly }], traps, secrets, shifts, locks, levers, stairs }],
  * numbers: Map(pin id -> n), routes: [lines], count }. A level's name is Level 1 and down.
  */
 export function dungeonKey(L) {
@@ -79,6 +79,11 @@ export function dungeonKey(L) {
         const text = from && to?.room ? `between ${Math.min(from.n, to.room.n)} and ${Math.max(from.n, to.room.n)}${a && b ? "" : ", by a hidden passage"}` : from && to?.passage ? `from ${from.n} to a passage by ${to.passage.n}` : from ? `from ${from.n} to a hidden way` : "on a hidden way";
         return { at: [(d.a[0] + d.b[0]) / 2, (d.a[1] + d.b[1]) / 2], a: d.a, b: d.b, text };
       });
+      // (a maze's shifting doors, by group: A shut when the scene is made, B open)
+      const shifts = doors.filter((d) => d.shift).map((d) => {
+        const at = [(d.a[0] + d.b[0]) / 2, (d.a[1] + d.b[1]) / 2];
+        return { at, a: d.a, b: d.b, group: d.shift, text: `Group ${d.shift} (${d.shift === "A" ? "shut" : "open"} at first), ${where(at)}` };
+      }).sort((x, y) => x.group.localeCompare(y.group));
       const levers = L.items.filter((l) => l.kind === "lever" && on(l));
       const leverRoom = new Map(levers.map((l) => [l.id, roomAt(l.at)]));
       const locks = doors.filter((d) => d.locked && !d.shift).map((d) => {
@@ -88,7 +93,7 @@ export function dungeonKey(L) {
       });
       const stairs = L.items.filter((s) => s.kind === "stairs" && Array.isArray(s.box) && (s.floors ?? []).includes(fl) && s.floors.includes(fl - 1)).map((s) => ({ at: center(s.box), box: s.box, from: roomAt(center(s.box)), down: fl - 1 }));
       const drops = L.items.filter((t) => t.kind === "trap" && on(t) && t.to?.down != null).map((t) => ({ at: center(t.poly), from: roomAt(center(t.poly)), down: t.to.down }));
-      out.push({ floor: fl, area, name: `${areas.length > 1 ? `${String(area ?? "Dungeon").replace(/^./, (c) => c.toUpperCase())}, ` : ""}Level ${1 - fl}`, rooms, traps, secrets, locks, levers: levers.map((l) => ({ at: l.at, a: l.a, b: l.b, room: leverRoom.get(l.id)?.n ?? null })), stairs, drops });
+      out.push({ floor: fl, area, name: `${areas.length > 1 ? `${String(area ?? "Dungeon").replace(/^./, (c) => c.toUpperCase())}, ` : ""}Level ${1 - fl}`, rooms, traps, secrets, shifts, locks, levers: levers.map((l) => ({ at: l.at, a: l.a, b: l.b, room: leverRoom.get(l.id)?.n ?? null })), stairs, drops });
     }
     // (where each level's stairs and pits come down: the room on the level below)
     for (let k = start; k < out.length - 1; k++) {
@@ -109,6 +114,7 @@ export function keyHtml(key, esc = (t) => String(t ?? "")) {
     parts.push(`<ol start="${f.rooms[0]?.n ?? 1}">${f.rooms.map((q) => li(`<strong>${esc(q.name)}.</strong> ${esc(q.note)}`)).join("")}</ol>`);
     if (f.traps.length) parts.push(`<h3>Traps</h3><ul>${f.traps.map((t) => li(`<strong>${esc(t.name)}</strong> ${esc(t.where)}: ${esc(t.note)}`)).join("")}</ul>`);
     if (f.secrets.length) parts.push(`<h3>Secret Doors</h3><ul>${f.secrets.map((s) => li(`A secret door ${esc(s.text)}.`)).join("")}</ul>`);
+    if (f.shifts?.length) parts.push(`<h3>Shifting Doors</h3><ul>${f.shifts.map((s) => li(`${esc(s.text)}.`)).join("")}</ul>`);
     if (f.locks.length || f.levers.length) parts.push(`<h3>Locks and Levers</h3><ul>${[...f.locks.map((l) => li(esc(l.text))), ...f.levers.map((l) => li(`A lever${l.room ? ` in ${l.room}` : ""}.`))].join("")}</ul>`);
     const down = [...f.stairs.map((s) => `Stairs${s.from ? ` in ${s.from.n}` : ""} go down to ${s.to ? `${s.to.n} on ` : ""}Level ${1 - s.down}.`), ...f.drops.map((d) => `A pit${d.from ? ` in ${d.from.n}` : ""} drops to ${d.to ? d.to.n : "a passage"} on Level ${1 - d.down}.`)];
     if (down.length) parts.push(`<h3>Down</h3><ul>${down.map((t) => li(esc(t))).join("")}</ul>`);

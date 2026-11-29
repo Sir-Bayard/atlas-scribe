@@ -22,7 +22,7 @@ export function shoreSide(ctx) {
   const along = (p) => (p[0] - C[0]) * N[0] + (p[1] - C[1]) * N[1];
   // (the shore a few squares past the houses on that side, leaving the sea or lake room on the map)
   const reach = Math.max(...cluster.flat().map(along));
-  // (a place scaled by its people keeps its sea in proportion: chunk 12)
+  // (a place scaled by its people keeps its sea in proportion)
   const room = toEdge(C, N, W, H) - (SEA_ROOM[choices.size] ?? 12) * (ctx.k ?? 1);
   const d = Math.min(reach + sr.range(3.5, 6), room);
   const span = Math.hypot(W, H);

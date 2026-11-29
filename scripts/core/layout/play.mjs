@@ -1,5 +1,5 @@
 /**
- * A battle map read as an encounter (B3, M4): which squares a walker can reach from the main ground, and which a
+ * A battle map read as an encounter: which squares a walker can reach from the main ground, and which a
  * creature two squares wide (Large) can, as the scene plays. Squares are open unless they're deep water (the deep
  * water the scene's regions lay, on whole squares as they're laid), solid rock underground, or a closed building's
  * inside (a castle's curtain and towers, a house the map's edge cuts); a step between two squares is stopped by what
@@ -84,7 +84,7 @@ export function walkGrid(items, size) {
     if (x + 1 < W) right[y * W + x] = stopped(x, y, x + 1, y) ? 1 : 0;
     if (y + 1 < H) down[y * W + x] = stopped(x, y, x, y + 1) ? 1 : 0;
   }
-  return { W, H, open, right, down };
+  return { W, H, open, right, down, deep };
 }
 
 /** Connected parts of a grid of cells: comp (a part's number per cell, -1 where closed) and each part's cells. */
@@ -102,7 +102,7 @@ function parts(n, ok, steps) {
 
 /** The play check of a battle layout (see the file's head). plan: for names and sheer heights. */
 export function playOf(items, size, plan) {
-  const G = walkGrid(items, size), { W, H, open, right, down } = G;
+  const G = walkGrid(items, size), { W, H, open, right, down, deep } = G;
   // (a walker: four ways from each open square)
   const walk = parts(W * H, (s) => open[s] === 1, (c) => {
     const x = c % W, y = (c - x) / W, out = [];
@@ -165,17 +165,25 @@ export function playOf(items, size, plan) {
     if (mainOn) return { kind: "below", what: mainOn.from, label: `the ground below ${nameOf(mainOn.from)}` };
     // (ground by where it lies on the map, the top north: "the ground in the north-west", "the ground in the middle")
     const ns = ["north", "", "south"][Math.min(2, Math.floor((mid[1] / H) * 3))], ew = ["west", "", "east"][Math.min(2, Math.floor((mid[0] / W) * 3))];
-    return { kind: "ground", what: null, label: `the ground in the ${[ns, ew].filter(Boolean).join("-") || "middle"}` };
+    // (a ring of ground, a moat's berm say, whose middle lies off it: around what it rings)
+    const ring = !cells.some((s) => { const p = at(s); return Math.hypot(p[0] - mid[0], p[1] - mid[1]) < 2; });
+    const where = [ns, ew].filter(Boolean).join("-") || "middle";
+    return { kind: "ground", what: null, label: ring ? `the ground ringing the ${where === "middle" ? "middle of the map" : `map's ${where}`}` : `the ground in the ${where}` };
   };
   const notes = [];
-  const cut = walk.list.filter((l) => l !== main && l.length >= PLAY.least).map(placeOf).filter((p) => !(["top", "bottom", "below"].includes(p.kind) && (byId.get(p.what)?.sheer || p.sheer)));
+  // (a piece with deep water beside it: one a creature swims to, a flood's or a pond's, said as that)
+  // (deep water across no wall: a sealed room beside a flood isn't swum to)
+  const wet = (cells) => cells.some((s) => { const x = s % W; return (x + 1 < W && !right[s] && deep.has(s + 1)) || (x > 0 && !right[s - 1] && deep.has(s - 1)) || (!down[s] && deep.has(s + W)) || (s >= W && !down[s - W] && deep.has(s - W)); });
+  const cut = walk.list.filter((l) => l !== main && l.length >= PLAY.least).map((l) => ({ ...placeOf(l), wet: wet(l) })).filter((p) => !(["top", "bottom", "below"].includes(p.kind) && (byId.get(p.what)?.sheer || p.sheer)));
   const seen = new Set(), unique = (ps) => ps.filter((p) => { const k = `${p.kind}:${p.what ?? p.label}`; if (seen.has(k)) return false; seen.add(k); return true; });
   for (const p of unique(cut).slice(0, PLAY.list)) {
     const sh = shells.find((b) => b.from === p.what);
     // (a building a cliff's edge runs through can't be walked into from one side: said as that)
     const split = sh && edgesOf.some((e) => e.path.some((q, k) => k && sh.ring.some((r, j) => segCross(e.path[k - 1], q, sh.ring[j], sh.ring[(j + 1) % sh.ring.length]))));
     const what = nameOf(p.what, sh?.use ?? "building");
+    const Label = p.label.replace(/^./, (c) => c.toUpperCase());
     notes.push({ level: "info", id: p.what, message:
+      p.wet ? `${Label} can be reached only by swimming: deep water closes it off.` :
       p.kind === "top" ? `The top of ${nameOf(p.what)} can't be reached on foot: no slope or ramp leads up to it. Give its edge a slope stretch, or mark it sheer.` :
       p.kind === "bottom" ? `The bottom of ${nameOf(p.what)} can't be reached on foot: no slope or ramp leads down into it. Give its edge a slope stretch, or mark it sheer.` :
       p.kind === "below" ? `The ground below ${nameOf(p.what)} can't be reached on foot from its top: no slope or ramp leads down. Give its edge a slope stretch, or mark it sheer.` :
@@ -195,7 +203,7 @@ export function playOf(items, size, plan) {
   seen.clear();
   const missed = unique(miss.map(placeOf));
   // (most of the map shut to it, as a dungeon's passages a square wide: said once; else each place, names said once)
-  if (largeShare < 0.5) notes.push({ level: "info", id: null, message: `A Large creature (two squares wide) can't get through most of the map: its doors and passages are one square wide.` });
+  if (largeShare < 0.5) notes.push({ level: "info", id: null, message: deep.size > total * 0.25 ? `A Large creature (two squares wide) can't walk through most of the map: deep water cuts it into pieces, and it swims between them.` : `A Large creature (two squares wide) can't get through most of the map: its doors and passages are one square wide.` });
   else if (missed.length) {
     const labels = [...new Set(missed.map((p) => p.label))], named = labels.slice(0, PLAY.list);
     const more = labels.length > PLAY.list ? ` and ${labels.length - PLAY.list} more ${labels.length - PLAY.list === 1 ? "place" : "places"}` : "";

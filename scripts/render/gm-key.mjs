@@ -1,6 +1,6 @@
 /**
- * A designed dungeon's GM reference picture (M2, F11, L11): each level drawn in the sketch's plain colors, its rooms
- * numbered as the key numbers them (core/key.mjs), its traps in red, secret doors in magenta, locked doors in orange,
+ * A designed dungeon's GM reference picture: each level drawn in the sketch's plain colors, its rooms
+ * numbered as the key numbers them (core/key.mjs), its traps in red, secret doors in magenta, shifting doors in purple, locked doors in orange,
  * levers in teal, stairs and pits in blue; the levels side by side on one sheet with a line from each stair or pit to
  * where it comes down, and under them a side view of the levels and what joins them. Never the scene's picture: it
  * goes in the GM's journal. Squares are the layout's.
@@ -20,8 +20,8 @@ export function paintKey(L, key, make, { side = KEY_PICTURE.side } = {}) {
   const [W, H] = L.size.squares, n = key.floors.length;
   const cols = n <= 3 ? n : 2, rows = Math.ceil(n / cols);
   const { head, gap } = KEY_PICTURE;
-  const pp = Math.max(4, Math.min(KEY_PICTURE.pp, Math.floor((side - gap * (cols + 1)) / (cols * W)), Math.floor((side - gap * (rows + 1) - head * rows) / (rows * H))));
   const sideH = n > 1 ? 50 + 46 * n : 0, arcs = n > 1 ? 70 : 0;
+  const pp = Math.max(4, Math.min(KEY_PICTURE.pp, Math.floor((side - gap * (cols + 1)) / (cols * W)), Math.floor((side - arcs - sideH - gap * (rows + 1) - head * rows) / (rows * H))));
   const width = Math.round(gap * (cols + 1) + cols * W * pp), height = Math.round(arcs + gap * (rows + 1) + rows * (H * pp + head) + sideH);
   const canvas = make(width, height), g = canvas.getContext("2d");
   g.fillStyle = "rgb(246,242,232)"; g.fillRect(0, 0, width, height);
@@ -34,13 +34,14 @@ export function paintKey(L, key, make, { side = KEY_PICTURE.side } = {}) {
     const X = (x) => x * pp, Y = (y) => y * pp;
     const line = (a, b, color, w) => { g.strokeStyle = color; g.lineWidth = Math.max(2, w * pp); g.lineCap = "butt"; g.beginPath(); g.moveTo(X(a[0]), Y(a[1])); g.lineTo(X(b[0]), Y(b[1])); g.stroke(); };
     const tag = (at, text, fill, ink = "#fff") => { const r = Math.max(8, 0.42 * pp) * (text.length > 2 ? 1.3 : 1); g.fillStyle = fill; g.beginPath(); g.arc(X(at[0]), Y(at[1]), r, 0, 2 * Math.PI); g.fill(); g.fillStyle = ink; g.font = font(r * (text.length > 2 ? 0.95 : 1.15)); g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(text, X(at[0]), Y(at[1]) + 1); };
-    // (traps: a red wash and outline, a T; secret doors magenta, an S; locked doors orange; levers teal)
+    // (traps: a red wash and outline, a T; secret doors magenta, an S; shifting doors purple, A or B; locked doors orange; levers teal)
     for (const t of f.traps) {
       g.fillStyle = "rgba(200,30,30,0.28)"; g.strokeStyle = "rgb(190,20,20)"; g.lineWidth = Math.max(2, 0.08 * pp);
       g.beginPath(); t.poly.forEach(([x, y], i) => (i ? g.lineTo(X(x), Y(y)) : g.moveTo(X(x), Y(y)))); g.closePath(); g.fill(); g.stroke();
       tag(t.at, t.trap === "portal" || t.trap === "teleport" ? "P" : "T", "rgb(190,20,20)");
     }
     for (const s of f.secrets) { line(s.a, s.b, "rgb(200,0,180)", 0.3); tag([s.at[0], s.at[1]], "S", "rgb(200,0,180)"); }
+    for (const s of f.shifts ?? []) { line(s.a, s.b, "rgb(110,60,170)", 0.3); tag([s.at[0], s.at[1]], s.group, "rgb(110,60,170)"); }
     for (const l of f.locks) line(l.a, l.b, "rgb(230,120,0)", 0.3);
     for (const l of f.levers) { line(l.a, l.b, "rgb(0,140,140)", 0.25); tag([l.at[0], l.at[1]], "L", "rgb(0,140,140)"); }
     // (a stair or pit: v, and where it comes down when that's on another row of the sheet)
