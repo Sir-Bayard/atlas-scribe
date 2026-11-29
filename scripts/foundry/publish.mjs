@@ -5,6 +5,8 @@
  * follows the game system's rules through its adapter (rules.mjs).
  */
 import { linkFlags, linkScene, pruneLinks } from "./links.mjs";
+import { soundChoices, soundData } from "./sounds.mjs";
+import { SOUND_NAMES } from "../core/sounds.mjs";
 import { upload, freeName } from "./files.mjs";
 import { LABEL_SIZES, isObj } from "../core/plan.mjs";
 import { labelsOf, useLabelsOf } from "../core/labels.mjs";
@@ -486,6 +488,26 @@ export async function publish({ plan, image, width, height, folder, layout = nul
     try { stories = await storyNotes(layout, sceneById(sceneId), plan, levelOf?.get(0) ?? null, levelOf, { numbers, extra, keep }); } catch (e) { warnings.push(`The stories' pins couldn't all be placed (${e.message}); their lines are in the map's notes.`); }
   }
 
+  // Its sounds (chunk 27C): on a battle map, from the GM's sound folders as they are now, where the map's water, fires,
+  // inns and the rest are; the old ones out whenever the map is laid out again (all of them when no folder is set now,
+  // or the map is no longer a battle map)
+  let sounds = 0;
+  if (layout) try {
+    const sc = sceneById(sceneId), old = sc.sounds.filter((d) => isObj(d.flags?.[MOD]) && d.flags[MOD].kind === "sound").map((d) => d.id);
+    const ch = battle ? await soundChoices({ fresh: true }) : null, any = ch && (ch.folders.length || Object.values(ch.files).some((l) => l.length));
+    if (any) {
+      const { sceneX, sceneY } = sc.dimensions;
+      const { data, missing } = soundData(layout, plan, ch.files, { sceneX, sceneY, pps: plan.output.pxPerSquare, ft: plan.size.ftPerSquare ?? 5, levelOf, floorFt: FLOOR_FT, off: ch.off });
+      if (data.length) await createAll(sceneId, "AmbientSound", tagAll(data));
+      sounds = data.length;
+      const names = missing.map((k) => SOUND_NAMES[k] ?? k), list = names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0];
+      if (missing.length) warnings.push(`No sound file fits ${list}, so ${missing.length === 1 ? "it isn't" : "they aren't"} placed: in the Art window's Sounds tab, choose a file for ${missing.length === 1 ? "it" : "each"} or turn ${missing.length === 1 ? "it" : "them"} off, or add a folder holding one.`);
+      for (const e of ch.errors.slice(0, 2)) warnings.push(`A sound folder: ${e}.`);
+      if (ch.cut) warnings.push("Your sound folders hold too many files: only part of them was read for the map's sounds.");
+    }
+    if (old.length) await sceneById(sceneId).deleteEmbeddedDocuments("AmbientSound", old);
+  } catch (e) { warnings.push(`The map's sounds couldn't all be placed (${e.message}).`); }
+
   // Its links (chunk 27): where its ways through are and what it was made from kept on the scene, then a pin (and a
   // way through) each end of every link to a scene it was made from or that was made from it
   let links = 0;
@@ -503,7 +525,7 @@ export async function publish({ plan, image, width, height, folder, layout = nul
   } catch (e) { warnings.push(`The map's links to other scenes couldn't all be made (${e.message}).`); }
 
   onProgress(1, "Published");
-  return { sceneId, links, created, backup, thumb, labels: labels.length, title, notables, parts, overheads, layers, furniture, props, animals, mist, walls, roofs, heights, lights, stairs, zones, traps, stories, levels: levelOf ? levelOf.size : 1, rules: R.id, ruled, warnings };
+  return { sceneId, links, sounds, created, backup, thumb, labels: labels.length, title, notables, parts, overheads, layers, furniture, props, animals, mist, walls, roofs, heights, lights, stairs, zones, traps, stories, levels: levelOf ? levelOf.size : 1, rules: R.id, ruled, warnings };
 }
 
 /**

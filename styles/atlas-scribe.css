@@ -768,6 +768,13 @@
 .atlas-scribe .as-af-source { flex: 0 0 3.5rem; opacity: 0.8; }
 .atlas-scribe .as-af-info { margin-left: 3.8rem; font-size: 0.85em; opacity: 0.8; }
 .atlas-scribe .as-af-info .as-bad { color: var(--color-level-error, #c33); }
+.atlas-scribe .as-af-path { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.atlas-scribe .as-snd-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.5rem; }
+.atlas-scribe .as-snd-row { display: flex; align-items: flex-start; gap: 0.5rem; }
+.atlas-scribe .as-snd-row > div:first-child { flex: 1; }
+.atlas-scribe .as-snd-row .as-af-info { margin-left: 0; }
+.atlas-scribe .as-snd-buttons { display: flex; gap: 0.25rem; }
+.atlas-scribe .as-snd-buttons button { flex: 0 0 2rem; }
 .atlas-scribe .as-af-none { opacity: 0.7; }
 .atlas-scribe .as-af-buttons { display: flex; gap: 0.4rem; }
 .atlas-scribe .as-af-buttons .as-af-save { margin-left: auto; flex: 0 0 auto; }

@@ -11,6 +11,8 @@ import { rememberWindow } from "../kit/window-memory.mjs";
 import { keyboardWindow } from "../kit/keyboard.mjs";
 import { singleWindow } from "../kit/single-window.mjs";
 import { titleCase } from "../core/titles.mjs";
+import { soundChoices, storedSoundFolders, storedSoundKinds, forgetSounds } from "./sounds.mjs";
+import { SOUND_KINDS, SOUND_NAMES, decodedPath } from "../core/sounds.mjs";
 
 /** Folder and rule edits left unsaved when the Art window was closed, given back when it opens again. */
 let kept = null;
@@ -93,6 +95,12 @@ export class ArtBrowser extends Base {
       asSaveRules: ArtBrowser.#onSaveRules,
       asReread: ArtBrowser.#onReread,
       asReloadEdits: ArtBrowser.#onReloadEdits,
+      asSoundAdd: ArtBrowser.#onSoundAdd,
+      asSoundRemove: ArtBrowser.#onSoundRemove,
+      asSoundPick: ArtBrowser.#onSoundPick,
+      asSoundClear: ArtBrowser.#onSoundClear,
+      asSoundOff: ArtBrowser.#onSoundOff,
+      asSoundListen: ArtBrowser.#onSoundListen,
     },
   };
 
@@ -135,8 +143,12 @@ export class ArtBrowser extends Base {
       // (a tab with unsaved edits keeps them, with a note offering the saved ones instead; art chosen by hand is saved
       // as it's chosen, so there's nothing there to lose)
       const heard = (setting, change, options, userId) => {
-        const m = String(setting.key ?? "").match(/^atlas-scribe\.art(Folders|Roles|Rules)$/);
-        if (userId === game.user.id || !m) return;
+        const key = String(setting.key ?? "");
+        if (userId === game.user.id) return;
+        // (another GM's sound folders or chosen sounds: the Sounds tab read again)
+        if (/^atlas-scribe\.sound(Folders|Kinds)$/.test(key)) { if (this.#sounds) this.#readSounds(); return; }
+        const m = key.match(/^atlas-scribe\.art(Folders|Roles|Rules)$/);
+        if (!m) return;
         const tab = m[1] === "Folders" ? "folders" : m[1] === "Rules" ? "rules" : null;
         if (tab && this.dirty?.[tab]) this.#elsewhere.add(tab);
         else if (tab) this.#loadEdits(tab);
@@ -219,10 +231,11 @@ export class ArtBrowser extends Base {
       const mark = dirty[id] ? ` <span class="as-dirty" aria-label="(not saved)" data-tooltip-text="Not saved">\u25CF</span>` : "";
       return `<button type="button" role="tab" id="as-art-tab-${id}" aria-selected="${on}" aria-controls="as-art-panel" class="${on ? "active" : ""}" data-action="asTab" data-tab="${id}" ${on ? "data-focus-home" : ""}>${label}${mark}</button>`;
     };
-    const body = this.#tab === "folders" ? this.#foldersHTML() : this.#tab === "rules" ? this.#rulesHTML() : this.#artHTML();
+    const busy = this.#tab === "sounds" ? this.#soundsReading : this.#reading;
+    const body = this.#tab === "folders" ? this.#foldersHTML() : this.#tab === "rules" ? this.#rulesHTML() : this.#tab === "sounds" ? this.#soundsHTML() : this.#artHTML();
     const elsewhere = this.#elsewhere.has(this.#tab) ? `<p class="as-art-elsewhere" role="status">Another GM saved art settings. <button type="button" data-action="asReloadEdits">Use Theirs</button></p>` : "";
-    return `<nav class="as-art-tabs" role="tablist" aria-label="Art">${tab("folders", "Folders")}${tab("art", "Art")}${tab("rules", "Rules")}
-        <button type="button" class="as-art-reread" data-action="asReread" ${this.#reading ? "disabled" : ""} data-tooltip-text="Read the folders again" aria-label="Read the Folders Again"><i class="fa-solid fa-rotate${this.#reading ? " fa-spin" : ""}" aria-hidden="true"></i></button></nav>
+    return `<nav class="as-art-tabs" role="tablist" aria-label="Art">${tab("folders", "Folders")}${tab("art", "Art")}${tab("rules", "Rules")}${tab("sounds", "Sounds")}
+        <button type="button" class="as-art-reread" data-action="asReread" ${busy ? "disabled" : ""} data-tooltip-text="Read the folders again" aria-label="Read the Folders Again"><i class="fa-solid fa-rotate${busy ? " fa-spin" : ""}" aria-hidden="true"></i></button></nav>
       <section class="as-art-body" id="as-art-panel" role="tabpanel" aria-labelledby="as-art-tab-${this.#tab}" data-keep-scroll="art-body">${elsewhere}${body}</section>`;
   }
 
@@ -347,7 +360,123 @@ export class ArtBrowser extends Base {
 
   static #onTab(event, target) {
     this.#tab = target.dataset.tab;
+    if (this.#tab === "sounds" && !this.#sounds) this.#readSounds();
     this.render();
+  }
+
+  // The Sounds tab (chunk 27C): the GM's sound folders, and what each kind of sound plays; saved as it's changed
+  /** What the Sounds tab shows (soundChoices), null until read; whether it's being read. */
+  #sounds = null;
+  #soundsReading = false;
+  /** Which read of the sound folders is the latest (an earlier one finishing late is set aside). */
+  #soundsRead = 0;
+  /** Reads the sound folders (again) and redraws. */
+  async #readSounds() {
+    const n = ++this.#soundsRead;
+    this.#soundsReading = true;
+    if (this.rendered) this.render();
+    let got;
+    try { got = await soundChoices(); } catch (e) { got = { files: {}, off: [], errors: [String(e?.message ?? e)], folders: storedSoundFolders() }; }
+    if (n !== this.#soundsRead) return;
+    this.#sounds = got;
+    this.#soundsReading = false;
+    if (this.rendered) this.render();
+  }
+  /** The sound playing from Listen, stopped when another starts. */
+  #listening = null;
+
+  /** The Sounds tab's body. */
+  #soundsHTML() {
+    const s = this.#sounds, hand = storedSoundKinds(), folders = storedSoundFolders();
+    const name = (p) => decodedPath(String(p).split("?")[0]).split("/").pop();
+    const rows = folders.map((f, i) => `<li><div class="as-af-row"><span class="as-af-source">${esc(f.source === "data" ? "Data" : f.source)}</span><span class="as-af-path">${esc(f.path || "(the top)")}</span>
+        <button type="button" data-action="asSoundRemove" data-key="${esc(folderKey(f))}" data-tooltip-text="Remove" aria-label="Remove"><i class="fa-solid fa-trash"></i></button></div></li>`).join("");
+    const kinds = Object.entries(SOUND_KINDS).map(([k, what]) => {
+      const files = s?.files?.[k] ?? [], off = Array.isArray(hand[k]) && !hand[k].length, mine = (hand[k] ?? []).length > 0;
+      const info = this.#soundsReading && !s ? "Reading..." : off ? "Turned off: none is placed" : mine ? `Chosen: ${esc(name(hand[k][0]))}` : files.length ? `${files.length} ${files.length === 1 ? "file" : "files"} from your folders: ${esc(files.slice(0, 2).map(name).join(", "))}${files.length > 2 ? ", ..." : ""}` : `<span class="as-bad">None</span>`;
+      return `<li class="as-snd-row"><div><strong>${esc(SOUND_NAMES[k] ?? titleCase(k))}</strong> <span class="hint">${esc(what)}</span><br><span class="as-af-info">${info}</span></div>
+          <div class="as-snd-buttons">
+            <button type="button" data-action="asSoundListen" data-kind="${k}" ${files.length ? "" : "disabled"} data-tooltip-text="Listen to it here (only you hear it); again to stop" aria-label="Listen"><i class="fa-solid fa-play"></i></button>
+            <button type="button" data-action="asSoundPick" data-kind="${k}" data-tooltip-text="Choose a sound file for it" aria-label="Choose a File"><i class="fa-solid fa-file-audio"></i></button>
+            ${off ? "" : `<button type="button" data-action="asSoundOff" data-kind="${k}" data-tooltip-text="Place no sound for it" aria-label="Turn Off"><i class="fa-solid fa-volume-xmark"></i></button>`}
+            ${mine || off ? `<button type="button" data-action="asSoundClear" data-kind="${k}" data-tooltip-text="Go back to the files your folders' names give" aria-label="Clear"><i class="fa-solid fa-xmark"></i></button>` : ""}
+          </div></li>`;
+    }).join("");
+    const errors = (s?.errors ?? []).slice(0, 3).map((e) => `<p class="as-bad">${esc(e)}</p>`).join("");
+    return `<p class="hint">Sounds a battle map plays when it's made a scene: running water, a waterfall, the sea, fires, an inn's common room, a forge, a market, wind on a cliff, a wood by day and by night, drips under the ground, a ship. AtlasScribe has no sounds of its own: it uses the files in the folders you add here, matched to each kind by the words in their names (a file named "river loop" for running water), or a file you choose for a kind. With no folder and nothing chosen, no sounds are placed.</p>
+      <h3>Sound Folders</h3>
+      <ol class="as-af-list">${rows || `<li class="as-af-none">No folders.</li>`}</ol>
+      <div class="as-af-buttons"><button type="button" data-action="asSoundAdd"><i class="fa-solid fa-plus"></i> Add a Folder</button></div>
+      ${errors}${s?.cut ? `<p class="as-bad">Your folders hold too many files: only part of them was read.</p>` : ""}
+      <h3>What Each Sound Plays</h3>
+      <ol class="as-snd-list">${kinds}</ol>`;
+  }
+
+  /** Saves the sound folders or the chosen files, then reads the folders again. */
+  async #saveSounds(key, value) {
+    await game.settings.set(MOD, key, value);
+    forgetSounds();
+    await this.#readSounds();
+  }
+
+  static #onSoundAdd() {
+    new (FP())({
+      type: "folder",
+      callback: async (path, fp) => {
+        const source = fp?.activeSource ?? "data", folder = folderOf({ source, path, bucket: source === "s3" ? fp?.sources?.s3?.bucket : undefined });
+        if (!folder.path && folder.source === "data") return note.warn("AtlasScribe: the top of the Data folder holds every module and world: choose a folder inside it.");
+        const list = storedSoundFolders();
+        if (list.some((f) => folderKey(f) === folderKey(folder))) return;
+        await this.#saveSounds("soundFolders", JSON.stringify([...list, folder]));
+      },
+    }).render(true);
+  }
+
+  static async #onSoundRemove(event, target) {
+    const list = storedSoundFolders().filter((f) => folderKey(f) !== target.dataset.key);
+    await this.#saveSounds("soundFolders", list.length ? JSON.stringify(list) : "");
+  }
+
+  static #onSoundPick(event, target) {
+    const kind = target.dataset.kind;
+    new (FP())({
+      type: "audio",
+      current: storedSoundKinds()[kind]?.[0] ?? "",
+      callback: async (path) => {
+        if (!path) return;
+        await this.#saveSounds("soundKinds", JSON.stringify({ ...storedSoundKinds(), [kind]: [path] }));
+      },
+    }).render(true);
+  }
+
+  static async #onSoundOff(event, target) {
+    await this.#saveSounds("soundKinds", JSON.stringify({ ...storedSoundKinds(), [target.dataset.kind]: [] }));
+  }
+
+  static async #onSoundClear(event, target) {
+    const all = storedSoundKinds();
+    delete all[target.dataset.kind];
+    await this.#saveSounds("soundKinds", Object.keys(all).length ? JSON.stringify(all) : "");
+  }
+
+  /** Plays a kind's first file in this client for a few seconds, stopping the one playing; that kind again stops it. */
+  static async #onSoundListen(event, target) {
+    const kind = target.dataset.kind, src = this.#sounds?.files?.[kind]?.[0], was = this.#listening;
+    this.#listening = null;
+    if (was) { try { was.snd?.stop?.(); } catch { /* already done */ } clearTimeout(was.timer); if (was.kind === kind) return; }
+    if (!src) return;
+    // (kept before the sound starts, which waits for the browser to allow audio, so a click meanwhile stops this one)
+    const me = { kind, snd: null, timer: null };
+    this.#listening = me;
+    try {
+      const snd = await foundry.audio.AudioHelper.play({ src, volume: 0.6, loop: false }, false);
+      if (this.#listening !== me) { try { snd?.stop?.(); } catch { /* already done */ } return; }
+      me.snd = snd;
+      me.timer = setTimeout(() => { try { snd?.stop?.(); } catch { /* already done */ } if (this.#listening === me) this.#listening = null; }, 8000);
+    } catch (e) {
+      if (this.#listening === me) this.#listening = null;
+      note.warn(`AtlasScribe: that sound couldn't be played (${e?.message ?? e}).`);
+    }
   }
 
   static #onAdd() {
@@ -422,6 +551,7 @@ export class ArtBrowser extends Base {
   }
 
   static async #onReread() {
+    if (this.#tab === "sounds") { if (this.#soundsReading) return; forgetSounds(); return this.#readSounds(); }
     if (this.#reading) return;
     forgetArt();
     await this.#read();

@@ -23,6 +23,7 @@ import { namer } from "./core/land/names.mjs";
 import { withNameSet } from "./core/edit.mjs";
 import { publish, stamp, levelFile, shiftUpdates, leverUpdates } from "./foundry/publish.mjs";
 import { onActivateNote, linkScene } from "./foundry/links.mjs";
+import { forgetSounds } from "./foundry/sounds.mjs";
 import { AtlasScribeApp } from "./foundry/preview.mjs";
 import { filesWindow } from "./foundry/files-view.mjs";
 import { listPlans, loadPlan, savePlan, planExists, fileFor } from "./foundry/plans.mjs";
@@ -1140,6 +1141,9 @@ Hooks.once("init", () => {
   // (the world's name sets: [{ id, name, text }], foundry/name-sets.mjs)
   game.settings.register(MOD, "nameSets", { scope: "world", config: false, type: String, default: "[]", onChange: () => { if (theApp?.rendered) theApp.render(); refreshNameSets(); } });
   game.settings.register(MOD, "artRoles", { scope: "world", config: false, type: String, default: "", onChange: () => { forgetChoices(); forgetUnloadable(); } });
+  // (JSON: the sound folders, [{ source, path, bucket }], and sound files chosen by hand, { kind: [path] }; chunk 27C)
+  game.settings.register(MOD, "soundFolders", { scope: "world", config: false, type: String, default: "", onChange: () => forgetSounds() });
+  game.settings.register(MOD, "soundKinds", { scope: "world", config: false, type: String, default: "", onChange: () => forgetSounds() });
   game.settings.register(MOD, "artRules", { scope: "world", config: false, type: String, default: "", onChange: () => { forgetChoices(); forgetUnloadable(); } });
   game.settings.registerMenu(MOD, "artMenu", {
     name: "Art",
