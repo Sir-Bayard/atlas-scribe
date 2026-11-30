@@ -90,6 +90,7 @@ export const TYPES = {
       frozen: { kind: "boolean", default: false, byClass: { pond: null, lake: null } }, // a pond or lake left unset freezes in winter
       straight: bool(false), // drawn straight between its points (a canal, a stone basin); else it curves smoothly through them
       shallows: { ...bool(false), only: RUNNING }, // gravel bars in the shallows on the inside of its bends
+      great: { ...bool(false), only: ["lake"] }, // a great lake, carrying ships as the sea does (a headland city's lake)
       islands: num(0, { min: 0, max: 6, integer: true, only: RUNNING }), // small islands where it runs wide and straight (settlement maps)
       // On a battle map: how far below its banks its bed lies, how its banks come down, and their rock
       depth: num(null, { unit: "ft", min: 0, max: 60, byClass: { stream: 5, river: 10, canal: 5 }, only: RUNNING }),
@@ -289,6 +290,7 @@ export const TYPES = {
       border: { ...oneOf(["hedge", "drystone", "none"], null), only: ["fields", "cemetery"], fallback: "its seed picks one" }, // a fields area's or a cemetery's: what bounds it; else picked from its seed
       margin: num(null, { unit: "ft", min: 0, max: 400, only: ["fields"] }), // a fields area's: the grass kept between it and the districts (75 to 200 ft, wandering, if left out): a village's crofts come up to its houses
       coverage: num(null, { min: 0, max: 1, only: ["fields"] }), // a fields area's: the share of its fields that are cultivated (0.65 if left out); the rest is grass
+      grazed: { ...bool(false), only: ["fields"] }, // a fields area's: every enclosed field kept as pasture (grazing land walled in), none plowed or sown
       form: { ...oneOf(["ell", "row", "court", "pair"], null), only: ["farmstead"], fallback: "house and barn at a right angle" }, // a farmstead's: house and barn at a right angle, end to end, around a yard, or facing across it
     },
   },

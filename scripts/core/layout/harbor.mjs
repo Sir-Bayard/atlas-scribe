@@ -35,7 +35,7 @@ export function harborProps({ docks, waterAt, clear, forkOf }) {
     const r = forkOf(d.id);
     if (d.edge && d.land) {
       // Along a quay or wharf: boats moored at the edge every few squares, a crane on a stone quay
-      const kinds = waterAt(d.edge[Math.floor(d.edge.length / 2)]) === "sea" ? ["sea"] : ["sea", "lake", "river"];
+      const kinds = waterAt(d.edge[Math.floor(d.edge.length / 2)]) === "sea" ? ["sea"] : ["lake", "river"];
       let since = 0;
       for (let i = 1; i < d.edge.length; i++) {
         const e = d.edge[i], u = unit(e[0] - d.edge[i - 1][0], e[1] - d.edge[i - 1][1]);
@@ -56,7 +56,7 @@ export function harborProps({ docks, waterAt, clear, forkOf }) {
       // Along a pier or jetty: boats (ships at the sea) alongside its outer half, one side or both (not a mole, a
       // breakwater, curved; nor a shipyard's slipway, its hull on it)
       const a = d.path[0], b = d.path[d.path.length - 1], u = unit(b[0] - a[0], b[1] - a[1]), n = [-u[1], u[0]];
-      const kinds = waterAt(b) === "sea" ? ["sea"] : ["sea", "lake", "river"];
+      const kinds = waterAt(b) === "sea" ? ["sea"] : ["lake", "river"];
       for (const side of [-1, 1]) {
         const want = r.chance(0.7), ship = kinds[0] === "sea" && r.chance(0.55), t = r.range(0.55, 0.85), variant = r.int(16);
         const cls = ship ? "ship" : "boat", w = BOAT_SQUARES[cls];

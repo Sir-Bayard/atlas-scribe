@@ -13,6 +13,7 @@ import { paintRelief } from "../relief.mjs";
 import { hachureGround, shadeGround } from "../ground.mjs";
 import { paintRuin, paintGibbet } from "../ruin.mjs";
 import { paintRiverbed } from "../riverbed.mjs";
+import { paintCliffFace } from "../cliffface.mjs";
 import { paintHull } from "../hulls.mjs";
 import { CAMP_PROPS, paintCampProps } from "../camp-props.mjs";
 import { offset, union, difference, intersect, bands, shapes } from "../../core/lots/poly.mjs";
@@ -319,21 +320,10 @@ export function paint(ctx) {
     else stroke(b.path, 0.028, rgb(P.ink, 0.24), 0.5);
   }
   for (const w of items("wall").filter((w) => !w.thickness && w.class !== "watergate")) { stroke(w.path, 0.15, rgb(P.ink, 0.75), 1.5); stroke(w.path, 0.09, rgb(P.stone)); }
-  // Cliffs: a hatched face from top to toe, inked along the top
+  // Cliffs: a face falling to its low side (cliffface.mjs): a shadow past its toe, hachures from its lip, its top inked
   for (const c of items("cliff")) {
-    fillPoly([...c.path, ...[...c.toe].reverse()], rgb(tame(c.rock === "slate" ? [128, 130, 134] : [150, 132, 108], 0.2, P.paper)));
-    g.save(); g.strokeStyle = rgb(P.ink, 0.5); g.lineWidth = Math.max(1, 0.03 * pp);
-    let carry = 0;
-    for (let i = 1; i < c.path.length; i++) {
-      const a = c.path[i - 1], b = c.path[i], ta = c.toe[i - 1], tb = c.toe[i], l = Math.hypot(b[0] - a[0], b[1] - a[1]);
-      for (let t = carry; t < l; t += 0.22) {
-        const f = t / l, p = [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f], q = [ta[0] + (tb[0] - ta[0]) * f, ta[1] + (tb[1] - ta[1]) * f], long = Math.round(t / 0.22) % 2 ? 1 : 0.6;
-        g.beginPath(); g.moveTo(X(p[0]), Y(p[1])); g.lineTo(X(p[0] + (q[0] - p[0]) * long), Y(p[1] + (q[1] - p[1]) * long)); g.stroke();
-      }
-      carry = Math.max(0, 0.22 - ((l - carry) % 0.22)) % 0.22;
-    }
-    g.restore();
-    stroke(c.path, 0.07, rgb(P.ink, 0.9));
+    const rock = tame(c.rock === "slate" ? [128, 130, 134] : [150, 132, 108], 0.2, P.paper);
+    paintCliffFace(g, c, { X, Y, pp, colors: { face: rgb(mixA(rock, P.paper, 0.25)), foot: rgb(mixA(rock, P.ink, 0.18)), shadow: P.ink.slice(0, 3).join(","), lip: rgb(P.paper, 0.9), ink: rgb(P.ink, 0.9), hatch: rgb(P.ink, 0.5) } });
   }
   for (const d of items("ditch")) { stroke(d.path, d.width, rgb(mixA(P.land, P.ink, 0.15))); stroke(d.path, d.width * 0.4, rgb(mixA(P.land, P.ink, 0.28))); }
 

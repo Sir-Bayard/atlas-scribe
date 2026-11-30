@@ -27,20 +27,22 @@ export function wallsAndHarbor(ctx) {
   const docks = []; ctx.docks = docks;
   const shore = ctx.sea ?? ctx.lake;
   if (shore && ringPoly) {
-    const quay = harborRun({ shore, ringPoly, river: ctx.river, W, H });
+    const quay = ctx.harborRun !== undefined ? ctx.harborRun : harborRun({ shore, ringPoly, river: ctx.river, W, H });
     if (quay) {
+      // (a great lake's harbor, a headland's, is built as a sea's: a stone quay and piers)
+      const big = !!(ctx.sea || ctx.headland);
       const path = simplify(quay.slice(2, -2), 0.1).map(pt);
-      docks.push({ id: "quay", type: "dock", class: ctx.sea ? "quay" : "wharf", path });
+      docks.push({ id: "quay", type: "dock", class: big ? "quay" : "wharf", path });
       // Piers square to the shore, out into the water
-      const piers = ctx.sea ? 2 + r.int(3) : 1 + r.int(2);
+      const piers = big ? 2 + r.int(3) : 1 + r.int(2);
       for (let k = 0; k < piers; k++) {
         const i = Math.floor(((k + 0.5) / piers) * (quay.length - 2)) + 1;
         const a = quay[i - 1], b = quay[i + 1];
         const d = [b[0] - a[0], b[1] - a[1]], l = Math.hypot(...d) || 1;
         let n = [-d[1] / l, d[0] / l];
         if (!inside(add(quay[i], mul(n, 1.5)), shore)) n = mul(n, -1);
-        const len = ctx.sea ? r.range(4, 7) : r.range(2.5, 4);
-        docks.push({ id: `${ctx.sea ? "pier" : "jetty"}-${k + 1}`, type: "dock", class: ctx.sea ? "pier" : "jetty", path: [pt(quay[i]), pt(add(quay[i], mul(n, len)))] });
+        const len = big ? r.range(4, 7) : r.range(2.5, 4);
+        docks.push({ id: `${big ? "pier" : "jetty"}-${k + 1}`, type: "dock", class: big ? "pier" : "jetty", path: [pt(quay[i]), pt(add(quay[i], mul(n, len)))] });
       }
     }
   }

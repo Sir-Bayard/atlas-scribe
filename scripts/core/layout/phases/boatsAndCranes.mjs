@@ -5,16 +5,19 @@ import { pastEdge } from "../../water.mjs";
 import { rng } from "../../rng.mjs";
 
 /**
- * Boats and cranes: moored along the quays, wharves, piers and jetties, ships at the sea's, cranes on stone quays,
- * ships riding at anchor off a harbor and rowboats on a river by the houses; none on frozen water or under a bridge
+ * Boats and cranes: moored along the quays, wharves, piers and jetties, ships at the sea's (and a great lake's),
+ * cranes on stone quays, ships riding at anchor off a harbor and rowboats on a river by the houses; none on frozen
+ * water or under a bridge
  */
 export function boatsAndCranes(ctx) {
   const { districts, docks, items, plan, streamFor } = ctx;
   {
     const lakeLike = items.filter((i) => i.kind === "water" && i.poly && !i.frozen);
+    // (a great lake, a headland city's, carries ships as the sea does)
+    const great = new Set(lakeLike.filter((b) => b.great && b.class === "lake"));
     const rivers = items.filter((i) => i.kind === "water" && i.path && !i.frozen && (i.class === "river" || i.class === "stream"));
     const waterAt = (p) => {
-      for (const b of lakeLike) if (pointInPolygon(p, b.poly)) return b.class === "sea" ? "sea" : "lake";
+      for (const b of lakeLike) if (pointInPolygon(p, b.poly)) return b.class === "sea" || great.has(b) ? "sea" : "lake";
       for (const w of rivers) if (pastEdge(p, w) < -0.03) return "river";
       return null;
     };
@@ -25,7 +28,7 @@ export function boatsAndCranes(ctx) {
     const offHulls = (p, d = 2.6) => hulls.every((h) => !pointInPolygon(p, h) && distanceToPath(p, [...h, h[0]]) > d);
     const clear = (p) => spans.every((c) => Math.hypot(c.at[0] - p[0], c.at[1] - p[1]) > c.r) && piers.every((d) => distanceToPath(p, d.path) > d.width / 2 + 0.03) && offHulls(p);
     const H = harborProps({ docks, waterAt, clear, forkOf: (id) => streamFor(id).fork("boats") });
-    const sea = lakeLike.find((b) => b.class === "sea");
+    const sea = lakeLike.find((b) => b.class === "sea" || great.has(b));
     const ar = rng(plan.seed ?? 1, "afloat");
     if (sea && docks.length) {
       const near = (p) => Math.min(...docks.map((d) => Math.min(...d.path.map((q) => Math.hypot(q[0] - p[0], q[1] - p[1])))));

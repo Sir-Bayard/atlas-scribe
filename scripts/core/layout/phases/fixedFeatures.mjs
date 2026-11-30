@@ -162,7 +162,7 @@ export function fixedFeatures(ctx) {
           const shore = f._shore;
           const reach = SHORE_REACH[shore];
           const frozen = frozenOf(f, winter);
-          const item = { kind: "water", id: f.id, from: f.id, class: f.class, poly: f._poly, ring: f._ring, shore, reach, keep: f._keep, frozen, surf: f.class === "sea" && !frozen && !winter };
+          const item = { kind: "water", id: f.id, from: f.id, class: f.class, poly: f._poly, ring: f._ring, shore, reach, keep: f._keep, frozen, surf: f.class === "sea" && !frozen && !winter, ...(f.great && f.class === "lake" ? { great: true } : {}) };
           items.push(item);
           bodies.push(item);
           space.water.push({ path: f._ring, clear: f._keep + 0.15, body: f._poly });

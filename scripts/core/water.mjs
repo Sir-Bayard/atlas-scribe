@@ -58,8 +58,11 @@ export function keepOf(f) {
   return Math.max(...(SHORE_PICK[f.class] ?? SHORE_PICK.lake).map(([s]) => SHORE_REACH[s]));
 }
 
-/** A body of water is frozen when the plan says so, or (a pond or lake left unset) in winter. A sea never freezes unasked. */
-export const frozenOf = (f, winter) => (typeof f.frozen === "boolean" ? f.frozen : winter && f.class !== "sea");
+/**
+ * A body of water is frozen when the plan says so, or (a pond or lake left unset) in winter. A sea never freezes
+ * unasked, nor a great lake.
+ */
+export const frozenOf = (f, winter) => (typeof f.frozen === "boolean" ? f.frozen : winter && f.class !== "sea" && !f.great);
 
 const bodyMemo = new WeakMap();
 

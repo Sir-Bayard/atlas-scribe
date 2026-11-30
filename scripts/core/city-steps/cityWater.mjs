@@ -18,7 +18,7 @@ export function cityWater(ctx) {
       const shape = outline(open), sea = water === "coast";
       if (sea) ctx.sea = shape; else ctx.lake = shape;
       wet.push(grown(shape, sea ? 0.5 : 0.9));
-      features.push({ id: sea ? "sea" : "lake", type: "water", class: sea ? "sea" : "lake", shape });
+      features.push({ id: sea ? "sea" : "lake", type: "water", class: sea ? "sea" : "lake", ...(sea ? {} : { great: true }), shape });
     }
   } else if (water === "coast" || water === "estuary") {
     // A coast across the map, square to the seaward direction, cutting the city a good way out from the center

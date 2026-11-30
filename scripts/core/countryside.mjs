@@ -40,9 +40,11 @@ export const LAND_USE = {
   strips: { system: "strips", border: "none", coverage: 0.8 },
   farms: { system: "patchwork", fieldSize: 450, border: "hedge", coverage: 0.6 },
   pasture: { system: "patchwork", fieldSize: 300, border: "drystone", coverage: 0.45 },
+  // (open ground grazed near a city: big enclosures, nearly all of them grass)
+  grazing: { system: "patchwork", fieldSize: 450, border: "drystone", coverage: 0.9, grazed: true },
 };
 /** What each ring's fields are called, after their side of the place. */
-const USE_NAMES = { closes: "Closes", strips: "Fields", farms: "Farms", pasture: "Commons" };
+const USE_NAMES = { closes: "Closes", strips: "Fields", farms: "Farms", pasture: "Commons", grazing: "Grazing" };
 
 /**
  * A wandering ring around c: radius rad, pushed in and out by up to a tenth or so by a noise around it, so the bands

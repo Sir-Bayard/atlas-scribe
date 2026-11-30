@@ -17,11 +17,11 @@ A scene made with 1.4 stays as it is until you open its plan and click Update Sc
 **Settlements**
 - People (20 to 1,000,000) with the size names as presets; counts by rule (wards, gates, markets, temples, cemeteries, farmsteads); density.
 - Cities grown over their land and out along their roads: rings and old walls from earlier stages of the growth, a ring street where a wall once stood, the citadel on the strongest ground, the market in the old core, main roads that find their own way in over the ground and fork rather than meeting at one point.
-- Ground under every place (Ground: Gentle, Flat, Rolling, Hilly), shaded and hachured; streets along the contours; watermills where the ground falls; marsh in the low ground.
-- The countryside: fields in bands, hedged closes and strips, farmsteads, commons, and one to three things out in the country (a quarry, a windmill hill, a shrine, a ruined tower, a gallows hill, a hamlet across a bridge).
+- Ground under every place (Ground: Gentle, Flat, Rolling, Hilly), shaded and hachured; streets along the contours; watermills where the ground falls; marsh in the low ground; cliffs drawn as a face falling to its low side, with a shadow below.
+- The countryside: fields in bands, hedged closes and strips, farmsteads, commons (a city on open ground has grazing near its walls), and one to three things out in the country (a quarry, a windmill hill, a shrine, a ruined tower, a gallows hill, a hamlet across a bridge).
 - Villages and towns grown from where their roads meet, with Village Form (Along Its Street, Around a Green, At a Crossroads, By Its Church and Manor); a town's wall around what's built, gardens inside, suburbs at its gates.
-- Ports: a mole with a lighthouse, a customs house, a shipyard; ships and boats drawn. Outside a Gate: a soldiers' camp, a fair or a pilgrims' field.
-- Institutions (hospital, bathhouse, archive, arsenal, exchange, college, arena, great inn, mooring mast) as compounds; a precinct (a walled palace or sanctuary); gradients of wealth, warmth or a scorched ruin.
+- Ports: a mole with a lighthouse, a customs house, a shipyard; ships and boats drawn; a headland's harbor on its sheltered flank, and a great lake's harbor built as the sea's, with ships. Outside a Gate: a soldiers' camp, a fair or a pilgrims' field.
+- Institutions (hospital, bathhouse, archive, arsenal, exchange, college, arena, great inn, mooring mast) as compounds; a precinct (a walled palace or sanctuary); gradients of wealth, warmth (from the precinct where there is one) or a scorched ruin.
 - Block level past 250,000 people (by the ground they cover: about 175,000 at Open density, 350,000 Crowded), each ward in its own roofs, richer near the city's wealth and thawed by its warmth, and Make This Ward: a ward of a great city as a town map, then a street.
 
 **Battle maps**

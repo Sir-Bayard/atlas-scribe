@@ -11,10 +11,11 @@ const RICH_BLOCK = ["tile-red", "tile-brown", "tile-red", "slate"];
 /**
  * A settlement map's gradients (plan features of type gradient): each house reads how near it stands to each point,
  * as its strength at the point eased out to nothing at its reach. Wealth: thatch and shingle give way to slate and tile;
- * warmth: in winter, no snow on its roof; ruin: burned out and roofless, its chimney cold, its ground scorched. Only
- * the houses a district or a farmstead lays: a plan's own buildings (landmarks, a manor, a precinct, a compound), walls
- * and mills are left as they are. A house and its wings read the gradient as one, from where the house stands, each
- * house from a stream of its own, so nothing else moves.
+ * warmth: in winter, no snow on its roof; ruin: burned out and roofless, its chimney cold, its ground scorched. Wealth
+ * and ruin touch only the houses a district or a farmstead lays: a plan's own buildings (landmarks, a manor, a
+ * precinct, a compound), walls and mills are left as they are, though warmth thaws their roofs too (a precinct over
+ * the springs is warm). A house and its wings read the gradient as one, from where the house stands, each house from a
+ * stream of its own, so nothing else moves.
  */
 export function gradients(ctx) {
   const { battle, items, plan } = ctx;
@@ -42,8 +43,10 @@ export function gradients(ctx) {
     }
   }
   for (const b of items) {
-    if (b.kind !== "building" || !laid(b) || !Number.isFinite(b.cx)) continue;
+    if (b.kind !== "building" || !Number.isFinite(b.cx)) continue;
+    const own = laid(b);
     for (const gp of pts) {
+      if (!own && gp.class !== "warmth") continue;
       const reach = Number.isFinite(gp.reach) && gp.reach > 0 ? gp.reach : 20, strength = Number.isFinite(gp.strength) ? Math.max(0, Math.min(1, gp.strength)) : 1;
       const key = b.group ?? b.id, main = mains.get(key) ?? b;
       const d = Math.hypot(main.cx - gp.at[0], main.cy - gp.at[1]);

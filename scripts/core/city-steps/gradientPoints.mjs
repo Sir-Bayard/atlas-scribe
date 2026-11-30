@@ -12,10 +12,11 @@ const r1 = (v) => Math.round(v * 10) / 10;
  * A place's gradient features: a city's wealth by its seed, from its precinct or else its market, reaching most of the
  * way to its wall; warmth or a scorched ruin when asked (choices.gradient): warmth from its baths, a temple quarter or
  * its middle, a ruin in a district out from the middle and away from its wealth (a burned quarter), each reaching about
- * a district's breadth, never more than about half the place. districts: [{ id, shape, character? }]; C: its middle;
- * R: its reach; precinct, baths: points or null. From a stream of its own.
+ * a district's breadth, never more than about half the place; a city's warmth starts at its precinct when it has one
+ * (a palace or sanctuary built over the springs). districts: [{ id, shape, character? }]; C: its middle; R: its reach;
+ * precinct, baths: points or null; precinctKind: "palace" or "sanctuary". From a stream of its own.
  */
-export function gradientPoints({ seed, city, choices, districts, C, R, precinct = null, baths = null }) {
+export function gradientPoints({ seed, city, choices, districts, C, R, precinct = null, precinctKind = null, baths = null }) {
   const r = rng(seed, "quick", "gradients"), out = [];
   if (city) out.push({ id: "wealth", type: "gradient", class: "wealth", name: precinct ? "Wealth Around the Precinct" : "Wealth Around the Market", at: [r1((precinct ?? C)[0]), r1((precinct ?? C)[1])], reach: Math.round(R * r.range(0.6, 0.8)), strength: 1 });
   const ask = choices.gradient;
@@ -23,8 +24,9 @@ export function gradientPoints({ seed, city, choices, districts, C, R, precinct 
   const breadth = (d) => { const xs = d.shape.map((p) => p[0]), ys = d.shape.map((p) => p[1]); return Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)); };
   if (ask === "warmth") {
     const temple = districts.find((d) => d.character === "temple");
-    const at = baths ?? (temple ? mid(temple.shape) : C);
-    out.push({ id: "warmth", type: "gradient", class: "warmth", name: baths ? "Warm Springs at the Baths" : "Warm Ground", at: [r1(at[0]), r1(at[1])], reach: Math.round(Math.max(5, Math.min((temple ? breadth(temple) : R * 0.5) * 1.2, R * 0.6))), strength: 1 });
+    const at = precinct ?? baths ?? (temple ? mid(temple.shape) : C);
+    const name = precinct ? `Warm Springs Under the ${precinctKind === "sanctuary" ? "Sanctuary" : "Palace"}` : baths ? "Warm Springs at the Baths" : "Warm Ground";
+    out.push({ id: "warmth", type: "gradient", class: "warmth", name, at: [r1(at[0]), r1(at[1])], reach: Math.round(Math.max(5, Math.min((temple && !precinct ? breadth(temple) : R * 0.5) * 1.2, R * 0.6))), strength: 1 });
   } else {
     // (a district out from the middle, by the seed among the outer half)
     const far = [...districts].sort((a, b) => Math.hypot(...mid(b.shape).map((v, k) => v - C[k])) - Math.hypot(...mid(a.shape).map((v, k) => v - C[k])));

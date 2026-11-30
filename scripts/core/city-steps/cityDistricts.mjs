@@ -1,10 +1,11 @@
 // One step of making a city's plan from Quick Start's choices (quick-city.mjs, cityPlan): ctx holds what the steps share.
 import { PAVINGS, squareShape } from "../squares.mjs";
 import { area, centroid, difference, intersect, offset, union } from "../lots/poly.mjs";
-import { assignCharacters, biggest, densify, distToSeg, harborRun, norm, outline, pt, r1, tidyRing } from "../quick-city.mjs";
+import { assignCharacters, biggest, densify, distToSeg, norm, outline, pt, r1, tidyRing } from "../quick-city.mjs";
 import { pathTouchesPolygon, polygonCrossesItself, shapeToPolygon } from "../geom.mjs";
 import { rng } from "../rng.mjs";
 import { ringOf } from "./rings.mjs";
+import { harborSite } from "./harborWorks.mjs";
 
 /**
  * The central square, where the main roads meet
@@ -79,5 +80,7 @@ export function cityDistricts(ctx) {
   const lead = choices.center === "cathedral" ? "temple" : choices.center === "palace" ? "nobles" : null;
   // (a cathedral's or palace's quarter is kept: the landmark is its)
   const allow = Array.isArray(choices.quarters) ? new Set([...choices.quarters, ...(lead ? [lead] : [])]) : null;
-  const citadel = assignCharacters({ lead, allow, wantCitadel: choices.citadel, districts, C, R, S, size: choices.size, sea: ctx.sea, lake: ctx.lake, rivers: ctx.rivers, island: ctx.island, ringPoly, oldPoly: ctx.oldPoly, gateRoads: roads.filter((rd) => rd.angle !== undefined), allRoads: roads.map((rd) => rd.path), squarePoly: choices.center !== "none" ? shapeToPolygon(square.shape) : null, harbor: !!(ctx.sea ?? ctx.lake) && (!ringPoly || !!harborRun({ shore: ctx.sea ?? ctx.lake, ringPoly, river: ctx.river, W, H })), high: ctx.terrain ? (c) => (ctx.terrain.at(c[0], c[1]) / ctx.terrain.rise) * Math.min(1, ctx.terrain.rise / 60) : null, strong: ctx.strong ? ctx.site : null, r: rng(seed, "quick", "city-wards") }); ctx.citadel = citadel;
+  // (where the harbor lies: its docks wards take that shore)
+  ctx.harborRun = harborSite(ctx);
+  const citadel = assignCharacters({ lead, allow, wantCitadel: choices.citadel, districts, C, R, S, size: choices.size, sea: ctx.sea, lake: ctx.lake, rivers: ctx.rivers, island: ctx.island, ringPoly, oldPoly: ctx.oldPoly, gateRoads: roads.filter((rd) => rd.angle !== undefined), allRoads: roads.map((rd) => rd.path), squarePoly: choices.center !== "none" ? shapeToPolygon(square.shape) : null, harbor: !!(ctx.sea ?? ctx.lake) && (!ringPoly || !!ctx.harborRun), harborPath: ctx.headland ? ctx.harborRun : null, high: ctx.terrain ? (c) => (ctx.terrain.at(c[0], c[1]) / ctx.terrain.rise) * Math.min(1, ctx.terrain.rise / 60) : null, strong: ctx.strong ? ctx.site : null, r: rng(seed, "quick", "city-wards") }); ctx.citadel = citadel;
 }

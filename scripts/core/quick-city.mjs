@@ -336,7 +336,7 @@ const cap = (w) => w[0].toUpperCase() + w.slice(1);
  * upstream, crafts by the water downstream and near the gates, the poor by the wall, merchants along the main roads,
  * the rest homes. Sets each district's character and name. Returns the citadel ({ features }) or null.
  */
-export function assignCharacters({ lead = null, allow = null, wantCitadel, districts, C, R, S, size, sea, lake, rivers, island, ringPoly, oldPoly, gateRoads, allRoads, squarePoly = null, harbor = true, high = null, strong = null, r }) {
+export function assignCharacters({ lead = null, allow = null, wantCitadel, districts, C, R, S, size, sea, lake, rivers, island, ringPoly, oldPoly, gateRoads, allRoads, squarePoly = null, harbor = true, harborPath = null, high = null, strong = null, r }) {
   if (!districts.length) return null;
   const metro = size === "metropolis";
   const shore = sea ?? lake;
@@ -351,7 +351,8 @@ export function assignCharacters({ lead = null, allow = null, wantCitadel, distr
       center: Math.hypot(c[0] - C[0], c[1] - C[1]) / R,
       square: d.shape.some((p) => Math.hypot(p[0] - C[0], p[1] - C[1]) < S.square + 1.5) ? 1 : 0,
       wall: ringPoly && d.shape.some((p) => distToRing(p, ringPoly) < 0.6) ? 1 : 0,
-      shore: shore ? near([...shore, shore[0]], 2.5) : 0,
+      // (along the harbor's stretch of shore where it takes only part of it, a headland's)
+      shore: shore ? near(harborPath ?? [...shore, shore[0]], 2.5) : 0,
       river: rivers.reduce((n, rv) => n + near(rv.path, widestOf(rv) / 25 / 2 + 1.6), 0),
       isle: island && inside(c, island) ? 1 : 0,
       gates: gateRoads.filter((rd) => d.shape.some((p) => distToPath(p, rd.path) < 0.3)).length,
@@ -457,7 +458,8 @@ const clearOfAll = (pts, polys) => pts.every((p) => !polys.some((q) => inside(p,
 /**
  * Outside the walls: suburbs along the roads beyond about half the gates, cemeteries, mills and a marsh, one to three
  * things worth a GM's notice and an avenue, farmsteads farther out, field systems in rings between the roads, and
- * woods. Plan features; report.landmarks gets countryside.mjs's landmarks() result.
+ * woods; on open ground only commons near the place. Plan features; report.landmarks gets countryside.mjs's
+ * landmarks() result.
  */
 export function countryside({ choices, counted = null, C, R, W, H, wallPoly, wall, roads, wet, inWater, rivers = [], sea = null, lake = null, terrain = null, cliff = null, laid = [], r, report = {} }) {
   const out = [];
@@ -588,7 +590,8 @@ export function countryside({ choices, counted = null, C, R, W, H, wallPoly, wal
       }
     }
   }
-  if (choices.surroundings === "open") return out;
+  // (open ground: no farmsteads, fields or woods, only commons grazed near the place)
+  const open = choices.surroundings === "open";
   const farmish = choices.surroundings === "farmland" || choices.surroundings === "mixed";
   const woodish = choices.surroundings === "woodland" || choices.surroundings === "mixed";
   const builtUp = [city, ...suburbs.map((p) => offset([p], 1.5)[0] ?? p), ...graves.map((p) => offset([p], 1.5)[0] ?? p), ...mills.map((c) => [[c[0] - 4, c[1] - 4], [c[0] + 4, c[1] - 4], [c[0] + 4, c[1] + 4], [c[0] - 4, c[1] + 4]]), ...marshes.map((p) => offset([p], 1)[0] ?? p), ...marked];
@@ -596,7 +599,7 @@ export function countryside({ choices, counted = null, C, R, W, H, wallPoly, wal
 
   // Farmsteads beside the roads, beyond the suburbs (each its form, from a stream of its own: settlement.mjs)
   const farms = [], formR = r.fork("farm-forms");
-  const want = farmish ? (metro ? 6 : 4) + r.int(3) : r.int(2);
+  const want = open ? 0 : farmish ? (metro ? 6 : 4) + r.int(3) : r.int(2);
   for (let t = 0; t < 300 && farms.length < want; t++) {
     const rd = r.pick(roads), i = 1 + r.int(rd.path.length - 1);
     const a = rd.path[i - 1], b = rd.path[i], k = r.next();
@@ -618,12 +621,13 @@ export function countryside({ choices, counted = null, C, R, W, H, wallPoly, wal
   // them, open strip fields beyond, then farms to the map's edge in farmland or rough pasture and commons in mixed
   // country. A wedge left rough has only its closes (and in farmland its commons); woods take the rest
   const sorted = [...roads].sort((a, b) => a.angle - b.angle);
-  const reachOut = choices.surroundings === "farmland" ? Math.hypot(W, H) : R * r.range(1.9, 2.3) * (choices.surroundings === "mixed" ? 1.15 : 1);
+  const reachOut = choices.surroundings === "farmland" ? Math.hypot(W, H) : R * r.range(1.9, 2.3) * (choices.surroundings === "mixed" ? 1.15 : open ? 0.8 : 1);
   const landSeed = r.fork("land-use").int(2 ** 31), bandRings = [bandAround([city, ...suburbs], metro ? 16 : 13, landSeed, "closes"), bandAround([city, ...suburbs], metro ? 38 : 28, landSeed, "strips")];
   const USES = {
     farmland: [["closes", "strips", "farms"], ["closes", "pasture", "pasture"]],
     mixed: [["closes", "strips", "pasture"], ["closes", null, null]],
     woodland: [["closes", "strips", null], ["closes", null, null]],
+    open: [["grazing", "grazing", null], ["grazing", null, null]],
   }[choices.surroundings] ?? [["closes", "strips", "farms"], ["closes", null, null]];
   let kept = null;
   const roomless = () => (kept ??= [...builtUp, ...wet, ...bands(roads.map((rd) => ({ path: rd.path, half: 2.5 }))), ...farms.map((c) => [[c[0] - 3.5, c[1] - 3.5], [c[0] + 3.5, c[1] - 3.5], [c[0] + 3.5, c[1] + 3.5], [c[0] - 3.5, c[1] + 3.5]])]);
@@ -651,7 +655,7 @@ export function countryside({ choices, counted = null, C, R, W, H, wallPoly, wal
   // Woods toward the edges, clear of everything
   const woods = [];
   // (woodland: more of them and bigger, the country mostly wood)
-  const wantWoods = choices.surroundings === "woodland" ? (metro ? 10 : 6) + r.int(4) : woodish ? (metro ? 5 : 3) + r.int(3) : r.int(2);
+  const wantWoods = open ? 0 : choices.surroundings === "woodland" ? (metro ? 10 : 6) + r.int(4) : woodish ? (metro ? 5 : 3) + r.int(3) : r.int(2);
   const fieldPolys = out.filter((f) => f.class === "fields").map((f) => f.shape);
   for (let t = 0; t < 400 && woods.length < wantWoods; t++) {
     const rad = choices.surroundings === "woodland" ? r.range(7, metro ? 16 : 12) : r.range(5, metro ? 12 : 9);

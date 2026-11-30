@@ -1,5 +1,6 @@
 // One step of making a city's plan from Quick Start's choices (quick-city.mjs, cityPlan): ctx holds what the steps share.
-import { add, densify, distToPath, distToRing, inside, mul, pt, r1 } from "../quick-city.mjs";
+import { add, densify, distToPath, distToRing, harborRun, inside, mul, pathLen, pathOutside, pt, r1 } from "../quick-city.mjs";
+import { insidePolygon } from "../geom.mjs";
 import { rng } from "../rng.mjs";
 
 const unit = (v) => { const l = Math.hypot(v[0], v[1]) || 1; return [v[0] / l, v[1] / l]; };
@@ -17,6 +18,57 @@ export function harborWorks(ctx) {
   mole(ctx, shore, quay);
   customsHouse(ctx, shore, quay);
   shipyard(ctx, shore);
+}
+
+/** How long a headland's harbor runs along its shore, in squares: a share of the city's reach, within these bounds. */
+export const HEADLAND_QUAY = { share: 0.8, least: 24, most: 70 };
+/** How much a headland harbor's nearness to the neck weighs against its shelter (shelter runs 0 to 1). */
+export const NECK_PULL = 0.1;
+
+/**
+ * Where a city's harbor lies along its shore: the longest run of shore inside the wall street (points half a square
+ * apart, harborRun), or null. A headland's shore runs all the way around it, so its harbor takes the most sheltered
+ * stretch of it, about HEADLAND_QUAY long: the one whose water has land nearest across it (the mainland beside the
+ * neck, or the headland's own curve), each point looking out over the water in nine directions as far as the map goes.
+ */
+export function harborSite(ctx) {
+  const shore = ctx.sea ?? ctx.lake;
+  const run = harborRun({ shore, ringPoly: ctx.ringPoly, river: ctx.river, W: ctx.W, H: ctx.H });
+  if (!run || !ctx.headland) return run;
+  const { W, H, R } = ctx, want = Math.round(2 * Math.max(HEADLAND_QUAY.least, Math.min(HEADLAND_QUAY.most, R * HEADLAND_QUAY.share)));
+  if (run.length <= want + 4) return run;
+  const D = Math.hypot(W, H), step = 1.5;
+  // (how sheltered the water off point i is: across nine directions out over the water, a fifth of a turn either side,
+  // land met nearer counts for more; water running off the map's edge is open sea)
+  const shelter = (i) => {
+    const n = seaward(run, i, shore);
+    let sum = 0;
+    for (let k = -4; k <= 4; k++) {
+      const a = (k * Math.PI) / 10, u = [n[0] * Math.cos(a) - n[1] * Math.sin(a), n[0] * Math.sin(a) + n[1] * Math.cos(a)];
+      for (let t = 1.5; t <= D; t += step) {
+        const q = [run[i][0] + u[0] * t, run[i][1] + u[1] * t];
+        if (q[0] < 0 || q[1] < 0 || q[0] > W || q[1] > H) break;
+        if (!insidePolygon(q, shore)) { sum += 1 - t / D; break; }
+      }
+    }
+    return sum / 9;
+  };
+  const at = run.map((_, i) => (i % 4 === 0 ? shelter(i) : null));
+  // (each stretch its points' mean shelter, and a little more the nearer its middle lies to the wall across the neck,
+  // which settles it where the open water off every flank runs to the map's edge; kept a few squares off the edge)
+  const neck = pathOutside([...ctx.wallPoly, ctx.wallPoly[0]], [shore], 2).sort((p, q) => pathLen(q) - pathLen(p))[0] ?? null;
+  let best = null, any = null;
+  for (let s0 = 0; s0 + want <= run.length; s0 += 4) {
+    const part = run.slice(s0, s0 + want), edge = part.some((p) => p[0] < 6 || p[1] < 6 || p[0] > W - 6 || p[1] > H - 6);
+    const vals = at.slice(s0, s0 + want).filter((v) => v !== null), m = part[Math.floor(part.length / 2)];
+    const near = neck ? Math.max(0, 1 - distToPath(m, neck) / (R * 1.5)) : 0;
+    const score = vals.reduce((x, y) => x + y, 0) / (vals.length || 1) + NECK_PULL * near;
+    // (one near the map's edge only if every stretch is)
+    if (!any || score > any.score + 1e-9) any = { s0, score };
+    if (!edge && (!best || score > best.score + 1e-9)) best = { s0, score };
+  }
+  const pick = best ?? any;
+  return pick ? run.slice(pick.s0, pick.s0 + want) : run;
 }
 
 /** The side of a run along the shore that the water lies on, at point i. */
@@ -49,7 +101,8 @@ function mole(ctx, shore, quay) {
     if (!wet || !clear) continue;
     const mole = { id: "mole", type: "dock", class: "mole", path: curve.map(pt) };
     ctx.docks.push(mole);
-    if (ctx.sea) {
+    // (on the sea, or a great lake a headland stands out into)
+    if (ctx.sea || ctx.headland) {
       const head = curve.at(-1);
       ctx.works.push({ id: "lighthouse", type: "building", use: "watch", name: "The Lighthouse", tower: true, shape: { circle: [r1(head[0]), r1(head[1]), 0.7] }, roof: "slate", roofStyle: "flat", height: 50, chimney: false });
     }

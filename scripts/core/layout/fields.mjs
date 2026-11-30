@@ -483,7 +483,7 @@ export function fillFields({ area, r, keepOut, earlier = [], along = [], W, H, f
     cells.forEach((c, i) => { const g = find(i); if (!groups.has(g)) groups.set(g, []); groups.get(g).push(c); });
     for (const [g, list] of [...groups].sort((x, y) => x[0] - y[0])) {
       const fr = r.fork("field", g);
-      const crop = pickCrop(fr);
+      const drawn = pickCrop(fr), crop = area.grazed ? "pasture" : drawn;
       const angle = grain + (fr.chance(0.6) ? 0 : 90) + fr.range(-8, 8);
       const shade = fr.range(-1, 1), variant = fr.int(8);
       // Some fields left as grass (pasture, common, rough ground), so the land isn't cultivated wall to wall
@@ -537,7 +537,7 @@ export function fillFields({ area, r, keepOut, earlier = [], along = [], W, H, f
       const fr = r.fork("furlong", i);
       const turn = fr.chance(0.5) ? 0 : 90;
       const dir = grain + turn + fr.range(-6, 6);
-      const furlongCrop = pickCrop(fr, STRIP_DAMP);
+      const drawnF = pickCrop(fr, STRIP_DAMP), furlongCrop = area.grazed ? "pasture" : drawnF;
       // Some furlongs left as common grazing
       if (fr.next() >= coverage) { openF.add(i); return; }
       const sr = fr.fork("strips");
@@ -551,7 +551,7 @@ export function fillFields({ area, r, keepOut, earlier = [], along = [], W, H, f
       const kept = [], cuts = [];
       while (v < v1) {
         const w = stripW * sr.range(0.8, 1.25);
-        const crop = sr.chance(0.7) ? furlongCrop : pickCrop(sr, STRIP_DAMP);
+        const crop = sr.chance(0.7) ? furlongCrop : area.grazed ? (pickCrop(sr, STRIP_DAMP), "pasture") : pickCrop(sr, STRIP_DAMP);
         const shade = sr.range(-1, 1), variant = sr.int(8);
         if (pieces.length) {
           const band = [[u0 - 1, v], [u1 + 1, v], [u1 + 1, v + w], [u0 - 1, v + w]].map(fromF);

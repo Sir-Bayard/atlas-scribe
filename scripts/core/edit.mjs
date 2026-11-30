@@ -141,6 +141,7 @@ export const FIELD_TEXT = {
   "area.style": { label: "Style", names: { green: "village green", formal: "formal garden" }, auto: "village green" },
   "water.shallows": { label: "Shallows", help: "Gravel bars on the inside of its bends" },
   "water.islands": { label: "Islands", help: "Small islands where it runs wide and straight, on a settlement map (0 to 6)" },
+  "water.great": { label: "Great Lake", help: "A lake ships sail, its harbor built as the sea's (a headland city's lake)" },
   "area.cleared": { label: "Cleared near town", help: "Its trees thin toward the town: scattered trees, stumps, logs and woodpiles near it, thick woods farther off" },
   "area.light": { label: "Light", names: { none: "none", fungus: "glowing fungus", crystals: "glowing crystals" }, help: "A chambered cave's glow: patches of fungus or crystals along the walls, each a dim light" },
   "area.water": { label: "Water", names: { none: "none", pool: "pools", stream: "a stream", both: "pools and a stream" }, help: "A chambered cave's water: pools in a chamber or two, a stream along a tunnel" },
@@ -215,6 +216,7 @@ export const FIELD_TEXT = {
   "area.border": { label: "Border", help: "What bounds its fields, or a cemetery: a hedge, a drystone wall or nothing", auto: "by seed" },
   "area.margin": { label: "Margin", help: "The grass it keeps between itself and the houses, in feet", auto: "75 to 200" },
   "area.coverage": { label: "Cultivated", help: "The share of its fields that are farmed; the rest is grass (0 to 1)", auto: "0.65" },
+  "area.grazed": { label: "Grazed", help: "Every enclosed field kept as pasture, none plowed or sown" },
   "area.form": { label: "Farmstead form", names: { ell: "house and barn at a right angle", row: "house and byre end to end", court: "around a yard", pair: "facing across a yard" }, help: "How its house and barns stand", auto: "house and barn at a right angle" },
 
   "height.height": { label: "Height", help: "In feet: how far its ground stands above the ground around it (below zero, a hollow). A token's elevation follows it on the scene" },

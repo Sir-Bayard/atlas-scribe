@@ -48,7 +48,7 @@ export function outsideTheWalls(ctx) {
       ...(ctx.greens ?? []),
       ...(ctx.compounds ?? []).flatMap((c) => c.features),
       ...(ctx.precinct ? ctx.precinct.features : []),
-      ...gradientPoints({ seed, city: true, choices, districts: districts.filter((d) => !/^suburb/.test(d.id)), C, R, precinct: ctx.precinct?.at ?? null, baths: (() => { const b = (ctx.compounds ?? []).flatMap((c) => c.features).find((f) => f.use === "bathhouse"); return b ? [(b.shape.rect[0] + b.shape.rect[2]) / 2, (b.shape.rect[1] + b.shape.rect[3]) / 2] : null; })() }),
+      ...gradientPoints({ seed, city: true, choices, districts: districts.filter((d) => !/^suburb/.test(d.id)), C, R, precinct: ctx.precinct?.at ?? null, precinctKind: ctx.precinct?.kind ?? null, baths: (() => { const b = (ctx.compounds ?? []).flatMap((c) => c.features).find((f) => f.use === "bathhouse"); return b ? [(b.shape.rect[0] + b.shape.rect[2]) / 2, (b.shape.rect[1] + b.shape.rect[3]) / 2] : null; })() }),
       ...(ctx.works ?? []).filter((f) => f.type !== "dock"),
       ...outside,
       ...(camp ? camp.features : []),
