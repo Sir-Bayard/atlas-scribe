@@ -425,7 +425,7 @@ const propRole = (cls, s) => `prop.${cls}.${s}`;
 /** Whether a bank's art is laid flipped (FA's bank art has its grassy top at the top of the image: the high side). */
 const BANK_FLIP = false;
 /** The wild props laid flat on the ground (drawn first, no shadow); the rest stand up (shadowed). */
-const FLAT_PROPS = new Set(["fern", "leaves", "roots", "branch"]);
+const FLAT_PROPS = new Set(["fern", "leaves", "roots", "branch", "body", "skeleton", "horsebones"]);
 /** The classes drawn as wild props (at their art's size) wherever they come from. */
 const WILD_CLASSES = new Set(["fern", "log", "stump", "rock", "boulder", "branch", "roots", "leaves"]);
 
@@ -500,6 +500,8 @@ const ROOM_FLOOR = { wood: "floor.wood", stone: "floor.stone", dirt: "surface.di
 export const SILL = { over: 0.06, worn: 0.08, edge: 0.03 };
 /** Daylight through a window: how far in it reaches and how much wider it spreads either side, its blur, its strength. */
 export const WINDOW_LIGHT = { reach: 1.6, spread: 0.4, blur: 0.3, alpha: 0.32 };
+/** A mine's timber prop: its posts' side and its cap beam's width, in squares. */
+export const TIMBER = { post: 0.4, beam: 0.22 };
 /** The widest or tallest a small piece's own canvas is made, in pixels. */
 const SCRATCH_SIDE = 16384;
 /** The rock around caves and dungeons laid again over itself in broad patches, each turned its own way (one off the
@@ -685,7 +687,8 @@ export function rolesFor(layout) {
     if (i.kind === "prop" && i.class === "fountain") roles.add(s === "winter" ? "water.ice" : "water.pond");
     if (i.kind === "surface" && i.class === "park" && i.basin) roles.add(s === "winter" ? "water.ice" : "water.pond");
     if (i.kind === "track") roles.add("prop.minecart.summer");
-    if (i.kind === "rock") { roles.add("stone.rough.summer"); if (i.style === "cave") { roles.add("floor.cave"); roles.add("surface.dirt.summer"); } else roles.add("floor.stone"); }
+    if (i.kind === "spoil") roles.add("surface.gravel.summer");
+    if (i.kind === "rock") { roles.add("stone.rough.summer"); if (i.style === "cave" || i.rough) { roles.add("floor.cave"); roles.add("surface.dirt.summer"); } else roles.add("floor.stone"); }
     if (i.kind === "ditch") roles.add(s === "winter" ? "ground.snow.disturbed" : `surface.dirt.${s}`);
     if (i.kind === "reed") roles.add("prop.reeds");
     if (i.kind === "lily") roles.add("prop.lily");
@@ -1887,9 +1890,9 @@ function undergroundPass(brush) {
     soft(rockShape, "rgb(14,12,12)", { noise: () => noiseMask(`rock-mottle-${rk.id}`, ROCK_MOTTLE.scale, ROCK_MOTTLE.cut, ROCK_MOTTLE.soft), alpha: ROCK_MOTTLE.alpha, box });
     soft((k) => { k.beginPath(); sub(k, rk.ring); for (const r of rk.holes) sub(k, r); k.fill("evenodd"); }, "rgb(26,22,20)", { alpha: 0.62, box });
     soft((k) => { k.beginPath(); sub(k, rk.ring); for (const r of rk.holes) sub(k, r); k.fill("evenodd"); }, "rgb(70,62,54)", { noise: () => noiseMask(`rock-${rk.id}`, 2.2, 0.1, 0.35), alpha: 0.5, box });
-    // The floor: a cave's its own art where there is some (Forgotten Adventures' cave floor), less rock laid over it;
-    // else earth with rock in patches
-    if (rk.style === "cave") {
+    // The floor: a cave's or a mine's its own art where there is some (Forgotten Adventures' cave floor), less rock laid
+    // over it; else earth with rock in patches; a dungeon's flagstones
+    if (rk.style === "cave" || rk.rough) {
       const own = !!art("floor.cave");
       fill((k) => { carve(k); k.fill("evenodd"); }, tex(own ? "floor.cave" : "surface.dirt.summer"));
       soft((k) => { carve(k); k.fill("evenodd"); }, tex(rockRole), { noise: noiseMask(`cave-${rk.id}`, 3, 0.05, 0.4), alpha: own ? 0.3 : 0.55, box });
@@ -1914,7 +1917,7 @@ function undergroundPass(brush) {
     }
   }
   // A mine's works (mine.mjs): its cart track, sleepers under two iron rails; its timbers, a post at each wall and the
-  // beam's shadow across
+  // beam across overhead with its shadow
   for (const t of items("track").filter((x) => meets(bboxOf(x.path), 1))) {
     const G = 0.32;
     fill((k) => { k.lineCap = "butt"; k.lineWidth = 0.13 * pp; let carry = 0; for (let i = 1; i < t.path.length; i++) { const a = t.path[i - 1], b = t.path[i], L2 = Math.hypot(b[0] - a[0], b[1] - a[1]); if (!L2) continue; const u = [(b[0] - a[0]) / L2, (b[1] - a[1]) / L2], v = [-u[1], u[0]]; for (let d = carry; d < L2; d += 0.5) { const m = [a[0] + u[0] * d, a[1] + u[1] * d]; k.beginPath(); k.moveTo(X(m[0] - v[0] * (G + 0.16)), Y(m[1] - v[1] * (G + 0.16))); k.lineTo(X(m[0] + v[0] * (G + 0.16)), Y(m[1] + v[1] * (G + 0.16))); k.stroke(); } carry = ((carry - L2) % 0.5 + 0.5) % 0.5; } }, "rgb(92,68,44)");
@@ -1925,9 +1928,29 @@ function undergroundPass(brush) {
     }
   }
   for (const tb of items("timber").filter((x) => meets(bboxOf([x.a, x.b]), 1))) {
-    soft((k) => stroke(k, [tb.a, tb.b], 0.25, "butt"), "rgb(12,10,8)", { blur: 0.1, alpha: 0.35, box: boxAround([bboxOf([tb.a, tb.b])], 0.5) });
-    const L2 = Math.hypot(tb.b[0] - tb.a[0], tb.b[1] - tb.a[1]) || 1, u = [(tb.b[0] - tb.a[0]) / L2, (tb.b[1] - tb.a[1]) / L2];
-    for (const [p, s2] of [[tb.a, 1], [tb.b, -1]]) fill((k) => { poly(k, rectAt(p[0] + u[0] * s2 * 0.16, p[1] + u[1] * s2 * 0.16, 0.3, 0.3, (Math.atan2(u[1], u[0]) * 180) / Math.PI)); k.fill(); }, "rgb(110,80,50)");
+    const L2 = Math.hypot(tb.b[0] - tb.a[0], tb.b[1] - tb.a[1]) || 1, u = [(tb.b[0] - tb.a[0]) / L2, (tb.b[1] - tb.a[1]) / L2], deg = (Math.atan2(u[1], u[0]) * 180) / Math.PI;
+    // (the cap beam overhead and its shadow on the floor, then a squared post at each wall under its ends)
+    soft((k) => stroke(k, [[tb.a[0] + SHADOW[0] * 0.25, tb.a[1] + SHADOW[1] * 0.25], [tb.b[0] + SHADOW[0] * 0.25, tb.b[1] + SHADOW[1] * 0.25]], 0.3, "butt"), "rgb(12,10,8)", { blur: 0.12, alpha: 0.45, box: boxAround([bboxOf([tb.a, tb.b])], 0.8) });
+    fill((k) => stroke(k, [tb.a, tb.b], TIMBER.beam, "butt"), "rgba(78,56,36,0.8)");
+    fill((k) => stroke(k, [tb.a, tb.b], TIMBER.beam * 0.3, "butt"), "rgba(150,112,72,0.45)");
+    for (const [p, s2] of [[tb.a, 1], [tb.b, -1]]) {
+      const c = [p[0] + u[0] * s2 * (TIMBER.post / 2), p[1] + u[1] * s2 * (TIMBER.post / 2)];
+      fill((k) => { poly(k, rectAt(c[0] + SHADOW[0] * 0.12, c[1] + SHADOW[1] * 0.12, TIMBER.post, TIMBER.post, deg)); k.fill(); }, "rgba(10,8,6,0.5)");
+      fill((k) => { poly(k, rectAt(c[0], c[1], TIMBER.post, TIMBER.post, deg)); k.fill(); }, "rgb(112,82,52)");
+      fill((k) => { k.lineWidth = 0.04 * pp; poly(k, rectAt(c[0], c[1], TIMBER.post, TIMBER.post, deg)); k.stroke(); }, "rgb(44,30,18)");
+      fill((k) => { poly(k, rectAt(c[0] - SHADOW[0] * 0.06, c[1] - SHADOW[1] * 0.06, TIMBER.post * 0.5, TIMBER.post * 0.5, deg)); k.fill(); }, "rgba(170,132,90,0.35)");
+    }
+  }
+  // A mine's spoil heap (mine.mjs): broken rock heaped against a wall, a gravel mound lit on its sunward side, its
+  // shadow away from it
+  for (const sh of items("spoil").filter((x) => meets([x.at[0] - x.r, x.at[1] - x.r, x.at[0] + x.r, x.at[1] + x.r], 1))) {
+    const [x, y] = sh.at, rad = sh.r, bx = [x - rad - 1, y - rad - 1, x + rad + 1, y + rad + 1];
+    const edge = Array.from({ length: 14 }, (_, i) => { const a = (i / 14) * 2 * Math.PI, d = rad * (0.82 + 0.3 * hashHere(x + i, y, 11)); return [x + Math.cos(a) * d, y + Math.sin(a) * d]; });
+    soft((k) => { poly(k, edge.map(([px, py]) => [px + SHADOW[0] * 0.3, py + SHADOW[1] * 0.3])); k.fill(); }, "rgb(8,6,6)", { blur: 0.3, alpha: 0.55, box: bx });
+    soft((k) => { poly(k, edge); k.fill(); }, tex("surface.gravel.summer"), { blur: 0.12, box: bx });
+    const gr = brush.g.createRadialGradient(X(x - SHADOW[0] * rad * 0.35), Y(y - SHADOW[1] * rad * 0.35), rad * 0.1 * pp, X(x), Y(y), rad * pp);
+    gr.addColorStop(0, "rgba(236,222,200,0.55)"); gr.addColorStop(0.5, "rgba(150,134,116,0.15)"); gr.addColorStop(1, "rgba(14,10,8,0.6)");
+    soft((k) => { poly(k, edge); k.fill(); }, gr, { blur: 0.12, box: bx });
   }
   // A cave's stalagmites (cave.mjs): each a cone seen from above, a pale tip in a darker skirt with its shadow; a
   // column floor to ceiling broader. And its glow: caps of fungus, or shards of crystal, by the wall

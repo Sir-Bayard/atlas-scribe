@@ -40,9 +40,9 @@ const ON_FLANK = new Set(["rock", "boulder", "log", "stump", "branch", "roots", 
  */
 export function tidyUp(ctx) {
   const { H, W, battle, items, lanes, notes, plan, sq } = ctx;
-  // (Quick Start's own scatter, laid before the houses, ramps and ways down it may come under: left out without a note,
-  // which is for what a GM placed)
-  const briefScatter = (i) => !!plan.brief && /^(litter|rocks|brush|cover)-\d/.test(i.id ?? "");
+  // (Quick Start's own scatter and story props, laid before the houses, ramps and ways down they may come under: left
+  // out without a note, which is for what a GM placed)
+  const briefScatter = (i) => !!plan.brief && /^(litter|rocks|brush|cover)-\d|^story-\d+-\d/.test(i.id ?? "");
   const hard = items.filter((i) => i.kind === "way" && (!i.faint || lanes.includes(i))).map((w) => { const [x0, y0, x1, y1] = bbox(w.path), m = w.width / 2 + 0.05; return { w, m, box: [x0 - m, y0 - m, x1 + m, y1 + m] }; });
   const dropped = new Set();
   for (let k = items.length - 1; k >= 0; k--) {

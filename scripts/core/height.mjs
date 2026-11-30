@@ -5,7 +5,7 @@
  * walker off a cliff face and out of deep water. Pure.
  */
 import { titleCase } from "./titles.mjs";
-import { pointInPolygon, insidePoint } from "./geom.mjs";
+import { pointInPolygon, insidePoint, insidePolygon } from "./geom.mjs";
 import { bands, difference, intersect, offset, union } from "./lots/poly.mjs";
 import { edgeSpan, shiftRight, resample } from "./layout/terrain.mjs";
 import { footprint } from "./layout/battle.mjs";
@@ -44,7 +44,8 @@ export function inRings(rings, p) {
     let b = boxes.get(ring);
     if (!b || b[4] !== ring.length || b[5] !== ring[0]) { b = [Infinity, Infinity, -Infinity, -Infinity, ring.length, ring[0]]; for (const q of ring) { if (q[0] < b[0]) b[0] = q[0]; if (q[1] < b[1]) b[1] = q[1]; if (q[0] > b[2]) b[2] = q[0]; if (q[1] > b[3]) b[3] = q[1]; } boxes.set(ring, b); }
     if (p[0] < b[0] || p[0] > b[2] || p[1] < b[1] || p[1] > b[3]) continue;
-    if (pointInPolygon(p, ring)) n++;
+    // (a long ring through its index: a hewn mine's walls have hundreds of points)
+    if (insidePolygon(p, ring)) n++;
   }
   return n % 2 === 1;
 }

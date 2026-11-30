@@ -30,14 +30,14 @@ A scene made with 1.4 stays as it is until you open its plan and click Update Sc
 - Turned and mirrored by the seed; features meet at a point (the road fords the stream, the stream falls over the cliff); arrangements beyond straight across. A roadside building's or a camp's road forks or bends away past it, its stream crossing there.
 - Maps that play well: every part reachable, a way up each cliff unless Sheer Cliff, cover spread at useful spacing, slowing regions on whole squares, and a note when a Large creature misses a fifth or more of the open ground (on a dungeon, the smaller places it misses are in the key's Getting Around).
 - Smooth hills, clear water with beds and riffles (shallow rapids), waterfalls that pour over the cliff, fords and ramps that read as what they are.
-- Scatter by place (fallen logs only at the wood's edge), worn paths, story props with a line for the GM, tree trunks as cover.
+- Scatter by place (fallen logs only at the wood's edge), worn paths, eighteen kinds of story props with a line for the GM (some only at a roadside building, a camp or a ruin), tree trunks as cover.
 - Street maps: town houses in rows wall to wall, the notable building in full, the neighbors roofs only (or Full Interiors), quarter dressing and street furniture; a hamlet's or village's Market quarter is its homes around a market place with stalls; streets climb a cliff by a ramp and cross a stream on a bridge; a paved quarter's plots behind its houses are worn earth and yard.
 - Castles on a rise or a crag with a ditch, never a plain square: drawn in from front to back, the keep against the back wall in a corner or off to one side, the yard's ranges against the curtain or built on against the keep, wall stairs where a stretch of wall has room. They paint about three times as fast.
 - Light and shade, materials and color, painted glows around lights.
 - Time and weather (dawn, dusk, rain, overcast) and States (Ruined, Burned, Flooded, Deep Flood, Market Day, Quiet), each lining up with the map intact.
 
 **Dungeons**
-- Dungeons from a graph: an entrance, a goal behind a lock with its key, a trapped short way, a secret passage, a pit; rooms shaped and furnished by role and Theme. A pit or a circle carries any token that steps in, a monster you move too.
+- Dungeons from a graph: an entrance, a goal behind a lock with its key, a trapped short way, a secret passage, a pit; rooms shaped, furnished and named by role and Theme, with three or more names for each, picked by the seed. A pit or a circle carries any token that steps in, a monster you move too.
 - Size (Lair, Complex, Sprawling, Megadungeon) and Levels (1 to 5), each level its own Foundry level joined by stairs, pits dropping to the level below.
 - Mazes with shifting doors (Shift the Maze), Secrets.
 - Traps (None to Many) that go off on their own, whisper you the linked hazard and do their part (doors lock, a pit drops a level, a circle teleports), with Tells; Set Pieces (levers, a vault door, a portal pair); an outdoor Hazard.
@@ -45,10 +45,10 @@ A scene made with 1.4 stays as it is until you open its plan and click Update Sc
 
 **Special sites**
 - Caves of chambers and tunnels, with Light (fungus or crystals) and water; the rock around caves and dungeons laid in broad turned patches, so its texture doesn't repeat as a grid.
-- Towers by Use (watchtower, wizard's tower, lighthouse, bell tower, prison tower) and Floors, each in grounds of its own: an outbuilding by its use (a watchman's shed, a study, a keeper's cottage, a ringers' store, a gaoler's house) and, for a watchtower, a wizard's tower or a bell tower, a low wall around its yard.
+- Towers by Use (watchtower, wizard's tower, lighthouse, bell tower, prison tower) and Floors, each in grounds of its own: an outbuilding by its use (a watchman's shed, a study, a keeper's cottage, a ringers' store, a jailer's house) and, for a watchtower, a wizard's tower or a bell tower, a low wall around its yard.
 - Ships (cog, warship, galley), docked or at sea, each deck a level.
 - Below: sewers under a street, a temple's crypt, a manor's cellar and attic.
-- Mines with galleries, an adit, a cart track and carts.
+- Mines hewn from rough rock: galleries and rooms of uneven width with rock and earth underfoot, an adit, a cart track and carts, timber props and a spoil heap.
 - A tree village, cliff dwellings and an arena, its stands in stone rows.
 
 **Linked places, sets and sound**

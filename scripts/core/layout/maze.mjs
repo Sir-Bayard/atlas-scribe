@@ -7,7 +7,7 @@
  * zones and notes), for layUnderground to carve. Squares are the plan's; from the stream given. Pure.
  */
 
-import { nameOf, the } from "./dungeon.mjs";
+import { roomNamer, the } from "./dungeon.mjs";
 
 /** How much of a maze's dead ends are opened into a neighbor (its loops), and how many shifting doors in each group. */
 export const MAZE = { braid: 0.5, shifting: 4 };
@@ -18,11 +18,11 @@ const HEARTS = { crypt: "The Heart of the Tombs", prison: "The Pit at the Center
 /**
  * The maze laid out in the box [x0, y0, x1, y1] (whole squares). size: "lair", "complex", "sprawling" or "mega" (its
  * heart bigger and its rooms more as it grows); wide: passages two squares; secrets: "none", "some" (one room behind a
- * secret door) or "many" (every room); shifting: doors in each group. Returns { rooms: [{ id, role, name, rect, shape,
+ * secret door) or "many" (every room); shifting: doors in each group; names: the dungeon's room names (roomNamer). Returns { rooms: [{ id, role, name, rect, shape,
  * poly }], corridors: [{ kind: "open", cells: [[x, y]], wide: 1 }], doors: [{ a, b, kind, room, shift? }], zones: [],
  * rubble: [], theme, notes, roomNotes, missing: 0, maze: { cells: [cols, rows], loops } }, or null when it doesn't fit.
  */
-export function layMaze(box, r, { theme = "crypt", size = "complex", wide = false, secrets = "some", shifting = MAZE.shifting } = {}) {
+export function layMaze(box, r, { theme = "crypt", size = "complex", wide = false, secrets = "some", shifting = MAZE.shifting, names = roomNamer() } = {}) {
   const [bx0, by0, bx1, by1] = box.map(Math.round);
   const w = wide ? 2 : 1, p = w + 1;
   const cols = Math.floor((bx1 - bx0 - 1) / p), rows = Math.floor((by1 - by0 - 1) / p);
@@ -45,11 +45,11 @@ export function layMaze(box, r, { theme = "crypt", size = "complex", wide = fals
   const heart = Math.min({ lair: 2, complex: 3, sprawling: 3, mega: 4 }[size] ?? 3, cols - 6, rows - 6);
   if (heart < 2) return null;
   const hi = Math.floor((cols - heart) / 2), hj = Math.floor((rows - heart) / 2);
-  addRoom("goal", hi, hj, heart, heart, HEARTS[theme] ?? nameOf("goal", theme));
+  addRoom("goal", hi, hj, heart, heart, HEARTS[theme] ?? names.name("goal", theme));
   // (the entrance: two cells by two on an edge's middle, by the seed)
   const edge = r.int(4);
   const ei = edge === 0 ? 0 : edge === 1 ? cols - 2 : Math.floor(cols / 2) - 1, ej = edge === 2 ? 0 : edge === 3 ? rows - 2 : Math.floor(rows / 2) - 1;
-  addRoom("entrance", ei, ej, 2, 2, nameOf("entrance", theme));
+  addRoom("entrance", ei, ej, 2, 2, names.name("entrance", theme));
   const want = { lair: 1, complex: 3, sprawling: 5, mega: 7 }[size] ?? 3;
   const sides = ["shrine", "store", "cells", "quarters"];
   for (let t = 0; t < 60 && rooms.length < want + 2; t++) {
@@ -60,7 +60,7 @@ export function layMaze(box, r, { theme = "crypt", size = "complex", wide = fals
     if (!clear) continue;
     const role = sides[(rooms.length - 2) % sides.length];
     // (a second room of a kind told apart: the Second Storeroom)
-    const again = rooms.filter((q) => q.role === role).length, base = nameOf(role, theme);
+    const again = rooms.filter((q) => q.role === role).length, base = names.name(role, theme);
     addRoom(role, i0, j0, ci, cj, again ? `${["", "Second", "Third", "Fourth"][again] ?? "Another"} ${base.replace(/^The /, "")}`.replace(/^/, /^The /.test(base) ? "The " : "") : base);
   }
   // The maze itself: a perfect maze over the free cells (a walk that backs up at dead ends), then braided

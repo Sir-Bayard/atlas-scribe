@@ -1,12 +1,14 @@
 /**
  * AtlasScribe's mine: a dungeon of the mine theme laid from its graph (dungeon.mjs), with what a working mine has.
  * Its adit, a gallery straight from the entrance out to the map's nearest edge, open to the daylight; its cart track
- * of two rails on sleepers from the adit's mouth through the rooms and galleries of its main way to the deep seam, a
- * spur to its ore store; ore carts on the track; and timber props across its galleries every few squares.
+ * of two rails on sleepers from the adit's mouth through the rooms and galleries of its main way to its goal (the seam
+ * being worked), a spur to its ore store; ore carts on the track; and timber props across its galleries every few
+ * squares. And for any dungeon of the mine theme, works or none: its walls hewn unevenly into the rock (roughWalls) and
+ * a spoil heap against a wall (spoilHeap).
  *
  * Squares are the plan's. Pure.
  */
-import { pointInPolygon, polygonsOverlap, distanceToPath } from "../geom.mjs";
+import { pointInPolygon, polygonsOverlap, distanceToPath, insidePolygon, ringDistance } from "../geom.mjs";
 
 /** The compass side a direction square to the map runs to. */
 const sideOf = (d) => (d[0] > 0 ? "e" : d[0] < 0 ? "w" : d[1] > 0 ? "s" : "n");
@@ -232,6 +234,121 @@ function alongPath(path, f) {
     const a = path[i - 1], b = path[i], l = Math.hypot(b[0] - a[0], b[1] - a[1]);
     if (want <= l && l > 0) return { at: pt([a[0] + ((b[0] - a[0]) * want) / l, a[1] + ((b[1] - a[1]) * want) / l]), rot: r3((Math.atan2(b[1] - a[1], b[0] - a[0]) * 180) / Math.PI) };
     want -= l;
+  }
+  return null;
+}
+
+/**
+ * How a mine's walls are left rough: the farthest a wall is cut back into the rock (squares), the length of its slow
+ * waves, the step it's worked at, how near the area's edge or a secret passage it stays where it was (a pinned point
+ * gives its own reach) and over how far it eases out from there, how near a corner it eases, and the least rock kept
+ * between two parts of the floor.
+ */
+export const ROUGH = { most: 0.6, wave: 2.4, step: 0.5, pin: 1.1, ease: 1.2, corner: 1.6, keep: 0.5 };
+
+/**
+ * A mine's floor with its walls cut back unevenly into the rock, never in (the caller's simplifying aside, a few
+ * hundredths of a square): so its galleries and rooms are of uneven width, as hewn rock is, and everything laid on the
+ * floor stays on it. rings: the floor's rings (holes among them); pins: points [x, y, reach] the walls keep to within
+ * reach of them; paths: closed rings the walls keep to within ROUGH.pin of them; area: the polygon the floor stays
+ * inside. Rings under 3 square squares (pillars) are left as they are. Returns the new rings.
+ */
+export function roughWalls(rings, r, { pins = [], paths = [], area = null } = {}) {
+  const R = ROUGH;
+  // (whether a point is on the floor, even-odd over all its rings, by the edges in its row of a square only: a maze's
+  // ring has thousands of points and a box as big as the map)
+  const rows = new Map();
+  for (const ring of rings) for (let i = 0; i < ring.length; i++) {
+    const a = ring[i], b = ring[(i + 1) % ring.length];
+    if (a[1] === b[1]) continue;
+    for (let y = Math.floor(Math.min(a[1], b[1])); y <= Math.floor(Math.max(a[1], b[1])); y++) { if (!rows.has(y)) rows.set(y, []); rows.get(y).push([a, b]); }
+  }
+  const inFloor = (p) => {
+    let n = 0;
+    for (const [a, b] of rows.get(Math.floor(p[1])) ?? []) if ((a[1] > p[1]) !== (b[1] > p[1]) && p[0] < a[0] + ((p[1] - a[1]) * (b[0] - a[0])) / (b[1] - a[1])) n++;
+    return n % 2 === 1;
+  };
+  // (the pins in cells of 2 squares, so a point looks only at those near it)
+  const cell = 2, grid = new Map(), reach = Math.max(0, ...pins.map((q) => q[2])) + R.ease;
+  for (const q of pins) { const k = `${Math.floor(q[0] / cell)},${Math.floor(q[1] / cell)}`; if (!grid.has(k)) grid.set(k, []); grid.get(k).push(q); }
+  const span = Math.ceil(reach / cell);
+  // (how far past the nearest pin's reach a point lies, up to ROUGH.ease past it: beyond that it makes no difference)
+  const pinned = (p) => {
+    let best = R.ease;
+    const ci = Math.floor(p[0] / cell), cj = Math.floor(p[1] / cell);
+    for (let dj = -span; dj <= span; dj++) for (let di = -span; di <= span; di++) for (const q of grid.get(`${ci + di},${cj + dj}`) ?? []) best = Math.min(best, Math.hypot(p[0] - q[0], p[1] - q[1]) - q[2]);
+    for (const h of paths) if (best > 0) best = Math.min(best, ringDistance(p, h) - R.pin);
+    if (area && best > 0) best = Math.min(best, ringDistance(p, area) - R.pin);
+    return best;
+  };
+  const areaOf = (ring) => Math.abs(ring.reduce((t, p, i) => { const q = ring[(i + 1) % ring.length]; return t + p[0] * q[1] - q[0] * p[1]; }, 0)) / 2;
+  return rings.map((ring, ri) => {
+    if (areaOf(ring) < 3) return ring;
+    // (points every step along the ring, each with the corner it lies nearest)
+    const pts = [];
+    for (let i = 0; i < ring.length; i++) {
+      const a = ring[i], b = ring[(i + 1) % ring.length], L = Math.hypot(b[0] - a[0], b[1] - a[1]), n = Math.max(1, Math.round(L / R.step));
+      for (let k = 0; k < n; k++) pts.push({ p: [a[0] + ((b[0] - a[0]) * k) / n, a[1] + ((b[1] - a[1]) * k) / n], u: [(b[0] - a[0]) / (L || 1), (b[1] - a[1]) / (L || 1)], turn: k === 0 });
+    }
+    // (how far along the ring each point lies from the nearest true corner: where the wall turns, not where a straight
+    // run happens to have a point, as a wall built of squares does at every square)
+    const corners = pts.map((q, k) => q.turn && Math.abs(q.u[0] * pts[(k - 1 + pts.length) % pts.length].u[1] - q.u[1] * pts[(k - 1 + pts.length) % pts.length].u[0]) > 0.17);
+    const m = pts.length, near = new Array(m).fill(Infinity);
+    for (let pass = 0; pass < 2; pass++) for (let k = 0; k < 2 * m; k++) { const i = pass ? (2 * m - 1 - k) % m : k % m, j = pass ? (i + 1) % m : (i - 1 + m) % m; near[i] = corners[i] ? 0 : Math.min(near[i], near[j] + R.step); }
+    pts.forEach((q, k) => { q.corner = near[k]; });
+    // (slow waves along the ring, a value a wave and smooth between, closing on itself)
+    const total = pts.length * R.step, waves = Math.max(2, Math.round(total / R.wave)), wr = r.fork("rough", ri), lat = Array.from({ length: waves }, () => wr.next());
+    const wave = (s) => { const x = (s / total) * waves, i = Math.floor(x) % waves, t = x - Math.floor(x), e = t * t * (3 - 2 * t); return lat[i] * (1 - e) + lat[(i + 1) % waves] * e; };
+    return pts.map(({ p, u, corner }, k) => {
+      // (out of the floor: the side of the ring away from it)
+      let n = [u[1], -u[0]];
+      if (inFloor([p[0] + n[0] * 0.2, p[1] + n[1] * 0.2])) n = [-n[0], -n[1]];
+      const ease = Math.max(0, Math.min(1, pinned(p) / R.ease)) * Math.min(1, corner / R.corner);
+      let push = R.most * wave(k * R.step) * ease;
+      if (push <= 0.02) return p;
+      // (never so far that less than ROUGH.keep of rock stays between it and another part of the floor, or past the area)
+      for (let t = 0.1; t <= push * 2 + R.keep + 1e-9; t += 0.1) {
+        const q = [p[0] + n[0] * t, p[1] + n[1] * t];
+        if (inFloor(q) || (area && !insidePolygon(q, area))) { push = Math.min(push, Math.max(0, (t - R.keep) / 2)); break; }
+      }
+      return [p[0] + n[0] * push, p[1] + n[1] * push];
+    });
+  });
+}
+
+/** A mine's spoil heap: its radius in squares (least: where no room has space for that), how far it keeps off the track,
+ * doors, furniture, what it only keeps from covering (mark) and what's avoided, and how far past its radius from a wall
+ * it may lie (wall: so it lies against one). */
+export const SPOIL = { r: [1.1, 1.5], least: 0.9, track: 0.6, door: 1.2, furniture: 0.5, mark: 0.2, avoid: 1, wall: 0.3 };
+
+/**
+ * A mine's spoil heap of broken rock, heaped against a wall: in its worked-out stopes, else a fallen or flooded stope,
+ * else the seam being worked or the ore store, else a hall, where it keeps off the track, the doors, the furniture and
+ * the boxes to avoid (a level's stairs, a trap's squares and where it lands a token). laid: layDungeon's; tracks: the
+ * works' track paths; furniture: points [x, y] (its furniture and carts); marks: points it only keeps from covering (the
+ * rooms' pins, the levers, the timbers' ends and middles); avoid: polygons; ok(p): false where the heap may not go (cut
+ * off the map), the next room tried. Where no room has space, a smaller heap (SPOIL.least) is tried again. Returns
+ * { at, r, room } or null when no room has space.
+ */
+export function spoilHeap(laid, r, { tracks = [], furniture = [], marks = [], avoid = [], ok = () => true } = {}) {
+  const first = r.range(...SPOIL.r);
+  const doors = laid.doors.map((d) => mid(d.a, d.b));
+  const order = ["cells", "lair", "goal", "store", "hall"].flatMap((role) => laid.rooms.filter((q) => q.role === role));
+  // (where no room has space for it, a smaller heap)
+  for (const rad of [first, SPOIL.least]) for (const q of order) {
+    const ring = [...q.poly, q.poly[0]], [x0, y0, x1, y1] = q.rect, pillars = (q.pillars ?? []).map(([x, y]) => [x + 0.5, y + 0.5]);
+    const best = [];
+    for (let x = x0 + 0.5; x < x1; x += 0.5) for (let y = y0 + 0.5; y < y1; y += 0.5) {
+      const p = [x, y], wall = distanceToPath(p, ring);
+      if (!pointInPolygon(p, q.poly) || wall < rad * 0.7 || wall > rad + SPOIL.wall || !ok(p)) continue;
+      if (tracks.some((t) => distanceToPath(p, t) < rad + SPOIL.track) || doors.some((d) => Math.hypot(d[0] - x, d[1] - y) < rad + SPOIL.door)) continue;
+      if (furniture.some((f) => Math.hypot(f[0] - x, f[1] - y) < rad + SPOIL.furniture) || marks.some((f) => Math.hypot(f[0] - x, f[1] - y) < rad + SPOIL.mark) || pillars.some((c) => Math.hypot(c[0] - x, c[1] - y) < rad + 0.8)) continue;
+      if (avoid.some((a) => pointInPolygon(p, a) || distanceToPath(p, [...a, a[0]]) < rad + SPOIL.avoid)) continue;
+      best.push({ p, wall });
+    }
+    // (heaped against the wall: the spot nearest it)
+    best.sort((a, b) => a.wall - b.wall || a.p[0] - b.p[0] || a.p[1] - b.p[1]);
+    if (best.length) return { at: pt(best[0].p), r: r3(rad), room: q.id };
   }
   return null;
 }

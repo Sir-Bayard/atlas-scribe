@@ -9,13 +9,13 @@
 import { bbox, distanceToPath, pointInPolygon, polygonsOverlap, shapeToPolygon } from "../geom.mjs";
 import { union, difference, intersect, signedArea } from "../lots/poly.mjs";
 import { simplify } from "./battle.mjs";
-import { THEMES, SCALES, DEEPER, missionGraph, wingGraph, layDungeon, furnitureFor, roleKind, nameOf, the } from "./dungeon.mjs";
+import { THEMES, SCALES, DEEPER, missionGraph, wingGraph, layDungeon, furnitureFor, roleKind, nameOf, roomNamer, the } from "./dungeon.mjs";
 import { alongWalls } from "./castle.mjs";
 import { layMaze } from "./maze.mjs";
 import { placeTraps } from "./traps.mjs";
 import { placeSetPieces } from "./setpieces.mjs";
 import { layCave } from "./cave.mjs";
-import { aditOf, mineWorks } from "./mine.mjs";
+import { aditOf, mineWorks, roughWalls, spoilHeap } from "./mine.mjs";
 
 /** The wear a floor square can have, how often, and which may lie beside which (every kind beside clean ground). */
 export const WEAR = {
@@ -270,7 +270,7 @@ export function layUnderground(f, r, given = null) {
     const isBox = poly.length === 4 && poly.every(([x, y]) => (x === x0 || x === x1) && (y === y0 || y === y1));
     if (!isBox) [x0, y0, x1, y1] = innerBox(poly, [x0, y0, x1, y1]);
     const theme = THEMES.includes(f.theme) ? f.theme : THEMES[r.fork("theme").int(THEMES.length)];
-    const maze = layMaze([x0 + 1, y0 + 1, x1 - 1, y1 - 1], r.fork("maze"), { theme, size: f.scale ?? "complex", wide: f.corridors === "wide", secrets: f.secrets ?? "some" });
+    const maze = layMaze([x0 + 1, y0 + 1, x1 - 1, y1 - 1], r.fork("maze"), { theme, size: f.scale ?? "complex", wide: f.corridors === "wide", secrets: f.secrets ?? "some", names: roomNamer(r.fork("room-names")) });
     const name = f.name ?? f.id;
     if (!maze) { const alt = layUnderground({ ...f, design: "rooms" }, r); return { ...alt, notes: [`"${name}" has no room for a maze${f.corridors === "wide" ? " with passages two squares wide" : ""}, so it's split into rooms.`, ...(alt.notes ?? [])] }; }
     const made = layUnderground(f, r, { laid: maze });
@@ -302,7 +302,7 @@ export function layUnderground(f, r, given = null) {
       let spare = null;
       // (more tries when a side is wanted and none of the first reaches it)
       for (let t = 0; t < (side && spare ? 240 : 24) && !laid; t++) {
-        const one = layDungeon(missionGraph(r.fork("graph", n, t), n, { sides }), inner, r.fork("lay", n, t), { theme, wide: f.corridors === "wide", outside, secrets: f.secrets ?? "some" });
+        const one = layDungeon(missionGraph(r.fork("graph", n, t), n, { sides }), inner, r.fork("lay", n, t), { theme, wide: f.corridors === "wide", outside, secrets: f.secrets ?? "some", names: roomNamer(r.fork("room-names")) });
         if (one && !one.missing) { if (!side || reachesSide(one, poly, side)) laid = one; else spare ??= one; }
         else first ??= one;
       }
@@ -412,6 +412,19 @@ export function layUnderground(f, r, given = null) {
         extra.push({ kind: "daylight", id: `${f.id}/mouth`, from: f.id, at: m.at, dir: m.dir, width: m.width });
       }
     }
+    // A mine's spoil heap of broken rock against a wall, loose rock on it (any dungeon of the mine theme, works or none),
+    // clear of the track, its timbers and carts, the doors and levers, the rooms' furniture and pins, a trap and where it
+    // lands a token, a set piece's circle and a secret passage
+    if (theme === "mine") {
+      const furn = extra.filter((x) => x.kind === "interior").flatMap((it) => (it.furniture ?? []).map((fu) => [fu.x, fu.y]));
+      const marks = [...extra.filter((x) => x.kind === "story" && x.from === f.id).map((x) => x.at), ...extra.filter((x) => x.kind === "lever").flatMap((l) => [l.at, l.a, l.b]), ...extra.filter((x) => x.kind === "timber").flatMap((t) => [t.a, t.b, mid2(t.a, t.b)])].filter(Boolean);
+      const heap = spoilHeap(laid, r.fork("spoil"), { tracks: works?.tracks ?? [], furniture: [...furn, ...(works?.carts ?? []).map((c) => c.at)], marks, ok: kept, avoid: [...(given?.avoid ?? []), ...tr.traps.flatMap((t) => [t.poly, t.to && !t.to.down ? t.to.poly : null]).filter(Boolean), ...sp.portals.map((p) => p.poly), ...sp.keep, ...hidden] });
+      if (heap) {
+        extra.push({ kind: "spoil", id: `${f.id}/spoil`, from: f.id, at: heap.at, r: heap.r });
+        const sr = r.fork("spoil-rock");
+        for (let k = 0; k < 9; k++) { const a = sr.next() * 2 * Math.PI, d = Math.sqrt(sr.next()) * heap.r * 0.8; extra.push({ kind: "prop", id: `${f.id}/spoil-rock${k + 1}`, from: f.id, class: "rock", x: r3(heap.at[0] + Math.cos(a) * d), y: r3(heap.at[1] + Math.sin(a) * d), rot: sr.int(360), variant: sr.int(8), scale: 0.45 + sr.next() * 0.4 }); }
+      } else mineSaid.push(`${given?.levels > 1 ? `Level ${given.level + 1}` : "The mine"} has no chamber with room for a spoil heap against a wall, so it has none.`);
+    }
     said = [...(given ? laid.notes : [theme === "mine" && f.track && !f.name ? `The mine is laid out from its graph: ${laid.rooms.length} rooms.` : `"${f.name ?? f.id}" is ${/^[aeiou]/.test(theme) ? "an" : "a"} ${theme} laid out from its graph: ${laid.rooms.length} rooms.`, ...laid.notes]), ...mineSaid, ...tr.notes, ...sp.notes];
   } else if (cave && f.design === "chambers") {
     // (a cave of chambers and tunnels, cave.mjs: its water, ledge, stalagmites, glow and daylight its own items)
@@ -467,12 +480,20 @@ export function layUnderground(f, r, given = null) {
     const onKept = ([a, b]) => { const m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]; return !main || pointInPolygon(m, main) || distanceToPath(m, [...main, main[0]]) < 0.05; };
     doors = doors.filter(onKept);
   }
+  // (a mine's walls hewn unevenly: cut back into the rock, except by its doors, levers, timbers, furniture and spoil heap, its
+  // secret passages, its adit and its area's edge, which keep theirs)
+  if (laid && laid.theme === "mine") {
+    const pins = [...extra.filter((x) => x.kind === "door" || x.kind === "lever").flatMap((d) => [d.a, d.b, mid2(d.a, d.b)].map((p) => [...p, 1])), ...extra.filter((x) => x.kind === "timber").flatMap((t) => [[...t.a, 0.3], [...t.b, 0.3]]), ...extra.filter((x) => x.kind === "interior").flatMap((it) => (it.furniture ?? []).map((fu) => [fu.x, fu.y, 0.8])), ...extra.filter((x) => x.kind === "spoil").map((h) => [...h.at, h.r + 0.3])];
+    // (worked at half-square steps, then thinned where a run is near enough straight, so later steps test fewer points)
+    rings = union(roughWalls(rings, r.fork("walls"), { pins, paths: [...hidden, ...(adit ? [adit.poly] : [])], area: poly }).map((ring) => simplifyRing(ring, 0.04)));
+  }
   rings = rings.filter((ring) => ring.length >= 3 && Math.abs(signedArea(ring)) > 0.5);
   if (!rings.length) return { items, floor: [] };
   // (the rock's holes are the floor as painted: a secret passage left out, so the picture shows rock there and the
   // room's wall straight across its secret door; its walls and floor stand all the same)
   const shown = hidden.length ? difference(rings, hidden).filter((ring) => ring.length >= 3 && Math.abs(signedArea(ring)) > 0.01) : rings;
-  items.push({ kind: "rock", id: `${f.id}/rock`, from: f.id, ring: poly, holes: shown, style: cave ? "cave" : "dungeon", ...(hidden.length ? { hidden } : {}) });
+  // (a mine's floor rough rock and earth, as a cave's is, not a dungeon's flagstones)
+  items.push({ kind: "rock", id: `${f.id}/rock`, from: f.id, ring: poly, holes: shown, style: cave ? "cave" : "dungeon", ...(laid?.theme === "mine" ? { rough: true } : {}), ...(hidden.length ? { hidden } : {}) });
   items.push({ kind: "surface", id: `${f.id}/floor`, from: f.id, class: cave ? "cavefloor" : "dungeonfloor", rings });
   // (a mine's walls left open across its adit's mouth, where it runs out of the map)
   if (adit && !caveWalls) caveWalls = openAt(rings, poly);
@@ -540,7 +561,7 @@ function pickLevel(f, r, inner, theme, scale, { below = false, above = false, ac
     for (const n of sizes) {
       for (let t = 0; t < 24 && !laid; t++) {
         const g = S.wings ? wingGraph(r.fork(tag, "wings", ...n, t), { wings: n[0], m: n[1], sides }) : missionGraph(r.fork(tag, "graph", n, t), n, { sides });
-        const one = layDungeon(g, inner, r.fork(tag, "lay", n, t), { theme, wide, below, above, anchor, secrets: f.secrets ?? "some" });
+        const one = layDungeon(g, inner, r.fork(tag, "lay", n, t), { theme, wide, below, above, anchor, secrets: f.secrets ?? "some", names: roomNamer(r.fork("room-names")) });
         if (!one || (accept && !accept(one))) continue;
         if (!one.missing) laid = one;
         else if (!first || one.missing < first.missing) first = one;
@@ -613,7 +634,7 @@ function layLevels(f, r, poly) {
   if (levels.length < want) {
     const { laid, theme: th } = levels[levels.length - 1], g = laid.rooms.find((q) => q.role === "goal");
     if (g && g.as) {
-      const was = g.name, now = nameOf("goal", th), swap = (t) => t.split(the(was)).join(the(now)).split(was).join(now);
+      const was = g.name, now = nameOf("goal", th, roomNamer(r.fork("room-names"))), swap = (t) => t.split(the(was)).join(the(now)).split(was).join(now);
       g.name = now; delete g.as;
       laid.notes = laid.notes.map(swap);
       for (const id of Object.keys(laid.roomNotes ?? {})) laid.roomNotes[id] = laid.roomNotes[id].map(swap);

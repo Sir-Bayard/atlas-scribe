@@ -450,7 +450,7 @@ export function briefPlan(input = {}, opts = {}) {
   // 2. The site's own, by its road and before the cliff and the water, which keep clear of it: a building set back from
   // its road, a camp (a street's district comes after them, since its houses keep off them themselves)
   let site = null;
-  const before = features.length;
+  const before = features.length, takenBefore = taken.length;
   if (b.site === "roadside") site = roadside(b, r, W, H, road, features, taken);
   if (b.site === "camp") site = camp(b, r, W, H, road, features, taken, campTop);
   if (b.site === "castle") site = castle(b, r, W, H, features, taken, has("road"));
@@ -460,6 +460,8 @@ export function briefPlan(input = {}, opts = {}) {
   if (b.site === "cliffs") site = cliffSite(b, r, W, H, features, taken);
   if (b.site === "arena") site = arenaSite(b, r, W, H, features, taken);
   if (site?.notes) notes.push(...site.notes);
+  // (what the site keeps clear for itself: a story beside it may come closer than that, its props kept off its walls)
+  const siteTaken = new Set(taken.slice(takenBefore));
   const sitePts = pointsOf(features.slice(before));
   if (site?.pts) sitePts.push(...site.pts); // (a castle's walls and towers, all around)
   const clearOfSite = (path, d) => sitePts.every((q) => nearPath(q, path) > d + (q[2] ?? 0));
@@ -695,7 +697,7 @@ export function briefPlan(input = {}, opts = {}) {
   // 6b. Stories: something that happened here, out of doors, with a line for the GM
   // (a story's tracks, its camp, its ruts aren't laid under a deep flood: said, when one was asked for)
   if (STORY_SITES.includes(b.site) && b.story !== "none" && b.state === "deep" && input.story && input.story !== "none") notes.push("A deep flood covers the ground, so no story props are laid.");
-  if (STORY_SITES.includes(b.site) && b.story !== "none" && b.state !== "deep") notes.push(...stories(b, rng(b.seed, "brief", "story", b.site), W, H, features, taken, free, wild?.meets ?? siteMeets));
+  if (STORY_SITES.includes(b.site) && b.story !== "none" && b.state !== "deep") notes.push(...stories(b, rng(b.seed, "brief", "story", b.site), W, H, features, taken, free, wild?.meets ?? siteMeets, site?.at ? { at: site.at, r: site.r ?? 3, own: siteTaken, foot: site.id ? features.find((f) => f.id === site.id && f.type === "building") : null } : null));
   // 6c. A wilderness's centerpiece hazard, where its features meet, asked for
   if (b.site === "wilderness" && b.hazard === "one") notes.push(...centerpiece(rng(b.seed, "brief", "hazard"), W, H, features, taken, free, wild?.meets ?? []));
 
@@ -868,10 +870,12 @@ function unknownKeys(input, b) {
 const STORY_SITES = ["wilderness", "roadside", "camp"];
 
 /**
- * Stories: each a few props telling what happened, a pin for the GM and a line. road: it lies on or by a road.
- * make(at, u, r, add): lays its props (at: where; u: a unit vector, along the road when by one); returns nothing.
+ * Stories: each a few props telling what happened, a pin for the GM and a line. road: it lies on or by a road (on: on
+ * it); tracks: prints across the map (a wilderness's); sites and states: only on those sites and in those states;
+ * nearSite: beside the site itself (a roadside building's yard, a camp); room: how far it keeps clear (squares). make(at, u, r, add): lays its props (at: where;
+ * u: a unit vector, along the road when by one); returns nothing.
  */
-const STORIES = [
+export const STORIES = [
   { key: "cart", name: "Overturned Cart", road: true, note: "A cart lies on its side, its load spilled across the ground. The mule is gone, and its harness was cut, not broken.",
     make: (at, u, r, add) => { add("cart", at, deg(u) + 90 + r.range(-30, 30), { size: 15 }); ["crate", "barrel", "sacks", "crate"].forEach((c, k) => add(c, off(at, u, r.range(-2.2, 2.2), r.range(1.2, 2.6) * (k % 2 ? 1 : -1)), r.next() * 360)); } },
   { key: "felled", name: "Felled Tree", road: true, on: true, note: "A tree has been felled across the road, the cut fresh and clean: a toll, or an ambush.",
@@ -884,6 +888,30 @@ const STORIES = [
     make: (at, u, r, add) => { add("crate", at, deg(u)); add("crate", off(at, u, 0.9, 0), deg(u) + 6); add("crate", off(at, u, 0.4, 0.9), deg(u) - 9); add("barrel", off(at, u, -1, 0.5), 0); add("planks", off(at, u, -0.6, -1), r.next() * 360); } },
   { key: "tracks", name: "Heavy Tracks", tracks: true, note: "Big prints come out of the undergrowth, cross here and go on. Whatever made them walks on two legs and is heavy.",
     make: () => {} },
+  { key: "traveler", name: "Fallen Traveler", note: "A traveler lies face down, a few days dead, their pack beside them. Nothing was taken: whatever killed them wasn't after coin.",
+    make: (at, u, r, add) => { add("body", at, deg(u) + r.range(-40, 40)); add("sacks", off(at, u, 0.9, 0.6), r.next() * 360); add("branch", off(at, u, -1.1, -0.7), r.next() * 360); } },
+  { key: "picked", name: "Picked-Over Body", note: "A body stripped of its boots and coat, the pockets turned out. A ring is still on one hand, too tight to pull off, or missed.",
+    make: (at, u, r, add) => { add("body", at, deg(u) + r.range(-60, 60)); add("crate", off(at, u, 1.3, -0.5), r.next() * 360); add("sacks", off(at, u, -1, 1), r.next() * 360); } },
+  { key: "bones", name: "Old Bones", note: "Bones in the grass, picked clean and scattered a little by animals. A rusted buckle lies among them; no one ever came looking.",
+    make: (at, u, r, add) => { add("skeleton", at, r.next() * 360); add("leaves", off(at, u, 1.2, -0.4), r.next() * 360); add("rock", off(at, u, -0.9, 1), r.next() * 360); } },
+  { key: "horse", name: "Horse Bones", road: true, note: "A horse's bones, still in what's left of its harness. The cart it pulled is gone, and the traces were cut.",
+    make: (at, u, r, add) => { add("horsebones", at, deg(u) + r.range(-30, 30)); add("planks", off(at, u, 1.4, 0.4), deg(u) + r.range(-20, 20)); } },
+  { key: "cache", name: "Buried Cache", note: "Three flat stones laid over a patch of turned earth: something is buried a hand deep beneath them.",
+    make: (at, u, r, add) => { add("rock", off(at, u, -0.3, 0), r.next() * 360); add("rock", off(at, u, 0.35, 0.3), r.next() * 360); add("rock", off(at, u, 0.2, -0.4), r.next() * 360); add("leaves", off(at, u, 1, 0.8), r.next() * 360); } },
+  { key: "pack", name: "Abandoned Pack", note: "A pack and a rolled bedroll set neatly by a rock, as if their owner stepped away for a moment and never came back.",
+    make: (at, u, r, add) => { add("rock", at, r.next() * 360); add("sacks", off(at, u, 0.8, 0.3), r.next() * 360); add("bedroll", off(at, u, 0.6, -0.9), deg(u) + r.range(-20, 20)); } },
+  { key: "offerings", name: "Wayside Offerings", road: true, note: "A little cairn beside the way, with offerings at its foot: dried flowers and a strip of red cloth tied to a stick. Someone asks for safe passage here.",
+    make: (at, u, r, add) => { add("cairn", at, deg(u)); add("ribbon", off(at, u, 0.9, 0.2), r.next() * 360); add("leaves", off(at, u, -0.8, 0.4), r.next() * 360); } },
+  { key: "axle", name: "Broken Axle", road: true, note: "Splintered spokes and a cracked axle beside the road. Whoever lost the wheel took their load and walked on.",
+    make: (at, u, r, add) => { add("planks", at, deg(u) + r.range(-30, 30)); add("planks", off(at, u, 0.9, 0.5), deg(u) + 90 + r.range(-30, 30)); add("crate", off(at, u, -1, -0.4), r.next() * 360); } },
+  { key: "fight", name: "Last Night's Fight", sites: ["roadside"], nearSite: true, note: "A broken bench and a staved-in barrel out against the wall: last night's fight, not yet cleared away. Someone left without paying.",
+    make: (at, u, r, add) => { add("planks", at, r.next() * 360); add("barrel", off(at, u, 0.9, 0.4), r.next() * 360); add("crate", off(at, u, -0.8, 0.6), r.next() * 360); } },
+  { key: "wagon", name: "Stranger's Wagon", sites: ["roadside"], nearSite: true, room: 3.6, note: "A wagon left at the edge of the yard, its cover lashed down tight. No one here will say whose it is, or what's in it.",
+    make: (at, u, r, add) => { add("wagon", at, deg(u) + r.range(-20, 20), { size: 30 }); add("sacks", off(at, u, 2.4, 1.2), r.next() * 360); } },
+  { key: "tent", name: "Torn-Down Tent", sites: ["camp"], nearSite: true, room: 3, note: "A tent pulled down in the night, its pegs torn out of the ground. Whoever slept in it is missing, and their boots are still here.",
+    make: (at, u, r, add) => { add("tent", at, r.next() * 360); add("bedroll", off(at, u, 1.6, 0.4), r.next() * 360); add("sacks", off(at, u, -1.4, 0.8), r.next() * 360); } },
+  { key: "looters", name: "Looters' Leavings", sites: ["roadside"], states: ["ruined", "burned"], nearSite: true, note: "Crates dragged out of the ruin and broken open, the good things gone. The looters left in a hurry, or mean to come back.",
+    make: (at, u, r, add) => { add("crate", at, r.next() * 360); add("crate", off(at, u, 0.9, -0.3), r.next() * 360); add("sacks", off(at, u, -0.7, 0.8), r.next() * 360); add("barrel", off(at, u, 0.4, 1.1), r.next() * 360); } },
 ];
 const deg = (u) => (Math.atan2(u[1], u[0]) * 180) / Math.PI;
 /** A point a along u and b across it from at. */
@@ -930,11 +958,30 @@ function centerpiece(r, W, H, features, taken, free, meets) {
 }
 
 /**
- * A brief's stories: one or two, each where it fits (on or by the road for a road story, else open ground, near
- * where the map's features meet), kept off what's placed and apart. Adds props, a trail and a story feature; returns
+ * A brief's stories: one or two, each where it fits (on or by the road for a road story, beside the site for a site's
+ * own, else open ground, near where the map's features meet), kept off what's placed and apart. siteAt: the site's
+ * middle and reach, { at, r, own, foot }: own the clearances the site keeps for itself, foot its main building (a story
+ * beside the site lies just off that building's walls). Adds props, a trail and a story feature; returns
  * notes for any that found no room.
  */
-function stories(b, r, W, H, features, taken, free, meets) {
+/** A story beside a roadside building: its spot off a wall (wall: how far its props keep off any building; out: how far
+ * past the main building's wall its spot lies; road, prop and edge: how far its props keep off the road's edge, the
+ * yard's props and a rise's face, past the face's own span). */
+export const SIDE = { wall: 0.7, out: [1.6, 3.4], road: 1, prop: 1.2, edge: 1.2 };
+/** A spot just outside a building's footprint (a ring): a point on its outline, by length, pushed out past the wall. */
+function besideWalls(ring, r) {
+  const lens = ring.map((p, i) => { const q = ring[(i + 1) % ring.length]; return Math.hypot(q[0] - p[0], q[1] - p[1]); });
+  let s = r.next() * lens.reduce((a, b) => a + b, 0), i = 0;
+  while (i < ring.length - 1 && s > lens[i]) s -= lens[i++];
+  const p = ring[i], q = ring[(i + 1) % ring.length], L = lens[i] || 1, t = s / L;
+  const at = [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t];
+  let n = [(q[1] - p[1]) / L, -(q[0] - p[0]) / L];
+  if (pointInPolygon([at[0] + n[0] * 0.1, at[1] + n[1] * 0.1], ring)) n = [-n[0], -n[1]];
+  const d = r.range(...SIDE.out);
+  return [at[0] + n[0] * d, at[1] + n[1] * d];
+}
+
+function stories(b, r, W, H, features, taken, free, meets, siteAt = null) {
   const road = features.find((f) => f.type === "road" && f.id === "road");
   const want = b.story === "two" ? 2 : 1, out = [], placed = [];
   const order = r.shuffle(STORIES);
@@ -942,12 +989,21 @@ function stories(b, r, W, H, features, taken, free, meets) {
   // (the water a story on the road keeps clear of: it lies across the road, so the road's own band can't tell)
   const wet = features.filter((f) => f.type === "water").map((f) => (f.path ? { path: f.path } : { ring: shapeToPolygon(f.shape, f.rot ?? 0) }));
   // (the road's own bands among what's kept clear: those laid along its line)
+  // (beside the site: just off its main building's walls, its props clear of every building, the road and the yard's props)
+  const foot = siteAt?.foot ? shapeToPolygon(siteAt.foot.shape, siteAt.foot.rot ?? 0) : null;
+  const walls = features.filter((f) => f.type === "building" && Array.isArray(f.shape)).map((f) => shapeToPolygon(f.shape, f.rot ?? 0));
+  const yardProps = features.filter((f) => f.type === "prop" && f.at).map((f) => f.at);
+  const offWalls = (p) => !walls.some((w) => pointInPolygon(p, w) || distanceToPath(p, [...w, w[0]]) < SIDE.wall);
+  // (nor on a rise's face: the site keeps the cliff off its clearance, which a story beside it may come inside; and no
+  // story's props on it)
+  const edges = features.filter((f) => f.type === "height" && Array.isArray(f.shape)).map((f) => ({ ring: shapeToPolygon(f.shape, f.rot ?? 0), span: edgeSpan({ drop: f.height ?? 10, style: f.edge ?? "cliff" }) }));
+  const offEdges = (p) => !edges.some((e) => distanceToPath(p, [...e.ring, e.ring[0]]) < e.span + SIDE.edge);
   const roadBands = road ? taken.filter((q) => q.path && q.path.length >= 2 && nearPath(q.path[0], road.path) < 0.3 && nearPath(q.path.at(-1), road.path) < 0.3 && nearPath(road.path[Math.floor(road.path.length / 2)], q.path) < 0.3) : [];
   for (const S of order) {
     if (placed.length >= want) break;
     // (prints across a site would cross its buildings; a road story would lie on a sunken road's banks; a cold camp
     // beside a camp is no story)
-    if ((S.road && !road) || (S.road && road.sunken) || (S.tracks && b.site !== "wilderness") || (S.key === "camp" && b.site === "camp")) continue;
+    if ((S.road && !road) || (S.road && road.sunken) || (S.tracks && b.site !== "wilderness") || (S.key === "camp" && b.site === "camp") || (S.sites && !S.sites.includes(b.site)) || (S.states && !S.states.includes(b.state)) || (S.nearSite && !siteAt)) continue;
     let spot = null;
     for (let t = 0; t < 80 && !spot; t++) {
       let at, u;
@@ -958,8 +1014,10 @@ function stories(b, r, W, H, features, taken, free, meets) {
         const p = [a[0] + (c[0] - a[0]) * k, a[1] + (c[1] - a[1]) * k], half = (road.width ?? 15) / 10;
         at = S.on ? p : off(p, u, 0, (r.next() < 0.5 ? -1 : 1) * (half + 2.6));
       } else {
-        const base = near.length && r.next() < 0.6 ? near[r.int(near.length)] : null;
-        at = base ? [base[0] + r.range(-9, 9), base[1] + r.range(-9, 9)] : [r.range(4, W - 4), r.range(4, H - 4)];
+        // (beside the site itself, a little past its reach; else near where the features meet, or anywhere)
+        if (S.nearSite && foot) at = besideWalls(foot, r);
+        else if (S.nearSite) { const sa = r.next() * 2 * Math.PI, sd = siteAt.r + r.range(0.5, 4); at = [siteAt.at[0] + Math.cos(sa) * sd, siteAt.at[1] + Math.sin(sa) * sd]; }
+        else { const base = near.length && r.next() < 0.6 ? near[r.int(near.length)] : null; at = base ? [base[0] + r.range(-9, 9), base[1] + r.range(-9, 9)] : [r.range(4, W - 4), r.range(4, H - 4)]; }
         const a = r.next() * 2 * Math.PI; u = [Math.cos(a), Math.sin(a)];
       }
       if (at[0] < 4 || at[1] < 4 || at[0] > W - 4 || at[1] > H - 4) continue;
@@ -970,12 +1028,19 @@ function stories(b, r, W, H, features, taken, free, meets) {
       const half = (road?.width ?? 15) / 10;
       const clear = S.on ? !taken.some((q) => !q.path && Math.hypot(at[0] - q.at[0], at[1] - q.at[1]) < q.r + 3) && !near.some((m) => Math.hypot(at[0] - m[0], at[1] - m[1]) < 6) && dry
         : S.road ? dry && nearPath(at, road.path) >= half + 1.5 && !taken.some((q) => !roadBands.includes(q) && (q.path ? nearPath(at, q.path) < q.half + 2.6 : Math.hypot(at[0] - q.at[0], at[1] - q.at[1]) < q.r + 2.6))
-        : free(at, 2.6) && dry;
+        : S.nearSite && foot ? dry && offWalls(at) && !taken.some((q) => !siteAt.own.has(q) && (q.path ? nearPath(at, q.path) < q.half + SIDE.road : Math.hypot(at[0] - q.at[0], at[1] - q.at[1]) < q.r))
+        : free(at, S.room ?? 2.6) && dry;
       if (!clear || placed.some((q) => Math.hypot(at[0] - q[0], at[1] - q[1]) < 10)) continue;
       // (its props laid out first, kept only when none of them lies in or by the water)
       const trial = [];
       S.make(at, u, r, (...a) => trial.push(a), (road?.width ?? 15) / 5);
       if (trial.some(([, p]) => wet.some((w) => (w.ring ? pointInPolygon(p, w.ring) || distanceToPath(p, [...w.ring, w.ring[0]]) < 2 : distanceToPath(p, w.path) < 2)))) continue;
+      // (off the road: every prop clear of a rise's face and a sunken road's banks, as the site keeps its own)
+      if (!S.road && trial.some(([, p]) => !offEdges(p) || (road?.sunken && nearPath(p, road.path) < half + edgeSpan({ drop: road.sunken, style: "bank" }) + SIDE.edge))) continue;
+      // (beside the site: every prop off the walls, the road and the yard's own props)
+      // (a sized prop, a wagon, along its whole length: its size in feet, laid along its turn as the plan's check lays it)
+      const along = ([, p, rot, ex]) => { if (!ex?.size) return [p]; const len = ex.size / 5, a = (rot * Math.PI) / 180, u = [-Math.sin(a), Math.cos(a)]; return [-0.5, -0.25, 0, 0.25, 0.5].map((k) => [p[0] + u[0] * len * k, p[1] + u[1] * len * k]); };
+      if (S.nearSite && foot && trial.flatMap(along).some((p) => !offWalls(p) || !offEdges(p) || (road && nearPath(p, road.path) < half + SIDE.road) || yardProps.some((y) => Math.hypot(p[0] - y[0], p[1] - y[1]) < SIDE.prop))) continue;
       spot = { at, u, trial };
     }
     if (!spot) continue;
@@ -1610,7 +1675,7 @@ function roadside(b, r, W, H, road, features, taken) {
       break;
     }
   }
-  return { at: c, r: Math.max(len, dep) / 2 + x / 2, name };
+  return { at: c, r: Math.max(len, dep) / 2 + x / 2, name, id };
 }
 
 /**
@@ -1765,7 +1830,7 @@ export const TOWER_GROUNDS = {
   wizard: { out: { use: "house", name: "Study", roof: "slate", dims: [5, 4] }, wall: "drystone", apart: 2.5 },
   lighthouse: { out: { use: "house", name: "Keeper's Cottage", roof: "slate", dims: [6, 4] }, wall: null, apart: 3 },
   bell: { out: { use: "shed", name: "Ringers' Store", roof: "slate", dims: [4, 3] }, wall: "drystone", apart: 2 },
-  prison: { out: { use: "house", name: "Gaoler's House", roof: "slate", dims: [5, 4] }, wall: null, apart: 2 },
+  prison: { out: { use: "house", name: "Jailer's House", roof: "slate", dims: [5, 4] }, wall: null, apart: 2 },
 };
 /** How far a tower's yard wall stands out from it and its outbuilding, in squares. */
 export const TOWER_SITE_YARD = 2.5;
@@ -1865,7 +1930,7 @@ function towerSite(b, r, W, H, road, features, taken) {
     pts.push([x0, y0], [x1, y0], [x1, y1], [x0, y1]);
   }
   // Its grounds: an outbuilding beside it (a watchman's shed, a wizard's study, a keeper's cottage, a ringers' store, a
-  // gaoler's house), and a low wall around its yard and the outbuilding, a gap where its path goes out (not a
+  // jailer's house), and a low wall around its yard and the outbuilding, a gap where its path goes out (not a
   // lighthouse's, on its shore, nor a prison's, walled already)
   const G = TOWER_GROUNDS[use], gr = rng(b.seed, "brief", "tower-grounds");
   let out = null;

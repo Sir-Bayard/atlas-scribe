@@ -934,6 +934,31 @@ function cauldron(L, r) {
 function cairn(L, r, [cw, ch] = [1, 2]) {
   return sprite(cw, ch, (g, w, h) => { for (let i = 0; i < 9; i++) { const x = w * r.range(0.3, 0.7), y = h * r.range(0.25, 0.75), s = Math.min(w, h) * r.range(0.1, 0.17); finish(g, L, circle(g, x, y, s), rgb(mix(hex(L.rock[0]), hex(L.rock[1]), r())), { lw: 0.6 }); } });
 }
+/** A body lying face down: a cloak over the back, a head of dark hair, its legs (1 by 2). */
+function body(L, r) {
+  return sprite(1, 2, (g, w, h) => {
+    const col = clothOf(L, r);
+    finish(g, L, roundRect(g, w * 0.3, h * 0.6, w * 0.15, h * 0.32, 6), shade(col, 0.55));
+    finish(g, L, roundRect(g, w * 0.55, h * 0.6, w * 0.15, h * 0.32, 6), shade(col, 0.55));
+    finish(g, L, roundRect(g, w * 0.18, h * 0.2, w * 0.64, h * 0.45, 14), col);
+    finish(g, L, circle(g, w / 2, h * 0.14, w * 0.15), L.ink ? "#d8cfbd" : "#3a2a1e");
+  });
+}
+/** Bones lying where they fell: a skull, a spine and ribs, the long bones apart (2 by 2); a horse's longer, its skull
+ * long and narrow. */
+function bones(L, r, horse = false) {
+  return sprite(2, 2, (g, w) => {
+    const bone = L.ink ? "#efe8d6" : "#d9d0b8", line = (a, b, t) => { g.strokeStyle = bone; g.lineCap = "round"; g.lineWidth = t; g.beginPath(); g.moveTo(a[0] * w, a[1] * w); g.lineTo(b[0] * w, b[1] * w); g.stroke(); };
+    g.save(); g.translate(w / 2, w / 2); g.rotate(r.range(-0.4, 0.4)); g.translate(-w / 2, -w / 2);
+    line([0.5, horse ? 0.3 : 0.28], [0.5, 0.68], w * 0.03);
+    for (let i = 0; i < (horse ? 7 : 5); i++) { const y = (horse ? 0.36 : 0.34) + i * 0.045; line([0.5, y], [0.5 - (horse ? 0.15 : 0.12), y + 0.03], w * 0.018); line([0.5, y], [0.5 + (horse ? 0.15 : 0.12), y + 0.03], w * 0.018); }
+    for (const [a, b] of horse ? [[[0.42, 0.7], [0.3, 0.9]], [[0.58, 0.7], [0.72, 0.88]], [[0.4, 0.32], [0.24, 0.42]], [[0.6, 0.32], [0.8, 0.4]]] : [[[0.46, 0.7], [0.4, 0.9]], [[0.54, 0.7], [0.64, 0.88]], [[0.42, 0.32], [0.28, 0.48]], [[0.58, 0.32], [0.74, 0.44]]]) line(a, b, w * 0.025);
+    g.fillStyle = bone;
+    if (horse) { g.beginPath(); g.ellipse(w * 0.5, w * 0.16, w * 0.07, w * 0.14, 0, 0, 7); g.fill(); }
+    else { g.beginPath(); g.arc(w * 0.5, w * 0.2, w * 0.07, 0, 7); g.fill(); g.fillStyle = "rgba(30,24,18,0.7)"; g.beginPath(); g.arc(w * 0.475, w * 0.2, w * 0.015, 0, 7); g.arc(w * 0.525, w * 0.2, w * 0.015, 0, 7); g.fill(); }
+    g.restore();
+  });
+}
 /** A sledge: two runners under a bed of slats (3 by 1). */
 function sledge(L, r) {
   return sprite(3, 1, (g, w, h) => { g.fillStyle = L.ink ?? L.woodDark; g.fillRect(w * 0.06, h * 0.22, w * 0.88, h * 0.06); g.fillRect(w * 0.06, h * 0.72, w * 0.88, h * 0.06); finish(g, L, roundRect(g, w * 0.14, h * 0.25, w * 0.72, h * 0.5, 4), L.wood[1]); });
@@ -1175,6 +1200,7 @@ function drawOne(role, variant, look) {
     if (b === "topiary") return topiary(L, r, s); if (b === "firewood") return firewood(L, r); if (b === "planks") return plankStack(L, r); if (b === "sacks") return sacks(L, r);
     if (b === "rack") return rack(L, r); if (b === "pots") return pots(L, r); if (b === "anvil") return metalThing(L, r, "anvil", 1, 1); if (b === "cannonballs") return cannonballs(L, r);
     if (b === "cogs") return cog(L, r); if (b === "cauldron") return cauldron(L, r); if (b === "trough") return trough(L, r, 2, 1, L.ink ? "#b3ccd1" : "#3b5a66"); if (b === "cairn") return cairn(L, r, w ? [2, 1] : [1, 2]); if (b === "sledge") return sledge(L, r);
+    if (b === "body") return body(L, r); if (b === "skeleton") return bones(L, r); if (b === "horsebones") return bones(L, r, true);
     if (b === "ribbon") return ribbon(L, r); if (b === "reeds") return reeds(L, r, s); if (b === "lily") return lily(L, r);
     if (b === "floe" || b === "icechunk" || b === "foam") return ice(L, r, b); if (b === "tracks") return tracks(L, r);
     return null;

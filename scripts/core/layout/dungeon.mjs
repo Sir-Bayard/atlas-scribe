@@ -18,26 +18,49 @@ export const THEME_LABELS = { crypt: "Crypt", prison: "Prison", temple: "Temple"
 export const LOOPS = ["lock", "hazard", "secret", "drop"];
 
 /**
- * What each role is called in a theme, and the furniture its room gets (castle.mjs alongWalls, layout/rooms.mjs
- * FURNITURE): entrance, guard, key, goal, side rooms (shrine, store, cells, quarters).
+ * What each role is called in a theme, three or four names a role, the dungeon's seed picking one for each (roomNamer);
+ * the first is the name with no seed to pick by: entrance, guard, key, goal, side rooms (shrine, store, cells,
+ * quarters), lair, a level's stair down (descent) and its foot below (arrival).
  */
 const ROLE_ROOMS = {
-  crypt: { entrance: "Entry Stair", guard: "Ossuary", key: "Priest's Niche", goal: "Tomb of the First", shrine: "Chapel of Rest", store: "Charnel Store", cells: "Burial Niches", quarters: "Mourners' Room", lair: "Sealed Tomb", descent: "The Lower Stair", arrival: "Stair Foot" },
-  prison: { entrance: "Gatehouse", guard: "Warders' Room", key: "Keyroom", goal: "The Oubliette", shrine: "Chapel", store: "Storeroom", cells: "Cell Block", quarters: "Guards' Bunks", lair: "Warden's Hall", descent: "The Pit Stair", arrival: "Stair Foot" },
-  temple: { entrance: "Narthex", guard: "Temple Guard", key: "Sacristy", goal: "Inner Sanctum", shrine: "Side Chapel", store: "Vestry", cells: "Cloister Cells", quarters: "Priests' Quarters", lair: "Reliquary", descent: "The Undercroft Stair", arrival: "Undercroft" },
-  sewer: { entrance: "Outfall", guard: "Sluice Room", key: "Toshers' Den", goal: "The Cistern", shrine: "Drowned Shrine", store: "Junk Heap", cells: "Overflow Vaults", quarters: "Squatters' Room", lair: "Rat King's Nest", descent: "The Deep Drain", arrival: "Drain Foot" },
-  mine: { entrance: "Adit Mouth", guard: "Lamp Room", key: "Foreman's Office", goal: "The Deep Seam", shrine: "Miners' Shrine", store: "Ore Store", cells: "Worked-Out Stopes", quarters: "Bunkhouse", lair: "Flooded Stope", descent: "The Shaft Head", arrival: "Shaft Bottom" },
-  vault: { entrance: "Antechamber", guard: "Guard Hall", key: "Warden's Office", goal: "The Strongroom", shrine: "Shrine of Locks", store: "Strong Store", cells: "Coffers", quarters: "Guards' Bunks", lair: "Treasury", descent: "The Lower Gate", arrival: "Gate Landing" },
+  crypt: { entrance: ["Entry Stair", "Stair Down", "Mourners' Stair"], guard: ["Ossuary", "Bone Room", "Charnel House", "Watch Crypt"], key: ["Priest's Niche", "Sexton's Room", "Warden's Crypt"], goal: ["Tomb of the First", "Founder's Tomb", "The High Tomb", "Sealed Sepulcher"], shrine: ["Chapel of Rest", "Mortuary Chapel", "Prayer Crypt"], store: ["Charnel Store", "Coffin Store", "Lamp Store"], cells: ["Burial Niches", "Niche Gallery", "Wall Tombs"], quarters: ["Mourners' Room", "Gravediggers' Room", "Embalmers' Room"], lair: ["Sealed Tomb", "Broken Tomb", "Plague Pit"], descent: ["The Lower Stair", "The Deep Stair", "The Burial Shaft"], arrival: ["Stair Foot", "Lower Landing", "Stair Landing"] },
+  prison: { entrance: ["Gatehouse", "Sally Port", "Prison Gate"], guard: ["Warders' Room", "Guardroom", "Turnkeys' Post"], key: ["Keyroom", "Warden's Office", "Records Room"], goal: ["The Oubliette", "The Deep Cell", "The Black Cell"], shrine: ["Chapel", "Penitents' Chapel", "Prayer Cell"], store: ["Storeroom", "Supply Room", "Ration Store"], cells: ["Cell Block", "Holding Cells", "Common Cells", "The Cages"], quarters: ["Guards' Bunks", "Warders' Barracks", "Turnkeys' Quarters"], lair: ["Warden's Hall", "Torture Chamber", "Jailer's Den"], descent: ["The Pit Stair", "The Lower Stair", "The Dungeon Stair"], arrival: ["Stair Foot", "Lower Landing", "Pit Landing"] },
+  temple: { entrance: ["Narthex", "Vestibule", "Porch"], guard: ["Temple Guard", "Guardians' Hall", "Wardens' Post"], key: ["Sacristy", "Treasurer's Room", "Scriptorium"], goal: ["Inner Sanctum", "Holy of Holies", "High Altar"], shrine: ["Side Chapel", "Lady Chapel", "Votive Chapel"], store: ["Vestry", "Candle Store", "Offering Store"], cells: ["Cloister Cells", "Novices' Cells", "Monks' Cells"], quarters: ["Priests' Quarters", "Acolytes' Dormitory", "Clergy House"], lair: ["Reliquary", "Profaned Chapel", "Hidden Shrine"], descent: ["The Undercroft Stair", "The Crypt Stair", "The Lower Stair"], arrival: ["Undercroft", "Crypt Landing", "Stair Foot"] },
+  sewer: { entrance: ["Outfall", "Grate Entry", "Storm Drain"], guard: ["Sluice Room", "Valve Room", "Flood Gate"], key: ["Toshers' Den", "Ratcatchers' Room", "Smugglers' Nook"], goal: ["The Cistern", "The Great Drain", "The Reservoir"], shrine: ["Drowned Shrine", "Toshers' Shrine", "Forgotten Shrine"], store: ["Junk Heap", "Salvage Pile", "Lost Goods"], cells: ["Overflow Vaults", "Silt Traps", "Side Culverts"], quarters: ["Squatters' Room", "Beggars' Rest", "Toshers' Bunks"], lair: ["Rat King's Nest", "Sludge Pool", "Ooze Hollow"], descent: ["The Deep Drain", "The Old Culvert", "The Lower Sluice"], arrival: ["Drain Foot", "Culvert Mouth", "Sluice Foot"] },
+  mine: { entrance: ["Adit Mouth", "Pithead", "Entry Drift"], guard: ["Lamp Room", "Tally Room", "Powder Room"], key: ["Foreman's Office", "Assay Office", "Overseer's Room"], goal: ["The Deep Seam", "The Mother Lode", "The Rich Vein"], shrine: ["Miners' Shrine", "Lamp Shrine", "Shrine of the Deep"], store: ["Ore Store", "Ore Bin", "Timber Store"], cells: ["Worked-Out Stopes", "Old Workings", "Abandoned Stopes"], quarters: ["Bunkhouse", "Miners' Rest", "Miners' Bunks"], lair: ["Flooded Stope", "Collapsed Drift", "Bad-Air Pocket"], descent: ["The Shaft Head", "The Lower Shaft", "The Deep Shaft"], arrival: ["Shaft Bottom", "Shaft Landing", "Sump Landing"] },
+  vault: { entrance: ["Antechamber", "Outer Door", "Entry Hall"], guard: ["Guard Hall", "Gatekeepers' Post", "Watch Room"], key: ["Warden's Office", "Keeper's Office", "Key Vault"], goal: ["The Strongroom", "The Inner Vault", "The Treasure Vault"], shrine: ["Shrine of Locks", "Shrine of Coin", "Oath Chamber"], store: ["Strong Store", "Lockbox Room", "Deposit Room"], cells: ["Coffers", "Safe Boxes", "Deposit Vaults"], quarters: ["Guards' Bunks", "Warders' Quarters", "Night Watch Room"], lair: ["Treasury", "Hoard Room", "Gold Vault"], descent: ["The Lower Gate", "The Deep Stair", "The Lower Vault Door"], arrival: ["Gate Landing", "Lower Landing", "Stair Foot"] },
 };
-/** The names the halls of the main way take, in order, by theme. */
+/** The names the halls of the main way take, by theme: in this order with no seed to pick by, else in the seed's. */
 const HALLS = {
-  crypt: ["Burial Hall", "Hall of Bones", "Long Gallery", "Hall of Urns", "Lower Gallery"],
-  prison: ["Guard Corridor", "Mess Hall", "Exercise Yard", "Interrogation Room", "Lower Ward"],
-  temple: ["Processional", "Hall of Pillars", "Cloister", "Hall of Echoes", "Ambulatory"],
-  sewer: ["Junction", "Settling Tank", "Pump Room", "Overflow Chamber", "Brick Gallery"],
-  mine: ["Crosscut", "Winding Room", "Main Gallery", "Pillar Chamber", "Deep Drift"],
-  vault: ["Counting Hall", "Gallery of Coin", "Weighing Room", "Ledger Hall", "Inner Gallery"],
+  crypt: ["Burial Hall", "Hall of Bones", "Long Gallery", "Hall of Urns", "Lower Gallery", "Hall of Effigies", "Sarcophagus Hall", "Silent Gallery"],
+  prison: ["Guard Corridor", "Mess Hall", "Exercise Yard", "Interrogation Room", "Lower Ward", "Shackle Hall", "Long Corridor", "Muster Room"],
+  temple: ["Processional", "Hall of Pillars", "Cloister", "Hall of Echoes", "Ambulatory", "Hall of Saints", "Pillared Nave", "Hall of Offerings"],
+  sewer: ["Junction", "Settling Tank", "Pump Room", "Overflow Chamber", "Brick Gallery", "Brick Culvert", "Spillway", "Catch Basin"],
+  mine: ["Crosscut", "Winding Room", "Main Gallery", "Pillar Chamber", "Deep Drift", "Haulage Way", "Main Drift", "Timbered Gallery"],
+  vault: ["Counting Hall", "Gallery of Coin", "Weighing Room", "Ledger Hall", "Inner Gallery", "Hall of Scales", "Inner Hall", "Gallery of Locks"],
 };
+/**
+ * A dungeon's room names by its own stream: name(role, theme), the same each time it's asked for a role and theme, and
+ * hall(theme, n), its nth hall's name (halls in an order of the seed's). With no stream, each role's first name and the
+ * halls in their listed order.
+ */
+export function roomNamer(r = null) {
+  const picks = new Map(), orders = new Map();
+  const name = (role, theme) => {
+    const list = ROLE_ROOMS[theme]?.[role];
+    if (!list) return roleName(role);
+    const k = `${theme}/${role}`;
+    if (!picks.has(k)) picks.set(k, r ? r.fork(theme, role).int(list.length) : 0);
+    return list[picks.get(k)];
+  };
+  const hall = (theme, n) => {
+    const list = HALLS[theme];
+    if (!list) return `Hall ${n + 1}`;
+    if (!orders.has(theme)) orders.set(theme, r ? r.fork(theme, "halls").shuffle(list) : list);
+    return orders.get(theme)[n] ?? `Hall ${n + 1}`;
+  };
+  return { name, hall };
+}
 /** The furniture by role, along the room's walls (alongWalls): pieces the art has. */
 const ROLE_FURNITURE = {
   entrance: [], arrival: [], guard: ["table.square", "bench", "weapon.rack", "barrel"], key: ["desk", "chair", "chest", "shelf"], goal: ["chest", "chest", "altar"], lair: ["chest", "bed.single", "barrel"], descent: [],
@@ -49,7 +72,8 @@ const THEME_FURNITURE = {
   prison: { goal: ["chest"], cells: ["bed.single", "bed.single", "bed.single", "bed.single"] },
   temple: { goal: ["altar", "candles", "pew", "pew", "pew"] },
   sewer: { goal: ["barrel", "crate"], store: ["crate", "barrel", "crate", "crate"] },
-  mine: { goal: ["crate", "barrel", "table.work"], store: ["crate", "crate", "barrel", "table.work"] },
+  // (a mine's worked-out stopes hold its spoil heap, not beds; a flooded or fallen stope no bed either)
+  mine: { goal: ["crate", "barrel", "table.work"], store: ["crate", "crate", "barrel", "table.work"], cells: [], lair: ["barrel", "crate"] },
   vault: { goal: ["chest", "chest", "chest", "chest", "shelf.goods"] },
 };
 /** The room kind an interior floor paints for a role (rooms.mjs ROOMS kinds). */
@@ -158,9 +182,9 @@ export function missionGraph(r, n = 6, { sides: few = null } = {}) {
  * squares ("x,y") off the area, kept clear (an area that isn't a plain box). below: a level with one above it, its
  * entrance the foot of the stair down (arrival); above: a level with one below it, its goal the head of that stair
  * (descent). secrets: "none" (no secret passage), "some", "many" (each side room's door secret too). anchor: a point [x, y] the entrance room must hold (the foot of the stair from above): its cell is the one
- * holding it, the grid not spread.
+ * holding it, the grid not spread. names: the dungeon's room names (roomNamer).
  */
-export function layDungeon(graph, box, r, { theme, wide = false, outside = null, below = false, above = false, anchor = null, secrets = "some" } = {}) {
+export function layDungeon(graph, box, r, { theme, wide = false, outside = null, below = false, above = false, anchor = null, secrets = "some", names = roomNamer() } = {}) {
   // (Secrets: none takes the secret passage out; many hides each side room behind a secret door too)
   if (secrets === "none") graph = { ...graph, edges: graph.edges.filter((e) => e.kind !== "secret") };
   const [bx0, by0, bx1, by1] = box.map(Math.round);
@@ -238,7 +262,7 @@ export function layDungeon(graph, box, r, { theme, wide = false, outside = null,
     // (a wing's halls named afresh, each wing's names told apart below)
     const hn = x.role !== "hall" ? 0 : x.wing != null ? (hallOf[x.wing] = (hallOf[x.wing] ?? -1) + 1) : hallN++;
     const as = x.role === "goal" && above ? "descent" : x.role === "entrance" && below ? "arrival" : x.role;
-    const name = x.role === "hall" ? HALLS[theme]?.[hn] ?? `Hall ${hn + 1}` : ROLE_ROOMS[theme]?.[as] ?? roleName(as);
+    const name = x.role === "hall" ? names.hall(theme, hn) : names.name(as, theme);
     // (a big hall now and then held up by pillars of the rock left standing, in a row or two, clear of its walls)
     const pillars = x.role === "hall" && shape === "rect" && w >= 7 && h >= 5 && r.chance(PILLARED[theme] ?? 0.4) ? pillarsIn(rect) : [];
     rooms.push({ id: x.id, role: x.role, name, rect, shape, poly: roomPoly(rect, shape), ...(as !== x.role ? { as } : {}), ...(x.wing != null ? { wing: x.wing } : {}), ...(pillars.length ? { pillars } : {}) });
@@ -431,8 +455,8 @@ function shapeFor(role, theme, w, h, r) {
   if (role === "lair") return w >= 5 && h >= 5 && r.chance(0.5) ? "round" : "rect";
   return "rect";
 }
-/** A role's name in a theme (a goal's, an arrival's), as a room of that role is named. */
-export const nameOf = (role, theme) => ROLE_ROOMS[theme]?.[role] ?? roleName(role);
+/** A role's name in a theme (a goal's, an arrival's), as a room of that role is named by names (roomNamer). */
+export const nameOf = (role, theme, names = roomNamer()) => names.name(role, theme);
 /** A role's name when the theme has none. */
 const roleName = (role) => ({ entrance: "Entrance", arrival: "Stair Foot", guard: "Guard Room", key: "Key Room", goal: "The Goal", lair: "Lair", descent: "Stairs Down", hall: "Hall", shrine: "Shrine", store: "Store", cells: "Cells", quarters: "Quarters" })[role] ?? "Room";
 
