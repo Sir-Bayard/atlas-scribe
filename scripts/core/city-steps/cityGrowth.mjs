@@ -8,6 +8,9 @@ import { makeNoise } from "../noise.mjs";
 import { rng } from "../rng.mjs";
 import { gateRoads } from "./cliffAndGates.mjs";
 
+/** How much more ground than a round city of its size a headland city grows over at most. */
+export const HEADLAND_MOST = 1.05;
+
 /**
  * The city grown over its land. Where it was founded, by its land: a headland's tip, under or atop its cliff, in its
  * river's bend, on its river's island, in the fork where its rivers meet, on its shore, or on the highest ground near
@@ -59,7 +62,11 @@ export function cityGrowth(ctx) {
   const bridge = rivers.length ? 1 + (R * rng(ctx.seed, "quick", "city-bridge").range(0.5, 1)) / (2 * rivers[0].half) : 1;
   // (kept off the map's edge, room left for its roads out and its country: more for a bigger city)
   const edgeOff = Math.max(8, 0.2 * R), edgeNear = Math.max(22, 0.55 * R);
-  const base = new Float64Array(n), patches = makeNoise(ctx.seed, "city-growth", { scale: 0.6 * R, octaves: 2, mixed: true });
+  // (where it was founded, first: its roads out run from there, and it grew out along them)
+  const site0 = siteOf(ctx, { kind, dWet, edge, P, idx, n, C0 });
+  const ribbons = ribbonAngles(ctx, site0);
+  ctx.ribbonAngles = ribbons;
+  const base = new Float64Array(n), ground = new Float64Array(n).fill(Infinity), patches = makeNoise(ctx.seed, "city-growth", { scale: 0.6 * R, octaves: 2, mixed: true });
   for (let k = 0; k < n; k++) {
     if (kind[k] === 1 || edge[k] < edgeOff) { base[k] = Infinity; continue; }
     const p = P(k);
@@ -70,19 +77,25 @@ export function cityGrowth(ctx) {
     if (anyWater) c *= 1 + 0.25 * Math.min(1, dWet[k] / (0.8 * R));
     if (shape === "shore" && anyWater) c *= Math.min(12, 1 + 2.5 * (dShore[k] / ctx.shortR) ** 2);
     if (edge[k] < edgeNear) c *= 1 + 3 * ((edgeNear - edge[k]) / (edgeNear - edgeOff)) ** 2;
-    base[k] = c;
+    // (cheaper along the roads it grew out on: houses strung along them past the rest, so its outline reaches out in
+    // lobes rather than closing round; its main roads find their own way in over the ground without it)
+    ground[k] = c;
+    base[k] = c * ribbonAt(p, site0, ribbons, R);
   }
+  ctx.costGrid = { base: ground, nx, ny, cell, W, H };
 
   // (strong ground: a headland's tip, a cliff found room for, a hill's crown, a river's bend; the citadel holds it)
   ctx.strong = ["headland", "hill", "bend"].includes(shape) || (shape === "cliff" && !!ctx.cliff);
   // Where it was founded
-  const site = siteOf(ctx, { kind, dWet, edge, P, idx, n, C0 });
+  const site = site0;
   ctx.site = pt(site);
 
   // The area its people need: the land its wall was laid out to hold (a headland's tip and a city under a cliff
-  // leaving room behind them)
+  // leaving room behind them). A headland's wall is laid out over the whole headland, more ground than a city of its
+  // people holds anywhere else, so its city grows over no more than a round city of its size would (a circle of its
+  // radius and a little), leaving the neck behind it for its country
   const landWas = Math.abs(difference([ring0], ctx.wet).reduce((s, q) => s + signedArea(q), 0));
-  const want = Math.max(R * R, landWas * (ctx.headland ? 0.85 : ctx.beyond ? 0.9 : 1));
+  const want = Math.max(R * R, ctx.headland ? Math.min(landWas * 0.85, Math.PI * R * R * HEADLAND_MOST) : landWas * (ctx.beyond ? 0.9 : 1));
 
   // The city as it grew from its site
   const g = growthField({ W, H, cell, site, step: (x, y) => base[idx([x, y])] });
@@ -295,3 +308,44 @@ function siteOf(ctx, { kind, dWet, edge, P, idx, n, C0 }) {
 }
 
 const norm = (v) => { const l = Math.hypot(v[0], v[1]) || 1; return [v[0] / l, v[1] / l]; };
+
+/** How much cheaper growth is along a road out: at most this share off its cost, on the road's line. */
+export const RIBBON = 0.22;
+
+/**
+ * The ways its main roads run out from where it was founded, before it grew (radians): the region's roads first,
+ * then the seed's, spread around its land side as its gates will be, one stream of their own; none on a headland.
+ * gateRoads takes them first, so its roads leave by the lobes it grew along them.
+ */
+export function ribbonAngles(ctx, site) {
+  const { S, choices } = ctx;
+  // (a headland city grows back from its tip across the land to its shores, not up its neck road)
+  if (!S?.gates || ctx.headland) return [];
+  const count = S.gates[choices.roads] ?? S.gates.through;
+  const r = rng(ctx.seed, "quick", "city-ribbons");
+  const apartBy = (a, b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
+  const blocked = (a) => (ctx.sea || ctx.lake ? apartBy(a, ctx.seaward) < 1.15 : false);
+  const out = [];
+  const wanted = (ctx.dirs?.roads ?? []).map((d) => (d * Math.PI) / 180);
+  for (const a of wanted) if (out.length < count && !blocked(a) && !out.some((b) => apartBy(a, b) < (2 * Math.PI / count) * 0.6)) out.push(a);
+  for (let t = 0; t < 200 && out.length < count; t++) {
+    const a = r.next() * 2 * Math.PI;
+    if (blocked(a) || out.some((b) => apartBy(a, b) < (2 * Math.PI / count) * 0.6)) continue;
+    out.push(a);
+  }
+  return out;
+}
+
+/** The growth cost's factor at p for roads out from site along angles: least on a road's line, past its first stretch. */
+export function ribbonAt(p, site, angles, R) {
+  let f = 1;
+  const w = 0.13 * R;
+  for (const a of angles) {
+    const ux = Math.cos(a), uy = Math.sin(a), dx = p[0] - site[0], dy = p[1] - site[1];
+    const t = dx * ux + dy * uy;
+    if (t < 0.15 * R) continue;
+    const d = Math.abs(dx * uy - dy * ux);
+    f = Math.min(f, 1 - RIBBON * Math.exp(-((d / w) ** 2)) * Math.min(1, (t - 0.15 * R) / (0.2 * R)));
+  }
+  return f;
+}

@@ -158,11 +158,21 @@ export function pathTouchesPolygon(path, poly) {
 
 /** True when two polygons overlap (an edge crosses, or one holds a corner of the other). */
 export function polygonsOverlap(a, b) {
+  // (a long band or shore against a small shape: by the long one's index, the same answer)
+  if (Array.isArray(a) && Array.isArray(b)) {
+    if (b.length >= INDEX_FROM && a.length < INDEX_FROM) return overlapLong(a, b);
+    if (a.length >= INDEX_FROM && b.length < INDEX_FROM) return overlapLong(b, a);
+  }
   const [ax0, ay0, ax1, ay1] = bbox(a), [bx0, by0, bx1, by1] = bbox(b);
   if (ax1 < bx0 || bx1 < ax0 || ay1 < by0 || by1 < ay0) return false;
-  for (let i = 0, k = a.length - 1; i < a.length; k = i++)
-    for (let j = 0, m = b.length - 1; j < b.length; m = j++)
-      if (segmentsIntersect(a[k], a[i], b[m], b[j])) return true;
+  // (an edge of b whose box misses a's box, or an edge of a whose box misses b's, can't cross or touch the other, so
+  // a small box tested against a long shore band skips most of it at once; the answer is the same)
+  for (let j = 0, m = b.length - 1; j < b.length; m = j++) {
+    const p = b[m], q = b[j];
+    if (Math.max(p[0], q[0]) < ax0 || Math.min(p[0], q[0]) > ax1 || Math.max(p[1], q[1]) < ay0 || Math.min(p[1], q[1]) > ay1) continue;
+    for (let i = 0, k = a.length - 1; i < a.length; k = i++)
+      if (segmentsIntersect(a[k], a[i], p, q)) return true;
+  }
   return pointInPolygon(a[0], b) || pointInPolygon(b[0], a);
 }
 
@@ -219,4 +229,159 @@ export function pointsAlong(path, step = 0.5) {
     for (let k = i === 1 ? 0 : 1; k <= n; k++) out.push([a[0] + ((b[0] - a[0]) * k) / n, a[1] + ((b[1] - a[1]) * k) / n]);
   }
   return out;
+}
+
+/*
+ * Quick tests against long lines and big polygons (a lake's shore that wraps a city runs to thousands of points, and
+ * many layout steps measure every plot and street against it, or a band along it). Each answers exactly as the plain
+ * scan does: a long path is held as runs of segments with a box around each, and a run whose box is farther than the
+ * best found so far is passed over; a big polygon is held on a grid whose cells no edge's box reaches are wholly in or
+ * out, the rest tested in full. Indexes are kept per array and made again if its length changes, so they're for lines
+ * and polygons not changed in place once made (water, bands, rings laid out).
+ */
+/** A point's distance to a segment, as spatial.mjs's segDist gives it. */
+function segDistance(x, y, ax, ay, bx, by) {
+  const dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy;
+  const t = l2 ? Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / l2)) : 0;
+  return Math.hypot(ax + t * dx - x, ay + t * dy - y);
+}
+
+/**
+ * Paths and polygons shorter than this are scanned plainly (the index costs more than it saves). An index is made
+ * again only when its array's length changes: a long path or polygon changed in place (a point moved, the array
+ * reversed) after being measured would be answered from its old shape, so make a new array instead.
+ */
+export const INDEX_FROM = 128;
+const paths = new WeakMap(), polys = new WeakMap(), rings = new WeakMap();
+
+function runsOf(path) {
+  const n = path.length - 1, size = Math.max(8, Math.ceil(Math.sqrt(n))), runs = [];
+  let scale = 0;
+  for (const [x, y] of path) scale = Math.max(scale, Math.abs(x), Math.abs(y));
+  for (let i0 = 0; i0 < n; i0 += size) {
+    const i1 = Math.min(n, i0 + size) - 1;
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (let i = i0; i <= i1 + 1; i++) { const [x, y] = path[i]; x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
+    runs.push({ i0, i1, x0, y0, x1, y1 });
+  }
+  return { n: path.length, runs, scale, bound: new Float64Array(runs.length), order: new Int32Array(runs.length) };
+}
+
+/** The shortest distance from (x, y) to a path, as distanceToPath gives it to the last bit. */
+export function pathDistance([x, y], path) {
+  if (!Array.isArray(path) || path.length < INDEX_FROM) return distanceToPath([x, y], path);
+  let ix = paths.get(path);
+  if (!ix || ix.n !== path.length) { ix = runsOf(path); paths.set(path, ix); }
+  return nearestBy(ix, x, y, (i) => path[i], (i) => path[i + 1], () => distanceToPath([x, y], path));
+}
+
+/** The shortest distance from (x, y) to a polygon's outline, closing edge included (distanceToPath of the closed ring). */
+export function ringDistance([x, y], poly) {
+  if (!Array.isArray(poly) || poly.length < INDEX_FROM) return distanceToPath([x, y], [...poly, poly[0]]);
+  let ix = rings.get(poly);
+  if (!ix || ix.n !== poly.length + 1) { ix = runsOf([...poly, poly[0]]); rings.set(poly, ix); }
+  const at = (i) => poly[i % poly.length];
+  return nearestBy(ix, x, y, at, (i) => at(i + 1), () => distanceToPath([x, y], [...poly, poly[0]]));
+}
+
+/** Whether (x, y) is within limit of any segment of a path whose limits vary (one a segment: lim(i)), exactly. */
+export function withinOf([x, y], path, lim) {
+  const n = Array.isArray(path) ? path.length : 0;
+  if (n < INDEX_FROM) { for (let i = 1; i < n; i++) if (segDistance(x, y, path[i - 1][0], path[i - 1][1], path[i][0], path[i][1]) < lim(i - 1)) return true; return false; }
+  let ix = paths.get(path);
+  if (!ix || ix.n !== n) { ix = runsOf(path); paths.set(path, ix); }
+  for (const b of ix.runs) {
+    // (the run's widest limit; a NaN limit never holds, as segDist < NaN is false, so it's passed over)
+    let most = -Infinity;
+    for (let i = b.i0; i <= b.i1; i++) { const v = lim(i); if (v > most) most = v; }
+    if (most === -Infinity) continue;
+    if (most !== Infinity) {
+      const dx = Math.max(b.x0 - x, 0, x - b.x1), dy = Math.max(b.y0 - y, 0, y - b.y1);
+      if (Math.hypot(dx, dy) - (1e-9 + 1e-12 * (ix.scale + Math.abs(x) + Math.abs(y) + most)) > most) continue;
+    }
+    for (let i = b.i0; i <= b.i1; i++) if (segDistance(x, y, path[i][0], path[i][1], path[i + 1][0], path[i + 1][1]) < lim(i)) return true;
+  }
+  return false;
+}
+
+function nearestBy(ix, x, y, A, B, plain) {
+  if (!(Number.isFinite(x) && Number.isFinite(y)) || !Number.isFinite(ix.scale)) return plain();
+  // (each run's least possible distance a hair under, so rounding never passes over the run holding the nearest)
+  const slack = 1e-9 + 1e-12 * (ix.scale + Math.abs(x) + Math.abs(y));
+  const { runs, bound, order } = ix;
+  for (let j = 0; j < runs.length; j++) {
+    const b = runs[j], dx = Math.max(b.x0 - x, 0, x - b.x1), dy = Math.max(b.y0 - y, 0, y - b.y1);
+    bound[j] = Math.max(0, Math.hypot(dx, dy) - slack);
+    order[j] = j;
+  }
+  order.sort((a, b) => bound[a] - bound[b]);
+  let best = Infinity;
+  for (let k = 0; k < order.length; k++) {
+    const j = order[k];
+    if (bound[j] > best) break;
+    const b = runs[j];
+    for (let i = b.i0; i <= b.i1; i++) {
+      const [ax, ay] = A(i), [bx, by] = B(i);
+      const dx = bx - ax, dy = by - ay;
+      const len2 = dx * dx + dy * dy;
+      const t = len2 ? Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / len2)) : 0;
+      const d = Math.hypot(ax + t * dx - x, ay + t * dy - y);
+      if (d < best) best = d;
+    }
+  }
+  return best;
+}
+
+function gridOf(poly) {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const [x, y] of poly) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
+  const ok = [x0, y0, x1, y1].every(Number.isFinite) && x1 > x0 && y1 > y0;
+  if (!ok) return { n: poly.length, ok: false };
+  const nx = Math.max(1, Math.min(256, Math.ceil(Math.sqrt(poly.length) * 2))), ny = nx;
+  const cw = (x1 - x0) / nx, ch = (y1 - y0) / ny, eps = 1e-6 * (1 + Math.max(Math.abs(x0), Math.abs(x1), Math.abs(y0), Math.abs(y1)));
+  // 0 not looked at, 1 edge (test in full), 2 inside, 3 outside
+  const cell = new Uint8Array(nx * ny);
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [ax, ay] = poly[j], [bx, by] = poly[i];
+    const c0 = Math.max(0, Math.floor((Math.min(ax, bx) - eps - x0) / cw)), c1 = Math.min(nx - 1, Math.floor((Math.max(ax, bx) + eps - x0) / cw));
+    const r0 = Math.max(0, Math.floor((Math.min(ay, by) - eps - y0) / ch)), r1 = Math.min(ny - 1, Math.floor((Math.max(ay, by) + eps - y0) / ch));
+    for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) cell[r * nx + c] = 1;
+  }
+  return { n: poly.length, ok: true, x0, y0, x1, y1, nx, ny, cw, ch, cell };
+}
+
+/** Whether (x, y) is inside a polygon, as pointInPolygon answers. */
+export function insidePolygon([x, y], poly) {
+  if (!Array.isArray(poly) || poly.length < INDEX_FROM) return pointInPolygon([x, y], poly);
+  let g = polys.get(poly);
+  if (!g || g.n !== poly.length) { g = gridOf(poly); polys.set(poly, g); }
+  if (!g.ok || !(Number.isFinite(x) && Number.isFinite(y))) return pointInPolygon([x, y], poly);
+  if (x < g.x0 || x > g.x1 || y < g.y0 || y > g.y1) return pointInPolygon([x, y], poly);
+  const c = Math.min(g.nx - 1, Math.floor((x - g.x0) / g.cw)), r = Math.min(g.ny - 1, Math.floor((y - g.y0) / g.ch)), k = r * g.nx + c;
+  // (a cell next to a cell edge's line is tested in full: a point on a cell's border could round into either)
+  const fx = (x - g.x0) / g.cw - c, fy = (y - g.y0) / g.ch - r;
+  if (g.cell[k] === 1 || fx < 1e-9 || fy < 1e-9 || fx > 1 - 1e-9 || fy > 1 - 1e-9) return pointInPolygon([x, y], poly);
+  if (g.cell[k] === 0) g.cell[k] = pointInPolygon([g.x0 + (c + 0.5) * g.cw, g.y0 + (r + 0.5) * g.ch], poly) ? 2 : 3;
+  return g.cell[k] === 2;
+}
+
+/** polygonsOverlap of a small polygon s and a long one B, B's edges looked at only where its runs' boxes meet s's. */
+function overlapLong(s, B) {
+  let ix = rings.get(B);
+  if (!ix || ix.n !== B.length + 1) { ix = runsOf([...B, B[0]]); rings.set(B, ix); }
+  const [sx0, sy0, sx1, sy1] = bbox(s);
+  let bx0 = Infinity, by0 = Infinity, bx1 = -Infinity, by1 = -Infinity;
+  for (const r of ix.runs) { bx0 = Math.min(bx0, r.x0); by0 = Math.min(by0, r.y0); bx1 = Math.max(bx1, r.x1); by1 = Math.max(by1, r.y1); }
+  if (sx1 < bx0 || bx1 < sx0 || sy1 < by0 || by1 < sy0) return false;
+  const at = (i) => B[i % B.length];
+  for (const r of ix.runs) {
+    if (r.x1 < sx0 || r.x0 > sx1 || r.y1 < sy0 || r.y0 > sy1) continue;
+    for (let i = r.i0; i <= r.i1; i++) {
+      const p = at(i), q = at(i + 1);
+      if (Math.max(p[0], q[0]) < sx0 || Math.min(p[0], q[0]) > sx1 || Math.max(p[1], q[1]) < sy0 || Math.min(p[1], q[1]) > sy1) continue;
+      for (let j = 0, k = s.length - 1; j < s.length; k = j++)
+        if (segmentsIntersect(s[k], s[j], p, q)) return true;
+    }
+  }
+  return insidePolygon(s[0], B) || pointInPolygon(B[0], s);
 }

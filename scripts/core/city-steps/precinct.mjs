@@ -13,8 +13,8 @@ export const PRECINCT_LABELS = { none: "None", palace: "A Palace", sanctuary: "A
  * a city now and then (by its seed), either when asked. Its gate on a street opens on an outer public court, a second
  * gate on an inner court before its keep (a palace's) or its sanctuary (a great temple), a garden behind; offices and
  * lodgings along the outer court. It stands on the city's high point when the ground rises enough to have one, else
- * as near its middle as it fits; wholly in one ward, clear of the roads, the ward's landmark, the citadel, greens,
- * squares and the institutions' compounds. A citadel and a precinct can both stand. From a stream of its own.
+ * as near its middle as it fits; wholly in one ward, clear of the roads, the citadel, greens, squares and the
+ * institutions' compounds, and of the ward's landmark except on the high point, where it may take the landmark's place. A citadel and a precinct can both stand. From a stream of its own.
  */
 export function precinct(ctx) {
   const { choices, districts } = ctx;
@@ -73,11 +73,15 @@ export function precinct(ctx) {
     const edge = ring.flatMap((p, i) => { const q = ring[(i + 1) % 4]; return Array.from({ length: 8 }, (_, k) => [p[0] + ((q[0] - p[0]) * k) / 8, p[1] + ((q[1] - p[1]) * k) / 8]); });
     if (!edge.every((q) => inside(q, d.shape))) continue;
     if (ways.some((w) => edge.some((q) => distToPath(q, w.path) < 1.2) || w.path.some((q) => inside(q, ring)))) continue;
-    if (!anchors.has(d.id)) anchors.set(d.id, anchorBox(d));
+    // (clear of the ward's landmark, but on the high point it may take the landmark's place: the widest spot of a ward
+    // near the top is often where the landmark would stand, and the ward's landmark then finds room elsewhere or none)
+    if (top === null && !anchors.has(d.id)) anchors.set(d.id, anchorBox(d));
     const keep = [...blocked, ...(anchors.get(d.id) ? [anchors.get(d.id)] : [])];
     if (keep.some((k) => polygonsOverlap(k, ring) || edge.some((q) => inside(q, k) || distToRing(q, k) < 0.6))) continue;
     if (ctx.inWater && edge.some((q) => ctx.inWater(q))) continue;
+    // (its lane in must start on a street: one a few squares from its front)
     const features = layPrecinct(kind, c, L, D, rot, streets, r.fork("lay"));
+    if (!features) continue;
     ctx.precinct = { kind, ward: d.id, at: c, ring, features };
     (ctx.compounds ??= []).push({ use: "precinct", ward: d.id, ring, features: [] });
     return;
@@ -103,7 +107,7 @@ const boxAt = ([x, y], w, h, rot) => { const c = Math.cos((rot * Math.PI) / 180)
  * A precinct's features in its own frame (x along its street, y back from it, its front the side nearer a road): its
  * wall all around with a gate on the street (a lane through it, so the layout opens a gate there), the outer court, the
  * inner wall and its gatehouse, the inner court, the keep or sanctuary, the garden behind, offices along the outer
- * court's sides.
+ * court's sides. Null when no street runs within a few squares of its front.
  */
 function layPrecinct(kind, c, L, D, rot, ways, r) {
   const a = (rot * Math.PI) / 180, U = [Math.cos(a), Math.sin(a)], N = [-U[1], U[0]];
@@ -122,7 +126,8 @@ function layPrecinct(kind, c, L, D, rot, ways, r) {
   const inner = D * 0.34;
   // (from the nearest street to just short of the inner gatehouse)
   const front = P(0, 0), on = ways.map((w) => nearestOn(front, w.path)).sort((p, q) => p.d - q.d)[0];
-  out.push({ id: id("way"), type: "road", class: "lane", path: [pt(on && on.d < 4 ? on.at : P(0, -1.2)), pt(P(0, inner - 0.9))] });
+  if (!(on && on.d < 4)) return null;
+  out.push({ id: id("way"), type: "road", class: "lane", path: [pt(on.at), pt(P(0, inner - 0.9))] });
   // (the outer court, public; offices along its sides)
   out.push({ id: id("outer-court"), type: "area", class: "yard", name: "Outer Court", surface: "flagstone", shape: box(-L / 2 + 1.9, L / 2 - 1.9, 1.1, inner - 0.8) });
   for (const sd of [-1, 1]) bld(sd < 0 ? "offices-1" : "offices-2", sd * (L / 2 - 1.15), (inner + 1) / 2, 1.1, inner - 1.4, { roofStyle: "gable", height: 24 });

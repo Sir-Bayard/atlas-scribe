@@ -5,7 +5,7 @@
  * it, so its outline is the coast. Pure; squares unless they say feet.
  */
 import { BODIES, RUNNING, SHORES } from "./plan.mjs";
-import { shapeToPolygon, pointInPolygon, distanceToPath, polygonCrossesItself } from "./geom.mjs";
+import { shapeToPolygon, pointInPolygon, distanceToPath, polygonCrossesItself, insidePolygon, pathDistance, withinOf } from "./geom.mjs";
 import { smoothPath } from "./smooth.mjs";
 import { makeNoise } from "./noise.mjs";
 import { segDist } from "./spatial.mjs";
@@ -254,11 +254,10 @@ export function mouthWidths(path, widths, width, bodies) {
  * whose path is its shore.
  */
 export function nearWater([x, y], w, extra = 0) {
-  if (w.body && pointInPolygon([x, y], w.body)) return true;
+  if (w.body && insidePolygon([x, y], w.body)) return true;
   const p = w.path;
-  if (!w.clears) return distanceToPath([x, y], p) < w.clear + extra;
-  for (let i = 1; i < p.length; i++) if (segDist(x, y, p[i - 1][0], p[i - 1][1], p[i][0], p[i][1]) < w.clears[i - 1] + extra) return true;
-  return false;
+  if (!w.clears) return pathDistance([x, y], p) < w.clear + extra;
+  return withinOf([x, y], p, (i) => w.clears[i] + extra);
 }
 
 /** One clearance a segment from one width a point: the wider end of each, halved, plus pad. */
@@ -291,8 +290,8 @@ export function waterEntries(plan, pad = 0.225) {
  */
 export function pastEdge([x, y], w) {
   if (w.body) {
-    const d = distanceToPath([x, y], w.path);
-    return pointInPolygon([x, y], w.body) ? -d : d;
+    const d = pathDistance([x, y], w.path);
+    return insidePolygon([x, y], w.body) ? -d : d;
   }
   const p = w.path;
   let best = Infinity;

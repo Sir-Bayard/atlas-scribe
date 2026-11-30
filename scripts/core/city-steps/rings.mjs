@@ -51,13 +51,13 @@ function cutGaps(path, gaps) {
  * oldest around where it was founded; else each an outline of its own, off the middle toward the oldest quarters (the
  * river crossing, the harbor, a headland's tip) and shaped unlike the wall outside it. The land is cut along them. A ring
  * with a wall stands walled, in pieces now and then; one without has a ring street where its wall stood.
- * ctx gains rings, walls, ringPolys (innermost first), oldPoly (the innermost), innerWalls and ringStreets. Returns the
- * land cut along the rings.
+ * ctx gains rings, walls, ringPolys (innermost first), ringRuns (each ring's stretches where its wall or street stands,
+ * off the water and the cliff), oldPoly (the innermost), innerWalls and ringStreets. Returns the land cut along the rings.
  */
 export function cityRings(ctx, land) {
   const { C, R, choices, radiusAt, seed } = ctx;
   const want = ringsWanted(choices, ctx.census);
-  ctx.rings = 1; ctx.walls = Math.min(1, want.walls); ctx.ringPolys = []; ctx.innerWalls = []; ctx.ringStreets = []; ctx.oldPoly = null;
+  ctx.rings = 1; ctx.walls = Math.min(1, want.walls); ctx.ringPolys = []; ctx.ringRuns = []; ctx.innerWalls = []; ctx.ringStreets = []; ctx.oldPoly = null;
   if (want.rings < 2 || !ctx.ringPoly) return land;
   const r = rng(seed, "quick", "city-rings");
   // (the way the old town leans off the middle)
@@ -117,6 +117,7 @@ export function cityRings(ctx, land) {
     let runs = pathOutside(ring, shore, 3);
     if (b.cut) { const o = openRun(b.poly, b.cut); if (o) runs = pathOutside(o.path, shore, 3); }
     const closed = runs.length === 1 && !shore.length && !b.cut;
+    ctx.ringRuns.push(closed ? [ring] : runs);
     const id = k === 0 ? "old-wall" : "inner-wall";
     if (b.walled) {
       let walls = closed ? [ring] : runs, streets = [];

@@ -5,6 +5,8 @@ import { rng } from "../../rng.mjs";
 
 /** The roofs wealth puts on a house in place of thatch or shingle. */
 const RICH = ["slate", "tile-red", "slate", "tile-brown"];
+/** The same for a block of roofs at block level, where a ward's slate would read as a scatter of blue: mostly tile. */
+const RICH_BLOCK = ["tile-red", "tile-brown", "tile-red", "slate"];
 
 /**
  * A settlement map's gradients (plan features of type gradient): each house reads how near it stands to each point,
@@ -25,6 +27,20 @@ export function gradients(ctx) {
   const mains = new Map(items.filter((b) => b.kind === "building" && b.group === b.id).map((b) => [b.id, b]));
   const winter = plan.season === "winter";
   const scorch = [], cold = new Set();
+  // (a city drawn at block level: its blocks read wealth and warmth as its houses would, from where each block's
+  // middle is; a ruin is left to its buildings, which a block hasn't)
+  for (const k of items) {
+    if (k.kind !== "block" || !Array.isArray(k.rings?.[0]) || k.rings[0].length < 3) continue;
+    const o = k.rings[0], cx = o.reduce((t, q) => t + q[0], 0) / o.length, cy = o.reduce((t, q) => t + q[1], 0) / o.length;
+    for (const gp of pts) {
+      const reach = Number.isFinite(gp.reach) && gp.reach > 0 ? gp.reach : 20, strength = Number.isFinite(gp.strength) ? Math.max(0, Math.min(1, gp.strength)) : 1;
+      const d = Math.hypot(cx - gp.at[0], cy - gp.at[1]);
+      if (d >= reach) continue;
+      const g = strength * (1 - d / reach) ** 1.5, r = rng(plan.seed ?? 1, "gradient", gp.id, k.id);
+      if (gp.class === "wealth" && /thatch|wood/.test(k.roof ?? "") && r.next() < g * 0.85) k.roof = RICH_BLOCK[r.int(RICH_BLOCK.length)];
+      else if (gp.class === "warmth" && winter && r.next() < g * 1.2) k.thaw = true;
+    }
+  }
   for (const b of items) {
     if (b.kind !== "building" || !laid(b) || !Number.isFinite(b.cx)) continue;
     for (const gp of pts) {

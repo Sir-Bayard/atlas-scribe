@@ -3,7 +3,7 @@ import { CLUTTER_FT } from "../../uses.mjs";
 import { PROP_SQUARES } from "../../plan.mjs";
 import { apartBy, closed, ownStyles, pickRoof, stepsAlong } from "../index.mjs";
 import { area, centroid } from "../../lots/poly.mjs";
-import { bbox, distanceToPath, pointInPolygon, polygonsOverlap, shapeToPolygon } from "../../geom.mjs";
+import { bbox, distanceToPath, insidePolygon, pointInPolygon, polygonsOverlap, ringDistance, shapeToPolygon } from "../../geom.mjs";
 import { pastEdge } from "../../water.mjs";
 import { rng } from "../../rng.mjs";
 import { seedOf } from "../../seeds.mjs";
@@ -20,8 +20,9 @@ export function millsAndPlacing(ctx) {
     if (x < -1 || y < -1 || x > W + 1 || y > H + 1) return false;
     ctx.catchUp();
     const pr = Math.max(0, rad * 0.9);
-    for (const k of ctx.nearby.reserved.near(x, y, pr)) { const poly = space.reserved[k]; if (!elsewhere(poly) && (pointInPolygon([x, y], poly) || distanceToPath([x, y], closed(poly)) < rad * 0.9)) return false; }
-    for (const k of ctx.nearby.gardens.near(x, y, pr)) { const poly = space.gardens[k]; if (!elsewhere(poly) && (pointInPolygon([x, y], poly) || distanceToPath([x, y], closed(poly)) < rad * 0.9)) return false; }
+    // (a long band, a quay along a lake's whole shore, measured by its index: insidePolygon and ringDistance)
+    for (const k of ctx.nearby.reserved.near(x, y, pr)) { const poly = space.reserved[k]; if (!elsewhere(poly) && (insidePolygon([x, y], poly) || ringDistance([x, y], poly) < rad * 0.9)) return false; }
+    for (const k of ctx.nearby.gardens.near(x, y, pr)) { const poly = space.gardens[k]; if (!elsewhere(poly) && (insidePolygon([x, y], poly) || ringDistance([x, y], poly) < rad * 0.9)) return false; }
     const hr = Math.max(0, half);
     // (a pond's or lake's shore by the thing's whole reach, so a farmhouse's corner stays off it too)
     for (const k of ctx.nearby.water.near(x, y, Math.max(hr, rad))) { const w = space.water[ctx.nearby.water.segPath[k]]; if (ctx.nearby.water.dist(x, y, k) < (w.body ? Math.max(half, rad) : half) + (w.clears ? w.clears[ctx.nearby.water.segIndex[k] - 1] : w.clear)) return false; }

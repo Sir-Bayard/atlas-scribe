@@ -895,7 +895,8 @@ export function paint(ctx) {
   // Blocks (a city drawn at block level): each in its roof's plain color, its court paler, edged
   for (const k of items("block").filter((k) => Array.isArray(k.rings?.[0]) && k.rings[0].length >= 3)) {
     g.beginPath(); for (const r of k.rings) { r.forEach(([x, y], i) => (i ? g.lineTo(X(x), Y(y)) : g.moveTo(X(x), Y(y)))); g.closePath(); }
-    g.fillStyle = fallbackColor(`roof.${k.roof}.${s}`); g.fill("evenodd");
+    // (a thawed block, by a warmth gradient, in its autumn roof, no snow on it)
+    g.fillStyle = fallbackColor(`roof.${k.roof}.${k.thaw && s === "winter" ? "autumn" : s}`); g.fill("evenodd");
     g.strokeStyle = "rgba(28,28,36,0.55)"; g.lineWidth = Math.max(1, pp * 0.03); g.stroke();
     for (const c of k.courts ?? []) { g.beginPath(); c.forEach(([x, y], i) => (i ? g.lineTo(X(x), Y(y)) : g.moveTo(X(x), Y(y)))); g.closePath(); g.fillStyle = "rgba(196,184,156,0.95)"; g.fill(); g.stroke(); }
   }

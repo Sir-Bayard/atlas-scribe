@@ -7,13 +7,16 @@
  * Pure.
  */
 import { zoomPlan } from "./zoom.mjs";
-import { shapeToPolygon, bbox, pointInPolygon } from "./geom.mjs";
+import { shapeToPolygon, bbox, pathTouchesPolygon, pointInPolygon } from "./geom.mjs";
+import { area, intersect } from "./lots/poly.mjs";
 import { hash128 } from "./rng.mjs";
 
 /** How far past the ward's own outline the ward map reaches, in 25 ft squares. */
 const AROUND = 12;
 /** The most squares a side a ward map has (a big ward is cut to its middle). */
 const MOST = 700;
+/** A neighbor's piece with less ground than this on the ward map (square squares) and no road into it is left out. */
+const CORNER_MOST = 12;
 
 /**
  * The ward map of one district of a block-level plan: { plan, notes } or { error }. plan: the block-level plan;
@@ -42,6 +45,17 @@ export function wardPlan(plan, layout, id) {
   p.kind = "settlement";
   p.style = plan.style === "ink" ? "ink" : "illustrated";
   p.seed = 1 + (hash128(JSON.stringify([plan.seed ?? 1, "ward", id]))[0] % 2147483646);
+  // (a neighbor's piece caught in a corner, almost all of it past the map's edge and no way into it, left out: there's
+  // nothing to build along there)
+  {
+    const [mw0, mh0] = p.size.squares, frame = [[0, 0], [mw0, 0], [mw0, mh0], [0, mh0]];
+    const ways = p.features.filter((f) => f.type === "road" && Array.isArray(f.path));
+    p.features = p.features.filter((f) => {
+      if (f.type !== "district" || f.id === id || !Array.isArray(f.shape)) return true;
+      const onMap = intersect([f.shape], [frame]).reduce((t, q) => t + area(q), 0);
+      return onMap >= CORNER_MOST || ways.some((w) => pathTouchesPolygon(w.path, f.shape));
+    });
+  }
   // (the ward's own temple, inn and smithy; the neighbors' pieces around it only their trades, as they're cut short)
   for (const f of p.features) if (f.type === "district") Object.assign(f, { notable: f.id === id, uses: true });
   const [mw, mh] = p.size.squares;

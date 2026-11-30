@@ -1,5 +1,5 @@
 // One step of making a city's plan from Quick Start's choices (quick-city.mjs, cityPlan): ctx holds what the steps share.
-import { TAU, add, chain, densify, dirOf, distToPath, distToRing, inside, mergeSmall, mul, pathLen, pathOutside, pt, simplify, voronoiIn } from "../quick-city.mjs";
+import { TAU, add, chain, crossings, densify, dirOf, distToPath, distToRing, inside, mergeSmall, mul, pathLen, pathOutside, pt, simplify, voronoiIn } from "../quick-city.mjs";
 import { area, difference, intersect, offset, signedArea } from "../lots/poly.mjs";
 import { cityRings } from "./rings.mjs";
 
@@ -19,6 +19,18 @@ export function wards(ctx) {
   let land = ringPoly ? difference([ringPoly], wet) : [];
   // Its rings inside the wall (rings.mjs): inner walls or ring streets, the land cut along them
   land = cityRings(ctx, land);
+  // (a main road that found its own way in crosses each ring's wall or street once at most: one that winds across an
+  // old wall twice would have two gates in it side by side, so it goes back to its straight way when that does better;
+  // only the stretches where a wall or street stands count, not a ring's edge along the water or a cliff)
+  if (ctx.straighten && ctx.ringRuns?.length) {
+    const times = (path, runs) => runs.flatMap((run) => crossings(path, run)).filter((x, i, all) => all.findIndex((y) => Math.hypot(x[0] - y[0], x[1] - y[1]) < 0.05) === i).length;
+    // (nor runs beside one for longer than crossing it takes, where its wall would stand along the road: the longest
+    // such stretch past 6 squares)
+    const beside = (path, runs) => { let run = 0, most = 0; for (const p of densify(path, 0.5)) { run = runs.some((q) => distToPath(p, q) < 1.5) ? run + 0.5 : 0; most = Math.max(most, run); } return Math.max(0, most - 6); };
+    // (how badly: ten for each crossing past the first, and a square for each square beside past six)
+    const badness = (path) => ctx.ringRuns.reduce((n, runs) => n + Math.max(0, times(path, runs) - 1) * 10 + beside(path, runs), 0);
+    for (const rd of roads.filter((q) => q.angle !== undefined)) { const s0 = ctx.straightOf?.(rd), b = s0 ? badness(rd.path) : 0; if (b > 0 && badness(s0) < b) ctx.straighten(rd); }
+  }
   ctx.ringStreets.forEach((p, k) => roads.push({ id: ctx.ringStreets.length > 1 ? `ring-street-${k + 1}` : "ring-street", type: "road", class: "street", surface: "cobble", straight: true, path: p.map(pt) }));
   // (signed, so a ring's hole, the ground inside an inner ring the land wraps around, is taken away, not added)
   const landArea = Math.abs(land.reduce((s, p) => s + signedArea(p), 0));
@@ -36,7 +48,9 @@ export function wards(ctx) {
     const arc = [];
     for (let t = a0; t <= a1; t += 0.2) arc.push(add(C, mul(dirOf(t), far)));
     arc.push(add(C, mul(dirOf(a1), far)));
-    const wedge = list.length === 1 ? null : [...cut(rd.path), ...arc, ...[...cut(next.path)].reverse().slice(0, -1)];
+    // (a road that joined another on its way in is followed in along that one to the middle)
+    const whole = (q) => (ctx.fromMiddle?.get(q) ?? q.path).filter((p, i, a) => !i || p[0] !== a[i - 1][0] || p[1] !== a[i - 1][1]);
+    const wedge = list.length === 1 ? null : [...cut(whole(rd)), ...arc, ...[...cut(whole(next))].reverse().slice(0, -1)];
     for (const piece of wedge ? intersect([wedge], mainland) : mainland) if (area(piece) > 4) pieces.push(piece);
   });
 

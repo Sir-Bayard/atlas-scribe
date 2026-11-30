@@ -340,8 +340,8 @@ export function cityQuick(choices, seed, options, census = null) {
   if (ground > BUILDING_MOST) {
     const ft = blockFeet(ground);
     notes.push(`A city of ${peopleText(census.people)} people is drawn at block level, ${ft} feet a square: its streets and blocks, with its landmarks, squares, walls, water and institutions in full. Make This Ward (a district's settings) draws a ward building by building.`);
-    // (a gradient reads buildings, which block level hasn't: said)
-    if (plan.features.some((f) => f.type === "gradient")) notes.push("At block level its gradient changes nothing on the map: its blocks have no roofs of their own to change.");
+    // (wealth and warmth read its blocks; a ruin reads buildings, which block level hasn't: said)
+    if (plan.features.some((f) => f.type === "gradient" && f.class === "ruin")) notes.push("At block level a scorched ruin changes nothing on the map: it burns out buildings, and its blocks have none of their own.");
     return { plan: toBlockLevel(plan, ft), choices: kept, stepNotes: notes };
   }
   return { plan, choices: kept, ...(notes.length ? { stepNotes: notes } : {}) };

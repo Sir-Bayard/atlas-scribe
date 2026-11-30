@@ -5,7 +5,7 @@
  * too close alongside one. Each street seeds the next ones along its length. A later pass with a closer spacing
  * adds lanes between them. Everything in squares. Pure: runs anywhere.
  */
-import { pointInPolygon, pathTouchesPolygon } from "../geom.mjs";
+import { bbox, insidePolygon, pointInPolygon, pathTouchesPolygon } from "../geom.mjs";
 
 /** A spatial hash of street segments, for fast "what's near here" questions. */
 class SegmentGrid {
@@ -100,16 +100,38 @@ export function traceStreets({ poly, field, roads = [], water = [], blocked = []
   const edgeLine = addLine(closed(poly), "edge", true, "edge");
   for (const b of blocked) if (b.length >= 3) addLine(closed(b), "blocked", true, "blocked");
 
+  // (each water's stretches in runs with a box around each, grown by the run's widest clearance, and a lake's or the
+  // sea's box: a point outside a box can't be in that water or near those stretches, so the long shore of a lake that
+  // wraps a city isn't measured whole at every step. Runs are tested in order, so the first stretch near is the same)
+  const waterRuns = water.map((w) => {
+    const n = Math.max(0, w.path.length - 1), size = Math.max(4, Math.ceil(Math.sqrt(n))), runs = [];
+    for (let i0 = 0; i0 < n; i0 += size) {
+      const i1 = Math.min(n, i0 + size) - 1;
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity, c = 0;
+      for (let i = i0; i <= i1; i++) {
+        c = Math.max(c, w.clears ? w.clears[i] : w.clear);
+        for (const [px, py] of [w.path[i], w.path[i + 1]]) { x0 = Math.min(x0, px); y0 = Math.min(y0, py); x1 = Math.max(x1, px); y1 = Math.max(y1, py); }
+      }
+      // (a clearance that isn't a number keeps the run always tested, as the plain scan would)
+      const m = Number.isFinite(c) ? c + 1e-6 : Infinity;
+      runs.push({ i0, i1, x0: x0 - m, y0: y0 - m, x1: x1 + m, y1: y1 + m });
+    }
+    return { runs, body: w.body ? bbox(w.body) : null };
+  });
   /** The water at x, y, with the direction of its nearest stretch: { w, ux, uy }, or null. */
   const waterAt = (x, y) => {
-    for (const w of water) {
+    for (let k = 0; k < water.length; k++) {
+      const w = water[k], wr = waterRuns[k];
       // A lake or the sea: anywhere in it (its path is its shore, kept clear of as a river's banks are)
-      if (w.body && pointInPolygon([x, y], w.body)) return { w, ux: 1, uy: 0 };
-      for (let i = 0; i < w.path.length - 1; i++) {
-        const s = { ax: w.path[i][0], ay: w.path[i][1], bx: w.path[i + 1][0], by: w.path[i + 1][1] };
-        if (distToSeg(x, y, s) < (w.clears ? w.clears[i] : w.clear)) {
-          const l = Math.hypot(s.bx - s.ax, s.by - s.ay) || 1;
-          return { w, ux: (s.bx - s.ax) / l, uy: (s.by - s.ay) / l };
+      if (w.body && x >= wr.body[0] && x <= wr.body[2] && y >= wr.body[1] && y <= wr.body[3] && insidePolygon([x, y], w.body)) return { w, ux: 1, uy: 0 };
+      for (const run of wr.runs) {
+        if (!(x >= run.x0 && x <= run.x1 && y >= run.y0 && y <= run.y1)) continue;
+        for (let i = run.i0; i <= run.i1; i++) {
+          const s = { ax: w.path[i][0], ay: w.path[i][1], bx: w.path[i + 1][0], by: w.path[i + 1][1] };
+          if (distToSeg(x, y, s) < (w.clears ? w.clears[i] : w.clear)) {
+            const l = Math.hypot(s.bx - s.ax, s.by - s.ay) || 1;
+            return { w, ux: (s.bx - s.ax) / l, uy: (s.by - s.ay) / l };
+          }
         }
       }
     }
@@ -131,7 +153,7 @@ export function traceStreets({ poly, field, roads = [], water = [], blocked = []
     for (let d = step; d <= limit; d += step / 2) {
       const fx = x + hx * d, fy = y + hy * d;
       if (inWater(fx, fy)) continue;
-      if (!pointInPolygon([fx, fy], poly) || blocked.some((b) => pointInPolygon([fx, fy], b))) return null;
+      if (!pointInPolygon([fx, fy], poly) || blocked.some((b) => insidePolygon([fx, fy], b))) return null;
       const mid = [(x + fx) / 2, (y + fy) / 2];
       if ([...bridges, ...mine].some((b) => Math.hypot(b.at[0] - mid[0], b.at[1] - mid[1]) < pass.spacing * 1.5)) return null;
       mine.push({ at: mid, angle: (Math.atan2(hy, hx) * 180) / Math.PI, length: d, kind: pass.bridge });
@@ -199,7 +221,7 @@ export function traceStreets({ poly, field, roads = [], water = [], blocked = []
       }
       if (!pointInPolygon([nx, ny], poly)) { end = "edge"; pts.push(edgePoint(x, y, nx, ny, poly)); break; }
       // Never into a blocked shape (a gate can open right beside one, so a street can start on its edge)
-      if (blocked.some((b) => pointInPolygon([nx, ny], b))) { end = "blocked"; break; }
+      if (blocked.some((b) => insidePolygon([nx, ny], b))) { end = "blocked"; break; }
       if (inWater(nx, ny)) {
         const far = bridgeOver(x, y, hx, hy, pass, mine);
         if (!far) { end = "water"; break; }
@@ -262,7 +284,7 @@ export function traceStreets({ poly, field, roads = [], water = [], blocked = []
             const ma = field.major(x, y);
             const ok =
               Math.abs(Math.cos(ma) * tx + Math.sin(ma) * ty) > 0.82 && // this stretch of street runs with the major direction
-              inside(qx, qy) && !blocked.some((b) => pointInPolygon([qx, qy], b)) &&
+              inside(qx, qy) && !blocked.some((b) => insidePolygon([qx, qy], b)) &&
               !nearParallel(qx, qy, tx, ty, f, D * 0.85) && // no other street running the same way within a plot's depth
               !nearLane(qx, qy); // another street's back lane is here: share it
             if (ok) { if (!cur) { cur = []; runs.push(cur); } cur.push([qx, qy]); }
@@ -418,7 +440,7 @@ export function traceStreets({ poly, field, roads = [], water = [], blocked = []
         const side = [[x - uy * 0.3, y + ux * 0.3], [x + uy * 0.3, y - ux * 0.3]].find(([px, py]) => inside(px, py));
         if (side) [x, y] = side;
       }
-      if (!inside(x, y) || blocked.some((b) => pointInPolygon([x, y], b))) continue;
+      if (!inside(x, y) || blocked.some((b) => insidePolygon([x, y], b))) continue;
       // Of the field's two directions here, take the one more square to the line the seed is on
       const ma = field.major(x, y);
       const mx = Math.cos(ma), my = Math.sin(ma);

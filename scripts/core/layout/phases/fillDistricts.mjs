@@ -22,6 +22,8 @@ import { sharedEdges } from "../../streets/borders.mjs";
 const MAP_MARGIN = 8;
 /** A block's roofs where its district's kind names none of its own. */
 const BLOCK_ROOFS = ["tile-red", "tile-brown", "slate", "wood-shingle", "tile-orange"];
+/** The shares of a ward's blocks in its main roof and its second (the rest any of its kind's). */
+export const BLOCK_MAIN = 0.74, BLOCK_SECOND = 0.18;
 /** What a district at block level builds on its plots: nothing (its blocks are drawn whole). */
 const NO_BUILDINGS = () => ({ houses: [], outbuildings: [], kilns: [], surfaces: [], pits: [], walls: [], wallSite: [], props: [], gardens: [], crofts: [], bounds: [], trees: [], palette: null, uses: { missed: [], dry: [], sites: [] } });
 
@@ -243,10 +245,11 @@ export function fillDistricts(ctx) {
     });
     // Plots along every road and street, and what stands on them. Each gate is kept clear too: the neighbor's street
     // starts there, and its width reaches a little over the shared edge even where this district's street doesn't
-    const gateClear = (gates.get(d.id) ?? []).map((g) => shapeToPolygon({ circle: [g.at[0], g.at[1], (g.kind === "lane" ? GATE_WIDTH.lane : GATE_WIDTH.street) / sq / 2 + 0.05] }));
+    // (at block level a neighbor's street can cross a slanting shared edge past that: its blocks keep farther off)
+    const gateClear = (gates.get(d.id) ?? []).map((g) => shapeToPolygon({ circle: [g.at[0], g.at[1], (g.kind === "lane" ? GATE_WIDTH.lane : GATE_WIDTH.street) / sq / 2 + (d.blocks ? 0.45 : 0.05)] }));
     const keepOff = [...blocked, ...gateClear, ...(anchor ? [anchor.block] : [])];
     // (at block level, no plots or houses: blocks of roofs between its streets, below)
-    const { lots, back } = d.blocks ? { lots: [], back: [] } : lotsFor({ district: d, poly, ways: [...nearHere, ...own], water: lotWater, blocked: keepOff, ftPerSquare: sq, r: r.fork("lots") });
+    const { lots, back } = d.blocks ? { lots: [], back: [] } : lotsFor({ district: d, poly, ways: [...nearHere, ...own], water: waterNear(lotWater, poly), blocked: keepOff, ftPerSquare: sq, r: r.fork("lots") });
     // Which plots go to its notable buildings, trades and shops
     const note = notables.get(d.id);
     const usesFor = (tryForm) => planUses({ district: d, lots, ways: [...nearHere, ...own], want: lessPlanned((note?.want ?? []).filter((u) => !(anchor && u === "temple" && anchorAt.kind === "temple")), planUsesIn.get(d.id)), ctx: note?.ctx ?? { center: centroid(poly), radius: 10, gates: [], squares: [] }, water: useWater, roadIds, ftPerSquare: sq, r: r.fork("uses"), tryForm });
@@ -257,13 +260,20 @@ export function fillDistricts(ctx) {
     // Its blocks at block level: the ground between its streets, built around its edge a house deep, a court in the
     // middle of a big one, each in a roof of its kind
     if (d.blocks) {
-      const roofs = Object.keys(look.roofs ?? {}).length ? Object.keys(look.roofs) : BLOCK_ROOFS;
+      // (each ward in its own roofs: most of its blocks in one material, some in a second, a few in any of its kind's,
+      // so a ward reads as a ward and the city as its wards rather than a mosaic)
+      const weights = Object.keys(look.roofs ?? {}).length ? look.roofs : Object.fromEntries(BLOCK_ROOFS.map((k) => [k, 1]));
+      const keys = Object.keys(weights), total = keys.reduce((t, k) => t + weights[k], 0);
+      const weighed = (rr) => { let x = rr.next() * total; for (const k of keys) if ((x -= weights[k]) < 0) return k; return keys.at(-1); };
+      const wr = r.fork("block-roofs"), main = weighed(wr);
+      let second = weighed(wr);
+      for (let t = 0; t < 4 && second === main && keys.length > 1; t++) second = weighed(wr);
       // (and off its centerpiece's own walls)
       const anchorWalls = items.slice(mark.items).filter((i) => i.kind === "wall" && Array.isArray(i.path)).map((i) => ({ path: i.path, width: (i.thickness ?? 2 / sq) + 0.1 }));
       const pieces = blockPieces({ poly, ways: [...nearHere, ...own, ...anchorWalls], keepOff, water: space.water, depth: 40 / sq, least: (30 / sq) ** 2, most: (400 / sq) ** 2, lane: 12 / sq });
       const br = r.fork("blocks");
       pieces.forEach((p, k) => {
-        const item = { kind: "block", id: `${d.id}/k${k + 1}`, from: d.id, rings: p.rings, courts: p.courts, roof: roofs[br.int(roofs.length)], character: d.character ?? "homes", ring: d.ring ?? null };
+        const item = { kind: "block", id: `${d.id}/k${k + 1}`, from: d.id, rings: p.rings, courts: p.courts, roof: (() => { const x = br.next(); return x < BLOCK_MAIN ? main : x < BLOCK_MAIN + BLOCK_SECOND ? second : weighed(br); })(), character: d.character ?? "homes", ring: d.ring ?? null };
         items.push(item);
         owner.set(p.rings[0], d.id);
         space.plots.push(p.rings[0]);
@@ -374,4 +384,26 @@ export function fillDistricts(ctx) {
     for (const use of uses?.dry ?? []) notes.push({ level: "info", id: d.id, message: `"${d.name ?? d.id}" has no water near for its ${useLabel(use).toLowerCase()}, so it has none.` });
     remember();
   }
+}
+
+/**
+ * The stretches of water paths ([{ path, width }]) that come near a district: each path cut to its runs of segments
+ * whose box, grown by half the width and a square, meets the district's box. A lake's shore that wraps a whole city,
+ * thousands of points long, banded in full for every district was most of a headland city's layout time.
+ */
+export function waterNear(list, poly) {
+  const [x0, y0, x1, y1] = bbox(poly), out = [];
+  for (const w of list) {
+    const p = w.path;
+    if (!Array.isArray(p) || p.length < 2 || !Number.isFinite(w.width)) { out.push(w); continue; }
+    const m = w.width / 2 + 1;
+    let run = null;
+    for (let i = 1; i < p.length; i++) {
+      const [ax, ay] = p[i - 1], [bx, by] = p[i];
+      const near = Math.max(ax, bx) >= x0 - m && Math.min(ax, bx) <= x1 + m && Math.max(ay, by) >= y0 - m && Math.min(ay, by) <= y1 + m;
+      if (near) { if (!run) { run = [p[i - 1]]; out.push({ ...w, path: run }); } run.push(p[i]); }
+      else run = null;
+    }
+  }
+  return out;
 }

@@ -504,7 +504,10 @@ export function paint(ctx) {
     for (const k of blocks) { ringsPath(k.rings, 0.12 * pp, -0.3 * pp); g.fill("evenodd"); }
     for (const k of blocks) {
       let tone = tame(col(`roof.${k.roof}`), 0.2, P.paper);
-      if (winter) tone = mixA(tone, [238, 241, 245], 0.38);
+      // (a little lighter or darker block by block, by where it lies, so one ward's roofs aren't one flat color)
+      const shade = (((hashAt(k.rings[0][0][0], k.rings[0][0][1]) >>> 0) % 1000) / 1000 - 0.5) * 0.12;
+      tone = shade > 0 ? mixA(tone, P.paper, shade) : mixA(tone, P.ink, -shade);
+      if (winter && !k.thaw) tone = mixA(tone, [238, 241, 245], 0.38);
       ringsPath(k.rings); g.fillStyle = rgb(tone); g.fill("evenodd");
       // (ridges along the block's longest side, as rows of houses lie)
       const o = k.rings[0];
@@ -517,7 +520,8 @@ export function paint(ctx) {
       g.beginPath();
       for (let t = -R; t <= R; t += ridge) { g.moveTo(X(cx + vx * t - ux * R), Y(cy + vy * t - uy * R)); g.lineTo(X(cx + vx * t + ux * R), Y(cy + vy * t + uy * R)); }
       g.stroke(); g.restore();
-      for (const c of k.courts ?? []) if (okPoly(c)) { fillPoly(c, rgb(mixA(P.urban, P.lawn, 0.25))); inkPoly(c, rgb(P.ink, 0.35), Math.max(0.6, pp * 0.02)); }
+      // (its court a yard behind the houses, near the block's own tone, so blocks read as built ground rather than rings)
+      for (const c of k.courts ?? []) if (okPoly(c)) { fillPoly(c, rgb(mixA(mixA(tone, P.urban, 0.55), P.lawn, 0.12))); inkPoly(c, rgb(P.ink, 0.3), Math.max(0.6, pp * 0.018)); }
       g.strokeStyle = rgb(P.ink, 0.85); g.lineWidth = Math.max(0.9, pp * 0.045); ringsPath(k.rings); g.stroke();
     }
   }
