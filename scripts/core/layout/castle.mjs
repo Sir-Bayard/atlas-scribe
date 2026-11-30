@@ -348,31 +348,35 @@ export function castleWorks(items, W, H, seed) {
     const L = segs(w.back).reduce((t, [a, b]) => t + Math.hypot(b[0] - a[0], b[1] - a[1]), 0);
     const n = L >= CASTLE.flight * 2 ? Math.max(1, Math.round(L / CASTLE.flightEvery)) : 0;
     const mine = [];
+    // (a flight centered s squares along the run, or null where it doesn't fit)
+    const flightAt = (s) => {
+      if (s < CASTLE.flight / 2 + 0.5 || s > L - CASTLE.flight / 2 - 0.5) return null;
+      const at = alongPath(w.back, s), a0 = alongPath(w.back, s - CASTLE.flight / 2), a1 = alongPath(w.back, s + CASTLE.flight / 2);
+      const ax = norm([a1[0] - a0[0], a1[1] - a0[1]]);
+      // (straight: the face's two ends and middle on one line)
+      if (Math.abs((at[0] - a0[0]) * ax[1] - (at[1] - a0[1]) * ax[0]) > 0.05) return null;
+      let nIn = [-ax[1], ax[0]];
+      // (into the yard: from the outer face toward the inner one)
+      const out0 = alongPath(w.face, segsLength(w.face) * (s / L));
+      if (nIn[0] * (at[0] - out0[0]) + nIn[1] * (at[1] - out0[1]) < 0) nIn = [-nIn[0], -nIn[1]];
+      const c = [at[0] + nIn[0] * 0.5, at[1] + nIn[1] * 0.5], box = boxAt(c, ax, CASTLE.flight, 1);
+      const clearBox = boxAt([c[0] + nIn[0] * 0.3, c[1] + nIn[1] * 0.3], ax, CASTLE.flight + 2 * CASTLE.flightClear, 1 + 2 * CASTLE.flightClear);
+      if (!box.every(([x, y]) => x > 0.5 && y > 0.5 && x < W - 0.5 && y < H - 0.5)) return null;
+      if ([...otherFeet, ...works.map((b) => footOf.get(b))].some((f) => polygonsOverlap(clearBox, f))) return null;
+      if (ways.some((wy) => box.some((q) => distanceToPath(q, wy.path) < (wy.width ?? 1) / 2 + 0.3) || distanceToPath(c, wy.path) < (wy.width ?? 1) / 2 + 0.8)) return null;
+      if ([...flights, ...mine].some((f) => polygonsOverlap(clearBox, f.box))) return null;
+      return { kind: "stairs", id: `${w.id}/stairs${mine.length + 1}`, from: w.from ?? w.id, at: pt(c), rot: r3(deg(Math.atan2(ax[1], ax[0]))), len: CASTLE.flight, width: 1, floors: [0, CASTLE.walk], levels: [0, CASTLE.walk], material: "stone", wall: true, box, foot: pt(at) };
+    };
     for (let k = 0; k < n; k++) {
       const target = (L * (k + 0.5)) / n, reach = L / (2 * n);
       // (from the target outward, half a square at a time, either way in turn)
       for (let j = 0; j <= Math.ceil(reach / 0.5) * 2; j++) {
-        const s = target + (j % 2 ? -1 : 1) * Math.ceil(j / 2) * 0.5;
-        if (s < CASTLE.flight / 2 + 0.5 || s > L - CASTLE.flight / 2 - 0.5) continue;
-        const at = alongPath(w.back, s), a0 = alongPath(w.back, s - CASTLE.flight / 2), a1 = alongPath(w.back, s + CASTLE.flight / 2);
-        const ax = norm([a1[0] - a0[0], a1[1] - a0[1]]);
-        // (straight: the face's two ends and middle on one line)
-        if (Math.abs((at[0] - a0[0]) * ax[1] - (at[1] - a0[1]) * ax[0]) > 0.05) continue;
-        let nIn = [-ax[1], ax[0]];
-        // (into the yard: from the outer face toward the inner one)
-        const out0 = alongPath(w.face, segsLength(w.face) * (s / L));
-        if (nIn[0] * (at[0] - out0[0]) + nIn[1] * (at[1] - out0[1]) < 0) nIn = [-nIn[0], -nIn[1]];
-        const c = [at[0] + nIn[0] * 0.5, at[1] + nIn[1] * 0.5], box = boxAt(c, ax, CASTLE.flight, 1);
-        const clearBox = boxAt([c[0] + nIn[0] * 0.3, c[1] + nIn[1] * 0.3], ax, CASTLE.flight + 2 * CASTLE.flightClear, 1 + 2 * CASTLE.flightClear);
-        if (!box.every(([x, y]) => x > 0.5 && y > 0.5 && x < W - 0.5 && y < H - 0.5)) continue;
-        if ([...otherFeet, ...works.map((b) => footOf.get(b))].some((f) => polygonsOverlap(clearBox, f))) continue;
-        if (ways.some((wy) => box.some((q) => distanceToPath(q, wy.path) < (wy.width ?? 1) / 2 + 0.3) || distanceToPath(c, wy.path) < (wy.width ?? 1) / 2 + 0.8)) continue;
-        if ([...flights, ...mine].some((f) => polygonsOverlap(clearBox, f.box))) continue;
-        const fl = { kind: "stairs", id: `${w.id}/stairs${mine.length + 1}`, from: w.from ?? w.id, at: pt(c), rot: r3(deg(Math.atan2(ax[1], ax[0]))), len: CASTLE.flight, width: 1, floors: [0, CASTLE.walk], levels: [0, CASTLE.walk], material: "stone", wall: true, box, foot: pt(at) };
-        mine.push(fl);
-        break;
+        const fl = flightAt(target + (j % 2 ? -1 : 1) * Math.ceil(j / 2) * 0.5);
+        if (fl) { mine.push(fl); break; }
       }
     }
+    // (any its stretch of the run had no room for: wherever else along the run there's room, from its start)
+    for (let s = 0; mine.length < n && s <= L; s += 0.5) { const fl = flightAt(s); if (fl) mine.push(fl); }
     flights.push(...mine);
     // (at the walk, the inner edge runs around each flight's top instead of along the face there)
     const tops = mine.map((f) => f.box);

@@ -500,6 +500,14 @@ const ROOM_FLOOR = { wood: "floor.wood", stone: "floor.stone", dirt: "surface.di
 export const SILL = { over: 0.06, worn: 0.08, edge: 0.03 };
 /** Daylight through a window: how far in it reaches and how much wider it spreads either side, its blur, its strength. */
 export const WINDOW_LIGHT = { reach: 1.6, spread: 0.4, blur: 0.3, alpha: 0.32 };
+/** The widest or tallest a small piece's own canvas is made, in pixels. */
+const SCRATCH_SIDE = 16384;
+/** The rock around caves and dungeons laid again over itself in broad patches, each turned its own way (one off the
+ * square) and drawn larger, so the tile's repeat doesn't read as a grid: turn in degrees, zoom (how much larger), the
+ * patches' scale in squares, cut and soft. */
+export const ROCK_AGAIN = [{ turn: 90, zoom: 1.7, scale: 3.6, cut: 0, soft: 0.45, alpha: 0.85 }, { turn: 217, zoom: 2.6, scale: 5.5, cut: 0.1, soft: 0.45, alpha: 0.75 }];
+/** Broad light and dark over the rock (scale in squares), so a wide stretch of it doesn't read flat. */
+export const ROCK_MOTTLE = { scale: 7, cut: 0, soft: 0.6, alpha: 0.35 };
 /** The ground painted on rough squares: a plants square's leaf litter (in winter, trodden snow), rubble's gravel. */
 const roughRole = (kind, s) => (kind === "rubble" ? `surface.gravel.${s}` : s === "winter" ? "ground.snow.disturbed" : `ground.forest.${s}`);
 /**
@@ -629,7 +637,7 @@ export function rolesFor(layout) {
   for (const i of layout.items) {
     if (i.kind === "way" && !i.faint) roles.add(wayRole(i, s));
     if (isPlaza(i)) roles.add(plazaRole(i, s));
-    if (isQuarter(i)) roles.add(quarterRole(i, s));
+    if (isQuarter(i)) roles.add(PAVING[i.surface] ? `surface.trodden.${s}` : quarterRole(i, s));
     if (i.kind === "surface" && i.garden) roles.add(`surface.dirt.${s}`);
     if (i.kind === "water") roles.add(i.frozen ? "water.ice" : `water.${i.class}`);
     if (i.kind === "water" && !i.frozen) roles.add(`surface.bed.${s}`);
@@ -700,8 +708,10 @@ export function paint(ctx) {
   if (ctx.layout.items.some((i) => i.sublevel)) ctx = { ...ctx, layout: levelView(ctx.layout, ctx.floor ?? 0), floor: 0 };
   aim(ctx.layout);
   const brush = brushOf(ctx);
-  if (ctx.floor) { brush.paintFloor(ctx.floor); glowPass(brush, ctx.floor); return; }
-  for (const pass of PASSES) pass(brush);
+  try {
+    if (ctx.floor) { brush.paintFloor(ctx.floor); glowPass(brush, ctx.floor); return; }
+    for (const pass of PASSES) pass(brush);
+  } finally { brush.release(); }
 }
 
 /**
@@ -743,11 +753,11 @@ function brushOf(ctx) {
   const items = (kind, cls) => L.items.filter((i) => i.kind === kind && (cls === undefined || i.class === cls));
 
   /** A fill for a role: its art at true scale as a map-anchored pattern (turned rot degrees), else its plain color. */
-  const tex = (role, variant = 0, rot = 0) => {
+  const tex = (role, variant = 0, rot = 0, zoom = 1) => {
     const im = art(role, variant);
     if (!im) return fallbackColor(role);
     const p = g.createPattern(im, "repeat");
-    p.setTransform(new DOMMatrix().translate(-x0 * pp, -y0 * pp).rotate(rot).scale(pp / ART_PX));
+    p.setTransform(new DOMMatrix().translate(-x0 * pp, -y0 * pp).rotate(rot).scale((pp / ART_PX) * zoom));
     return p;
   };
   const path = (k, pts) => { k.beginPath(); pts.forEach(([x, y], i) => (i ? k.lineTo(X(x), Y(y)) : k.moveTo(X(x), Y(y)))); };
@@ -777,53 +787,93 @@ function brushOf(ctx) {
   const wx1 = x0 + W / pp, wy1 = y0 + H / pp;
   const bboxOf = (pts) => { let a = Infinity, b = Infinity, c = -Infinity, d = -Infinity; for (const [x, y] of pts) { if (x < a) a = x; if (y < b) b = y; if (x > c) c = x; if (y > d) d = y; } return [a, b, c, d]; };
   const meets = ([a, b, c, d], pad) => a - pad < wx1 && c + pad > x0 && b - pad < wy1 && d + pad > y0;
+  /** Canvases of exactly w by h pixels for a small piece (two: the shape and its blur), kept while the size repeats; none
+   * wider or taller than SCRATCH_SIDE px (a browser's canvas limit is about twice that). */
+  const scratch = [null, null];
+  const scratchFor = (i, w, h) => {
+    if (!scratch[i] || scratch[i].c.width !== w || scratch[i].c.height !== h) { const c = new OffscreenCanvas(w, h); scratch[i] = { c, k: c.getContext("2d") }; }
+    return scratch[i];
+  };
   /** The box around some boxes, grown by pad squares. */
   const boxAround = (boxes, pad = 0) => boxes.length ? [Math.min(...boxes.map((b) => b[0])) - pad, Math.min(...boxes.map((b) => b[1])) - pad, Math.max(...boxes.map((b) => b[2])) + pad, Math.max(...boxes.map((b) => b[3])) + pad] : null;
 
   /**
    * Draws shapes into the mask, blurs it (blur in squares), cuts it by a noise mask, fills it and lays it on the map
    * at alpha. Only the mask is blurred, so the texture stays sharp. box: [x0, y0, x1, y1] in squares bounding the
-   * shapes, so only that part of the tile is worked on (nothing when it misses the tile).
+   * shapes, so only that part of the tile is worked on (nothing when it misses the tile); within: a ring the fill is kept
+   * inside.
    */
-  const soft = (shape, fill, { blur = 0, alpha = 1, noise: noiseIn = null, op = "source-over", box = null, lift = 0, gain = 1, rag = null } = {}) => {
-    let rx = 0, ry = 0, rw = W, rh = H;
+  const soft = (shape, fill, { blur = 0, alpha = 1, noise: noiseIn = null, op = "source-over", box = null, lift = 0, gain = 1, rag = null, within = null } = {}) => {
+    let rx = 0, ry = 0, rw = W, rh = H, ux = 0, uy = 0, uw = W, uh = H;
     if (box) {
       const m = blur * pp * 3 + 2;
-      rx = Math.max(0, Math.floor(X(box[0]) - m)); ry = Math.max(0, Math.floor(Y(box[1]) - m));
-      rw = Math.min(W, Math.ceil(X(box[2]) + m)) - rx; rh = Math.min(H, Math.ceil(Y(box[3]) + m)) - ry;
+      // (the piece's whole box, cut to the map, as the whole map's own canvas cuts it)
+      const [MW, MH] = L.size?.squares ?? [Infinity, Infinity];
+      ux = Math.max(Math.floor(X(0)), Math.floor(X(box[0]) - m)); uy = Math.max(Math.floor(Y(0)), Math.floor(Y(box[1]) - m));
+      uw = Math.min(Math.ceil(X(MW)), Math.ceil(X(box[2]) + m)) - ux; uh = Math.min(Math.ceil(Y(MH)), Math.ceil(Y(box[3]) + m)) - uy;
+      rx = Math.max(0, ux); ry = Math.max(0, uy);
+      rw = Math.min(W, ux + uw) - rx; rh = Math.min(H, uy + uh) - ry;
       if (rw <= 0 || rh <= 0) return;
     }
     // (a noise mask may come as a function, made only once the fill is known to reach the tile)
     const noise = typeof noiseIn === "function" ? noiseIn() : noiseIn;
-    q.setTransform(1, 0, 0, 1, 0, 0);
-    q.globalCompositeOperation = "source-over"; q.globalAlpha = 1; q.filter = "none";
-    q.clearRect(rx, ry, rw, rh);
-    q.fillStyle = "#000"; q.strokeStyle = "#000";
-    if (blur && !bq) q.filter = `blur(${blur * pp}px)`;
-    shape(q);
-    q.filter = "none";
-    let k = q, out = mask;
-    if (blur && bq) {
-      bq.setTransform(1, 0, 0, 1, 0, 0);
-      bq.globalCompositeOperation = "source-over"; bq.globalAlpha = 1;
-      bq.clearRect(rx, ry, rw, rh);
-      bq.filter = `blur(${blur * pp}px)`;
-      bq.drawImage(mask, rx, ry, rw, rh, rx, ry, rw, rh);
-      bq.filter = "none";
-      k = bq; out = ctx.blur;
+    // A small piece is worked on canvases of its own size (drawn in the tile's coordinates through a shift): drawing
+    // from a canvas, or blurring on one, costs as much as the whole canvas, so the tile's own mask is kept for big ones.
+    // Its whole box on the map is worked, past the tile's edges too, so its blur at a tile's edge comes out as on the whole
+    // map (and for that, a piece crossing the tile's edge is worked this way up to twice the tile's size). px, py: where
+    // the tile's part of the piece lies on the canvas worked on.
+    const crosses = ux < 0 || uy < 0 || ux + uw > W || uy + uh > H;
+    let k, out, px = rx, py = ry;
+    if (bq && uw * uh * (crosses ? 0.5 : 4) < W * H && uw <= SCRATCH_SIDE && uh <= SCRATCH_SIDE) {
+      const a = scratchFor(0, uw, uh);
+      a.k.setTransform(1, 0, 0, 1, 0, 0); a.k.globalCompositeOperation = "source-over"; a.k.globalAlpha = 1; a.k.filter = "none";
+      a.k.clearRect(0, 0, uw, uh);
+      a.k.setTransform(1, 0, 0, 1, -ux, -uy);
+      a.k.fillStyle = "#000"; a.k.strokeStyle = "#000";
+      shape(a.k);
+      k = a.k; out = a.c;
+      if (blur) {
+        const b = scratchFor(1, uw, uh);
+        b.k.setTransform(1, 0, 0, 1, 0, 0); b.k.globalCompositeOperation = "copy"; b.k.globalAlpha = 1; b.k.filter = `blur(${blur * pp}px)`;
+        b.k.drawImage(a.c, 0, 0);
+        b.k.filter = "none"; b.k.globalCompositeOperation = "source-over";
+        b.k.setTransform(1, 0, 0, 1, -ux, -uy);
+        k = b.k; out = b.c;
+      }
+      px = rx - ux; py = ry - uy;
+    } else {
+      q.setTransform(1, 0, 0, 1, 0, 0);
+      q.globalCompositeOperation = "source-over"; q.globalAlpha = 1; q.filter = "none";
+      q.clearRect(rx, ry, rw, rh);
+      q.fillStyle = "#000"; q.strokeStyle = "#000";
+      if (blur && !bq) q.filter = `blur(${blur * pp}px)`;
+      shape(q);
+      q.filter = "none";
+      k = q; out = mask;
+      if (blur && bq) {
+        bq.setTransform(1, 0, 0, 1, 0, 0);
+        bq.globalCompositeOperation = "source-over"; bq.globalAlpha = 1;
+        bq.clearRect(rx, ry, rw, rh);
+        bq.filter = `blur(${blur * pp}px)`;
+        bq.drawImage(mask, rx, ry, rw, rh, rx, ry, rw, rh);
+        bq.filter = "none";
+        k = bq; out = ctx.blur;
+      }
     }
     // (a noise mask is made for one fill: let go once it's drawn)
     if (noise) { k.globalCompositeOperation = "destination-in"; k.imageSmoothingEnabled = true; k.drawImage(noise.canvas, noise.x, noise.y, noise.w, noise.h); noise.canvas.width = noise.canvas.height = 1; }
-    if (rag) ragEdge(k, rx, ry, rw, rh, rag === true ? {} : rag);
+    if (rag) ragEdge(k, rx, ry, rw, rh, rag === true ? {} : rag, px, py);
+    // (kept within a polygon, cut in the mask: cheaper than clipping the map, which costs its whole canvas a draw)
+    if (within) { k.globalCompositeOperation = "destination-in"; k.beginPath(); sub(k, within); k.fillStyle = "#000"; k.fill(); }
     k.globalCompositeOperation = "source-in";
     k.fillStyle = fill;
     k.fillRect(rx, ry, rw, rh);
     k.globalCompositeOperation = "source-over";
-    if (lift) heightBlend(k, rx, ry, rw, rh, lift, gain);
+    if (lift) heightBlend(k, px, py, rw, rh, lift, gain);
     g.save();
     g.globalAlpha = alpha;
     g.globalCompositeOperation = op;
-    g.drawImage(out, rx, ry, rw, rh, rx, ry, rw, rh);
+    g.drawImage(out, px, py, rw, rh, rx, ry, rw, rh);
     g.restore();
   };
   /**
@@ -849,11 +899,11 @@ function brushOf(ctx) {
    * footprint instead of fading evenly, and no speck is thrown far out into the blur's faint tail. The noise is read
    * from its lattice (bilinear), anchored to the map, so every tile agrees.
    */
-  const ragEdge = (k, rx, ry, rw, rh, { key = "battle-rag", scale = BLEND.rag.scale, amount = BLEND.rag.amount, gain = BLEND.rag.gain } = {}) => {
+  const ragEdge = (k, rx, ry, rw, rh, { key = "battle-rag", scale = BLEND.rag.scale, amount = BLEND.rag.amount, gain = BLEND.rag.gain } = {}, px = rx, py = ry) => {
     if (rw <= 0 || rh <= 0) return;
     const fl = noiseField(key, scale), { data: nd, w: fw, h: fh, f } = fl;
     let im;
-    try { im = k.getImageData(rx, ry, rw, rh); } catch { return; }
+    try { im = k.getImageData(px, py, rw, rh); } catch { return; }
     const d = im.data;
     for (let j = 0; j < rh; j++) {
       const v0 = (ry + j - fl.y) / f, jy = Math.max(0, Math.min(fh - 2, Math.floor(v0))), ty = v0 - jy;
@@ -866,7 +916,7 @@ function brushOf(ctx) {
         d[q + 3] = v <= 0 ? 0 : v >= 1 ? 255 : v * 255;
       }
     }
-    k.putImageData(im, rx, ry);
+    k.putImageData(im, px, py);
   };
   /**
    * Height blending over a filled layer whose alpha is the soft mask: each pixel's alpha moved by the art's
@@ -1621,6 +1671,8 @@ function brushOf(ctx) {
     ctx, H, L, W, X, Y, art, bboxOf, boxAround, clipNear, seedN, curlStairs, curls, curtains, dark, drawnPieces, feet, fill, gb, hashHere, items, line, masonry, meets, noiseMask, paintFloor, poly, pp, progress, q, rectAt, s, segHit, shipHull, shipLadders, shipMasts, greatTrunk, arenaWalls, snowCap, soft, strip, stripPath, stroke, sub, tex, towerWalls, wallTops, ways, wx1, wy1, x0, y0,
     get g() { return g; },
     setG(v) { g = v; return v; },
+    // (the small pieces' canvases let go once the tile is painted)
+    release() { for (const sc of scratch) if (sc) sc.c.width = sc.c.height = 1; scratch[0] = scratch[1] = null; },
   };
 }
 
@@ -1648,15 +1700,14 @@ function groundPass(brush) {
   const levels = items("level").filter((Lv) => Lv.rings.some((r) => r.length >= 3 && meets(bboxOf(r), 2)));
   coverOf(brush, levels);
 
-  // 1b. A quarter's own ground (a market paved, a crafts quarter's dirt), worn into patches
+  // 1b. A quarter's own ground (a crafts quarter's dirt), worn into ragged, height-blended patches with grass between;
+  // a paved quarter's paving belongs to its streets and squares, so the ground behind its houses is worn yard, earth
+  // and garden
   for (const q of L.items.filter(isQuarter)) {
     const bb = bboxOf(q.poly);
     if (!meets(bb, 1)) continue;
-    // (paving laid all over; worn ground in ragged, height-blended patches with grass between)
-    const Q = PAVING[q.surface] ? null : BLEND.quarter;
-    soft((k) => { poly(k, q.poly); k.fill(); }, tex(quarterRole(q, s)), Q
-      ? { blur: 0.5, alpha: Math.min(q.alpha ?? 0.7, Q.alpha), noise: () => noiseMask(`battle-q-${q.id}`, Q.scale, Q.cut, Q.soft), box: bb, lift: Q.lift, gain: Q.gain }
-      : { blur: 0.5, alpha: q.alpha ?? 0.7, noise: () => noiseMask(`battle-q-${q.id}`, 5, -0.35, 0.35), box: bb });
+    const Q = BLEND.quarter, role = PAVING[q.surface] ? `surface.trodden.${s}` : quarterRole(q, s);
+    soft((k) => { poly(k, q.poly); k.fill(); }, tex(role), { blur: 0.5, alpha: Math.min(q.alpha ?? 0.7, Q.alpha), noise: () => noiseMask(`battle-q-${q.id}`, Q.scale, Q.cut, Q.soft), box: bb, lift: Q.lift, gain: Q.gain });
   }
 
   // 1c. Height: the lower a level, the darker its ground; a stream's bed of stones under its water; then a forest
@@ -1829,8 +1880,11 @@ function undergroundPass(brush) {
   for (const rk of rocks) {
     const box = boxAround([bboxOf(rk.ring)], 1);
     const carve = (k) => { k.beginPath(); for (const r of rk.holes) sub(k, r); };
-    // The rock: rough stone, darkened, in patches
-    fill((k) => { k.beginPath(); sub(k, rk.ring); for (const r of rk.holes) sub(k, r); k.fill("evenodd"); }, tex(rockRole));
+    // The rock: rough stone, laid again turned in broad patches (its tile's repeat broken up), darkened, in patches
+    const rockShape = (k) => { k.beginPath(); sub(k, rk.ring); for (const r of rk.holes) sub(k, r); k.fill("evenodd"); };
+    fill(rockShape, tex(rockRole));
+    for (const [n, R] of ROCK_AGAIN.entries()) soft(rockShape, tex(rockRole, n % 2, R.turn, R.zoom), { noise: () => noiseMask(`rock-again${n}-${rk.id}`, R.scale, R.cut, R.soft), alpha: R.alpha, box });
+    soft(rockShape, "rgb(14,12,12)", { noise: () => noiseMask(`rock-mottle-${rk.id}`, ROCK_MOTTLE.scale, ROCK_MOTTLE.cut, ROCK_MOTTLE.soft), alpha: ROCK_MOTTLE.alpha, box });
     soft((k) => { k.beginPath(); sub(k, rk.ring); for (const r of rk.holes) sub(k, r); k.fill("evenodd"); }, "rgb(26,22,20)", { alpha: 0.62, box });
     soft((k) => { k.beginPath(); sub(k, rk.ring); for (const r of rk.holes) sub(k, r); k.fill("evenodd"); }, "rgb(70,62,54)", { noise: () => noiseMask(`rock-${rk.id}`, 2.2, 0.1, 0.35), alpha: 0.5, box });
     // The floor: a cave's its own art where there is some (Forgotten Adventures' cave floor), less rock laid over it;
@@ -3156,11 +3210,7 @@ function buildingsPass(brush) {
       const room = rooms.find((r) => pointInPolygon(m, r)) ?? feet.find(({ f }) => pointInPolygon(m, f))?.f ?? null;
       return room ? { ring, room } : null;
     })).filter((x) => x && meets(bboxOf(x.ring), 1));
-    for (const { ring, room } of pools) {
-      g.save(); g.beginPath(); sub(g, room); g.clip();
-      soft((k) => { poly(k, ring); k.fill(); }, "rgb(255,236,190)", { blur: WINDOW_LIGHT.blur, alpha: WINDOW_LIGHT.alpha * dayK, box: boxAround([bboxOf(ring)], 0.5) });
-      g.restore();
-    }
+    for (const { ring, room } of pools) soft((k) => { poly(k, ring); k.fill(); }, "rgb(255,236,190)", { blur: WINDOW_LIGHT.blur, alpha: WINDOW_LIGHT.alpha * dayK, box: boxAround([bboxOf(ring)], 0.5), within: room });
   }
   if (feet.length) {
     const outlines = (k, w) => { k.lineWidth = w * pp; k.lineJoin = "miter"; for (const { f } of feet) { poly(k, f); k.stroke(); } };
@@ -3715,10 +3765,19 @@ function arenaPass(brush) {
     // (the square around it, paved, its edge softened into the ground)
     soft((k) => { poly(k, square); k.fill(); }, "rgb(150,140,124)", { blur: 0.4, alpha: 0.5, box });
     fill((k) => { poly(k, grow(A.outer, 2.6)); k.fill(); }, tex("surface.flagstone", 1));
-    // (the vaults under the stands: solid masonry seen from above, darker)
-    fill((k) => { poly(k, A.outer); k.fill(); }, tex(`stone.rough.${s}`, 4));
-    fill((k) => { poly(k, A.outer); k.fill(); }, "rgb(70,62,54)", 0.55);
-    soft((k) => { poly(k, A.outer); k.fill(); }, "rgb(40,34,30)", { alpha: 0.3, box, noise: () => noiseMask("vault-stone", 0.8, 0.5, 0.4) });
+    // (the stands seen from above: stone rows rising outward from the podium, each row's front shaded and its tread lit,
+    // a little weathered; the vaults are under them)
+    fill((k) => { poly(k, A.outer); k.fill(); }, tex("floor.stone", 2));
+    fill((k) => { poly(k, A.outer); k.fill(); }, s === "winter" ? "rgb(196,192,186)" : "rgb(170,154,126)", 0.45);
+    soft((k) => { poly(k, A.outer); k.fill(); }, "rgb(60,52,44)", { alpha: 0.18, box, noise: () => noiseMask("vault-stone", 0.8, 0.5, 0.4) });
+    {
+      const n = Math.max(2, Math.floor((A.B - A.b) / ARENA.step)), ring = (f) => A.podium.map((p, i) => [p[0] + (A.outer[i][0] - p[0]) * f, p[1] + (A.outer[i][1] - p[1]) * f]);
+      for (let k2 = 1; k2 < n; k2++) {
+        const rr = ring(k2 / n);
+        fill((k) => { k.lineWidth = 0.09 * pp; poly(k, rr); k.stroke(); }, "rgba(52,42,32,0.6)");
+        fill((k) => { k.lineWidth = 0.05 * pp; poly(k, rr.map(([x, y]) => [x - SHADOW[0] * 0.07, y - SHADOW[1] * 0.07])); k.stroke(); }, "rgba(236,222,192,0.45)");
+      }
+    }
     // (the sand: raked, a shade warmer toward the middle; the stands' shadow along it)
     const sand = it.rooms.find((r) => r.kind === "sand").poly;
     // (sand's own art where there is some, warmed only a little; else trodden earth washed to sand)

@@ -213,11 +213,17 @@ export const CASTLE_SITE = { weights: [["level", 0.4], ["rise", 0.35], ["crag", 
 
 /**
  * A castle's yard ranges: how far in from the curtain's middle line they stand (past its inner face) and how far they
- * keep off its towers and gatehouse, in squares; how far in one stands free where no stretch of wall has room for it;
- * the least share of its length a range is shortened to; the bay of wall kept clear each side of the gatehouse for the
- * wall stairs.
+ * keep off its towers and gatehouse, in squares; the farthest in one stands, just inside the line of the towers, where no
+ * stretch of wall has room for it; the least share of its length a range is shortened to; the bay of wall kept clear for
+ * a flight of wall stairs and how many are kept.
  */
-export const CASTLE_YARD = { inner: 1.25, free: 4.4, offTower: 0.6, shortest: 0.6, bay: 7 };
+export const CASTLE_YARD = { inner: 1.25, free: 4.4, offTower: 0.6, shortest: 0.6, bay: 7, flights: 2 };
+/** A castle's shape: its depth from the gate's wall to the keep's drawn in to this share (its gate's wall kept whole, for
+ * the wall stairs either side of the gatehouse), the gate this share of the wall's length off the middle of the south
+ * wall (kept gateRoom squares from either corner, so a flight of wall stairs still fits between the gatehouse and the
+ * nearer corner tower), the keep (against the north wall) off the middle by this share of the room either side when it
+ * isn't in a corner, and how far below the keep the gate's road turns across to its door. */
+export const CASTLE_SHAPE = { squeeze: [0.8, 0.92], gate: [0.04, 0.1], gateRoom: 16.5, keepOff: [0.35, 1], turn: 2.5 };
 
 /** A castle moat's width in feet, and the squares added around the map for it on every side. */
 const MOAT_FT = 15, MOAT_ROOM = 6;
@@ -252,7 +258,7 @@ const SITE_DEFAULTS = {
 };
 
 /** Scattered props per 100 square squares, by level: stumps and logs, rocks and boulders, bushes and ferns. */
-const SCATTER = { litter: { none: 0, few: 0.5, some: 1.2, lots: 2.6 }, rocks: { none: 0, few: 0.3, some: 0.9, lots: 2 }, brush: { none: 0, few: 0.8, some: 2, lots: 4 } };
+export const SCATTER = { litter: { none: 0, few: 0.3, some: 0.6, lots: 1.6 }, rocks: { none: 0, few: 0.3, some: 0.9, lots: 2 }, brush: { none: 0, few: 0.8, some: 2, lots: 4 } };
 /** A level's woods (a wood's density); none means no woods. */
 const WOOD = { none: null, sparse: "sparse", open: "open", thick: "thick", dense: "dense" };
 
@@ -419,12 +425,25 @@ export function briefPlan(input = {}, opts = {}) {
   // (a wilderness's road, cliff and stream are composed together, around where they meet)
   const wild = b.site === "wilderness" ? composeWild(b, base, W, H, has, noRoom) : null;
   if (wild) { features.push(...wild.features); taken.push(...wild.taken); notes.push(...(wild.notes ?? [])); road = wild.road; }
+  // (a roadside building's or a camp's road composed too: straight, a track forking off it, or the road bending away,
+  // past the site, where the map's features meet)
+  let composed = null;
+  const siteMeets = []; // (where a roadside building's or a camp's features meet: its road's fork or bend, its bridge)
   if ((has("road") || sunken) && b.site !== "street" && b.site !== "castle" && !wild) {
     const cls = b.along?.cls ?? (b.site === "roadside" ? "highway" : "track");
     // (wide enough to fight on: a track three squares, a highway five; one of a set's meets the next at its edge)
     road = { path: toEnds(wander(r, roadY, W, 1.4), b.along?.ends, W), cls, width: cls === "highway" ? ROAD_FT.highway : ROAD_FT.track, sunken };
+    if ((b.site === "roadside" || b.site === "camp") && !b.along && !sunken) {
+      composed = composeRoad(base.fork("compose"), road.path, W, H);
+      road.path = composed.main;
+      if (composed.at) siteMeets.push({ kind: composed.arrangement, at: composed.at });
+    }
     features.push({ id: "road", type: "road", class: cls, surface: "dirt", width: road.width, path: road.path.map(pt), ruts: true, ...(sunken ? { sunken: SUNKEN_FT } : {}) });
     taken.push({ path: road.path, half: road.width / 10 + 0.8 + (sunken ? 1 : 0) });
+    if (composed?.second) {
+      features.push({ id: "road-2", type: "road", class: "track", surface: "dirt", width: ROAD_FT.track, path: composed.second.map(pt), ruts: true });
+      taken.push({ path: composed.second, half: ROAD_FT.track / 10 + 0.8 });
+    }
   }
 
   r = base.fork("site");
@@ -446,7 +465,7 @@ export function briefPlan(input = {}, opts = {}) {
   const clearOfSite = (path, d) => sitePts.every((q) => nearPath(q, path) > d + (q[2] ?? 0));
   // (the room above the site and its road, and below them)
   const roadBand = road ? road.width / 10 + 1 : 0;
-  const ys = [...sitePts.map((q) => q[1]), ...(road ? road.path.filter((q) => q[0] > -1 && q[0] < W + 1).flatMap((q) => [q[1] - roadBand, q[1] + roadBand]) : [])];
+  const ys = [...sitePts.map((q) => q[1]), ...[road?.path, composed?.second].filter(Boolean).flatMap((path) => path.filter((q) => q[0] > -1 && q[0] < W + 1).flatMap((q) => [q[1] - roadBand, q[1] + roadBand]))];
   const roomTop = ys.length ? Math.min(...ys) : H, roomBottom = ys.length ? H - Math.max(...ys) : H;
 
   r = base.fork("cliff");
@@ -481,7 +500,8 @@ export function briefPlan(input = {}, opts = {}) {
   if (has("stream") && !wild) {
     const down = !(b.site === "camp" && !road);
     // (a stream down the map may cross the cliff, falling over it, and the road; one along it keeps off both)
-    const roadLow = road ? Math.max(...road.path.map((q) => q[1])) + roadBand : 0;
+    // (from its points on the map: a road bent away down the map runs off its foot)
+    const roadLow = road ? Math.max(...road.path.filter((q) => q[0] > -1 && q[0] < W + 1 && q[1] < H).map((q) => q[1])) + roadBand : 0;
     // (a set's road crossed well in from the map's edges, so the bridge's straight deck doesn't move where it meets
     // the next map's road)
     const farFromEdge = (path) => { if (!b.along || !road) return true; const hit = crossingOf(road.path, path); return !hit || (hit[0] > ALONG_EDGE && hit[0] < W - ALONG_EDGE); };
@@ -495,8 +515,32 @@ export function briefPlan(input = {}, opts = {}) {
     // (and clear of where the quarter's notable building stands, toward the far end of the main street)
     const notableAt = lines && roadAt(lines.main, lines.x < W / 2 ? W * 0.76 : W * 0.24).p;
     const streetOk = (path) => !lines || (nearPath(lines.at.p, path) > 8 && nearPath(notableAt, path) > 10 && !alongStreet(path));
-    const ok = (path, isDown) => clearOfSite(path, 3.2) && farFromEdge(path) && streetOk(path) && (isDown || ((!cliffEdge || cliffEdge.every((q) => nearPath(q, path) > 3)) && (!road || road.path.every((q) => q[0] < 0 || q[0] > W || nearPath(q, path) > roadBand + 3))));
+    const offSecond = (path) => !composed?.second || composed.second.every((q) => q[1] > H || nearPath(q, path) > roadBand + 2.5);
+    const ok = (path, isDown) => clearOfSite(path, 3.2) && farFromEdge(path) && streetOk(path) && offSecond(path) && (isDown || ((!cliffEdge || cliffEdge.every((q) => nearPath(q, path) > 3)) && (!road || road.path.every((q) => q[0] < 0 || q[0] > W || nearPath(q, path) > roadBand + 3))));
     const downs = Array.from({ length: 10 }, (_, k) => () => wanderDown(r, W * (k < 4 ? r.range(0.25, 0.4) : r.range(0.12, 0.88)), H, 2));
+    // (a roadside building's or a camp's stream crosses its road once, by a bridge, where its features meet: past
+    // where the road forks, or across the leg where it bends away, under the road's run to the bend; else off either
+    // end of the site; from a stream of its own)
+    const meetings = [];
+    if (composed) {
+      const rm = base.fork("stream-meets"), bend = composed.arrangement === "bend";
+      if (bend) {
+        const runY = composed.at[1] + roadBand + 3.5;
+        for (let t = 0; t < 6; t++) meetings.push(() => wander(rm, rm.range(Math.min(H - 3, runY), H - 3), W, 1.2));
+      }
+      const xs = [...(composed.arrangement === "fork" ? [() => composed.at[0] + rm.range(4.5, 8)] : []), () => W * rm.range(0.1, 0.22), ...(bend ? [] : [() => W * rm.range(0.84, 0.92)])];
+      for (const x of xs) for (let t = 0; t < 4; t++) meetings.push(() => wanderDown(rm, Math.min(W - 3, x()), H, 1.4));
+    }
+    // (every point where the stream crosses the road, a segment crossing it twice counted twice)
+    const cut = (p, q, a, c) => { const d = (q[0] - p[0]) * (c[1] - a[1]) - (q[1] - p[1]) * (c[0] - a[0]); if (Math.abs(d) < 1e-12) return false; const t = ((a[0] - p[0]) * (c[1] - a[1]) - (a[1] - p[1]) * (c[0] - a[0])) / d, u = ((a[0] - p[0]) * (q[1] - p[1]) - (a[1] - p[1]) * (q[0] - p[0])) / d; return t >= 0 && t <= 1 && u >= 0 && u <= 1; };
+    const crossings = (path) => { let n = 0; for (let i = 1; i < path.length; i++) for (let j = 1; j < road.path.length; j++) if (cut(path[i - 1], path[i], road.path[j - 1], road.path[j])) n++; return n; };
+    // (and nowhere lying along the road: away from the crossing it keeps a road's breadth and more off it)
+    const notAlong = (path, hit) => road.path.every((q) => q[0] < 0 || q[0] > W || q[1] > H || Math.hypot(q[0] - hit[0], q[1] - hit[1]) < roadBand + 4 || nearPath(q, path) > roadBand + 2);
+    const meetsOnce = (path) => {
+      if (!clearOfSite(path, 3.2) || !offSecond(path) || crossings(path) !== 1) return false;
+      const hit = crossingOf(road.path, path);
+      return hit[0] > 3 && hit[0] < W - 3 && hit[1] > 2.5 && hit[1] < H - 2.5 && notAlong(path, hit);
+    };
     // (cliff dwellings' stream along their canyon floor, between the face's foot and the road when there's room there)
     const face = b.site === "cliffs" && road ? cliffFace(b, H).yF : null, roadHigh = road ? Math.min(...road.path.filter((q) => q[0] > -1 && q[0] < W + 1).map((q) => q[1])) - roadBand : 0;
     // (a narrow verge either side: the canyon floor is narrow, and the stream runs close under the face)
@@ -509,7 +553,8 @@ export function briefPlan(input = {}, opts = {}) {
     // (the preferred way first, then the other)
     const order = [...canyon.map((t) => [t, "canyon"]), ...(down ? [...downs.map((t) => [t, true]), ...alongs.map((t) => [t, false])] : [...alongs.map((t) => [t, false]), ...downs.map((t) => [t, true])])];
     let path = null;
-    for (const [t, isDown] of order) { const q = t(); if (isDown === "canyon" ? inCanyon(q) : ok(q, isDown)) { path = q; break; } }
+    for (const t of meetings) { const q = t(); if (meetsOnce(q)) { path = q; break; } }
+    if (!path) for (const [t, isDown] of order) { const q = t(); if (isDown === "canyon" ? inCanyon(q) : ok(q, isDown)) { path = q; break; } }
     if (!path) noRoom("a stream");
     else {
       // (where it falls over the cliff, a pool at the cliff's foot, on its low side, when it's clear of the site and
@@ -529,7 +574,7 @@ export function briefPlan(input = {}, opts = {}) {
       taken.push({ path, half: 2.4 });
       if (pool) taken.push({ at: pool, r: POOL.r + 1 });
       const hit = road && crossingOf(road.path, path);
-      if (hit) features.push({ id: "crossing", type: "crossing", class: road.cls === "highway" ? "bridge" : "footbridge", at: pt(hit) });
+      if (hit) { features.push({ id: "crossing", type: "crossing", class: road.cls === "highway" ? "bridge" : "footbridge", at: pt(hit) }); if (composed) siteMeets.unshift({ kind: "crossing", at: hit }); }
     }
   }
   // Ways up: a cliff not asked to be sheer can be climbed somewhere, by a ramp clear of the site, the stream and
@@ -650,7 +695,7 @@ export function briefPlan(input = {}, opts = {}) {
   // 6b. Stories: something that happened here, out of doors, with a line for the GM
   // (a story's tracks, its camp, its ruts aren't laid under a deep flood: said, when one was asked for)
   if (STORY_SITES.includes(b.site) && b.story !== "none" && b.state === "deep" && input.story && input.story !== "none") notes.push("A deep flood covers the ground, so no story props are laid.");
-  if (STORY_SITES.includes(b.site) && b.story !== "none" && b.state !== "deep") notes.push(...stories(b, rng(b.seed, "brief", "story", b.site), W, H, features, taken, free, wild?.meets ?? []));
+  if (STORY_SITES.includes(b.site) && b.story !== "none" && b.state !== "deep") notes.push(...stories(b, rng(b.seed, "brief", "story", b.site), W, H, features, taken, free, wild?.meets ?? siteMeets));
   // 6c. A wilderness's centerpiece hazard, where its features meet, asked for
   if (b.site === "wilderness" && b.hazard === "one") notes.push(...centerpiece(rng(b.seed, "brief", "hazard"), W, H, features, taken, free, wild?.meets ?? []));
 
@@ -659,7 +704,7 @@ export function briefPlan(input = {}, opts = {}) {
   // water, buildings and each other
   const area = W * H;
   // (thicker toward what the map is about: where its features meet, else its site; thinner toward its edges)
-  const foci = wild?.meets.length ? wild.meets.map((m) => m.at) : site?.at ? [site.at] : [];
+  const foci = wild?.meets.length ? wild.meets.map((m) => m.at) : siteMeets.length ? [...siteMeets.map((m) => m.at), ...(site?.at ? [site.at] : [])] : site?.at ? [site.at] : [];
   const sigma = 0.25 * Math.max(W, H);
   const keep = (p) => !foci.length ? 1 : SCATTER_FOCUS.least + (1 - SCATTER_FOCUS.least) * Math.exp(-Math.min(...foci.map((f) => (p[0] - f[0]) ** 2 + (p[1] - f[1]) ** 2)) / (2 * sigma * sigma));
   // (each kind where it belongs: litter by the trees it fell from, rocks under the cliff, brush by water and the
@@ -676,13 +721,15 @@ export function briefPlan(input = {}, opts = {}) {
     const d = Math.min(...lists.map((l) => away(l, p, l === cliffsAt)));
     return d <= SCATTER_PLACE.near ? 1 : Math.max(SCATTER_PLACE.least, 1 - (d - SCATTER_PLACE.near) / SCATTER_PLACE.fade);
   };
+  // (a felled log lies at the wood's edge or in it, never out on open ground: elsewhere it's a stump or a branch)
+  const byWoods = (p) => woodsAt.length > 0 && away(woodsAt, p) <= LOG_REACH;
   const scatter = (level, kinds, key) => {
     const n = Math.round((SCATTER[key][level] * area) / 100);
     const s = rng(b.seed, "brief", "scatter", key);
     for (let k = 0, made = 0; made < n && k < n * 16; k++) {
       const p = [s.range(1, W - 1), s.range(1, H - 1)];
       if (s.next() > keep(p) * fits(key, p) || !free(p, 0.6)) continue;
-      const cls = s.pick(kinds);
+      const pick = s.pick(kinds), cls = pick === "log" && !byWoods(p) ? (made % 2 ? "branch" : "stump") : pick;
       features.push({ id: `${key}-${made + 1}`, type: "prop", class: cls, at: pt(p), rot: Math.round(s.next() * 360) });
       taken.push({ at: p, r: cls === "log" ? 1.2 : 0.7 });
       made++;
@@ -916,22 +963,26 @@ function stories(b, r, W, H, features, taken, free, meets) {
         const a = r.next() * 2 * Math.PI; u = [Math.cos(a), Math.sin(a)];
       }
       if (at[0] < 4 || at[1] < 4 || at[0] > W - 4 || at[1] > H - 4) continue;
-      // (on the road: clear of everything but the road itself; elsewhere clear of all of it)
       // (on the road: clear of everything but the road; beside it: clear of everything but the road's own band, and
-      // that far from its middle; elsewhere clear of all of it; a road story clear of water and crossings too)
+      // that far from its middle; elsewhere clear of all of it; every story clear of water and crossings too, its props
+      // spread about it)
       const dry = !wet.some((w) => (w.ring ? pointInPolygon(at, w.ring) || distanceToPath(at, [...w.ring, w.ring[0]]) < 4 : distanceToPath(at, w.path) < 4)) && !features.some((f) => f.type === "crossing" && Math.hypot(at[0] - f.at[0], at[1] - f.at[1]) < 6);
       const half = (road?.width ?? 15) / 10;
       const clear = S.on ? !taken.some((q) => !q.path && Math.hypot(at[0] - q.at[0], at[1] - q.at[1]) < q.r + 3) && !near.some((m) => Math.hypot(at[0] - m[0], at[1] - m[1]) < 6) && dry
         : S.road ? dry && nearPath(at, road.path) >= half + 1.5 && !taken.some((q) => !roadBands.includes(q) && (q.path ? nearPath(at, q.path) < q.half + 2.6 : Math.hypot(at[0] - q.at[0], at[1] - q.at[1]) < q.r + 2.6))
-        : free(at, 2.6);
+        : free(at, 2.6) && dry;
       if (!clear || placed.some((q) => Math.hypot(at[0] - q[0], at[1] - q[1]) < 10)) continue;
-      spot = { at, u };
+      // (its props laid out first, kept only when none of them lies in or by the water)
+      const trial = [];
+      S.make(at, u, r, (...a) => trial.push(a), (road?.width ?? 15) / 5);
+      if (trial.some(([, p]) => wet.some((w) => (w.ring ? pointInPolygon(p, w.ring) || distanceToPath(p, [...w.ring, w.ring[0]]) < 2 : distanceToPath(p, w.path) < 2)))) continue;
+      spot = { at, u, trial };
     }
     if (!spot) continue;
     const n = placed.length + 1, id = `story-${n}`;
     let k = 0;
     const add = (cls, p, rot, extra = {}) => features.push({ id: `${id}-${++k}`, type: "prop", class: cls, at: pt(p), rot: Math.round(rot), ...extra });
-    S.make(spot.at, spot.u, r, add, (road?.width ?? 15) / 5);
+    for (const a of spot.trial) add(...a);
     if (S.tracks) {
       // (a trail of prints from one side of the map to the other, through the spot, turned until it doesn't walk down
       // a cliff's face (it may climb a ramp); if no way does, along the cliff)
@@ -963,6 +1014,8 @@ function stories(b, r, W, H, features, taken, free, meets) {
  * water or woods), fading over fade squares beyond to least.
  */
 const SCATTER_PLACE = { near: 6, fade: 8, least: 0.15 };
+/** How far from a wood's outline a felled log may lie, in squares: past it, open ground has stumps and branches. */
+export const LOG_REACH = 2.5;
 /** Hills ground: how many smooth hills, how many of them run off the map's sides, and their size (squares across, half). */
 const HILLS = { count: 5, off: 2, r: [5, 9] };
 const POOL = { r: 3, gap: 0.3, stream: 15, step: 0.5 };
@@ -1035,7 +1088,7 @@ function through(r, pts, amp = 1, step = 7) {
  * Cover on open ground: the farthest a square may lie from cover, by the most scatter asked for (a few, some, lots),
  * the most clusters laid, and the props that aren't cover (a branch and a fern are too low).
  */
-export const COVER = { gap: { few: 8, some: 6, lots: 5 }, most: 10, low: ["branch", "fern"] };
+export const COVER = { gap: { few: 8, some: 6, lots: 5 }, most: 14, low: ["branch", "fern"] };
 
 /** Lays cover where open ground lies far from it (step 8 of briefPlan). free(p, r): whether p is clear of what's laid. */
 function coverFill(b, features, taken, free, W, H, r) {
@@ -1052,6 +1105,9 @@ function coverFill(b, features, taken, free, W, H, r) {
     else if (f.type === "height" && f.edge === "cliff" && Array.isArray(f.shape)) sample(f.shape);
   }
   const distTo = (p) => (inside.some((ring) => pointInPolygon(p, ring)) ? 0 : Math.min(Infinity, ...pts.map((q) => Math.hypot(q[0] - p[0], q[1] - p[1]))));
+  // (a log only by the woods, as the scatter's: elsewhere a stump)
+  const woods = features.filter((f) => f.type === "area" && f.class === "woods").map((f) => shapeToPolygon(f.shape, f.rot ?? 0)).filter((ring) => ring.length >= 3);
+  const nearWoods = (p) => woods.some((ring) => pointInPolygon(p, ring) || distanceToPath(p, [...ring, ring[0]]) <= LOG_REACH);
   const open = [];
   for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) { const p = [x + 0.5, y + 0.5]; if (free(p, 0.5)) open.push(p); }
   for (let n = 0; n < COVER.most; n++) {
@@ -1063,7 +1119,7 @@ function coverFill(b, features, taken, free, W, H, r) {
     for (let k = 0; k < 12 && laid < 2 + (r.chance(0.5) ? 1 : 0); k++) {
       const q = laid ? [far[0] + r.range(-1.6, 1.6), far[1] + r.range(-1.6, 1.6)] : far;
       if (!free(q, 0.6)) continue;
-      const cls = r.pick(set);
+      const pick = r.pick(set), cls = pick === "log" && !nearWoods(q) ? "stump" : pick;
       features.push({ id: `cover-${n + 1}-${laid + 1}`, type: "prop", class: cls, at: pt(q), rot: Math.round(r.next() * 360) });
       taken.push({ at: q, r: cls === "log" ? 1.2 : 0.7 });
       pts.push(q);
@@ -1140,6 +1196,28 @@ function moreWays(cliff, W, H, r, ok) {
     if (edges.length) cliff.feature.edges = edges;
   }
   return added;
+}
+
+/** How a roadside building's or a camp's road is composed, by the seed: the odds of each way, and how far along the map
+ * (a share of its width) a fork or a bend comes. */
+export const ROAD_COMPOSE = { straight: 0.2, fork: 0.45, bend: 0.35, at: [0.66, 0.78] };
+
+/**
+ * A roadside building's or a camp's road composed past its site (which stands above the road, about two fifths along
+ * it): straight across; with a track forking off it down off the map's foot, about seven tenths along; or bending down
+ * off the foot there. main: the road as it would run straight across. Returns { main, second, arrangement, at } (at:
+ * where the fork or the bend is, null when straight).
+ */
+function composeRoad(r, main, W, H) {
+  const odds = ROAD_COMPOSE, roll = r.next();
+  const arrangement = roll < odds.straight ? "straight" : roll < odds.straight + odds.fork ? "fork" : "bend";
+  if (arrangement === "straight") return { main, second: null, arrangement, at: null };
+  const fx = W * r.range(...odds.at), F = roadAt(main, fx).p;
+  // (down to the foot, wandering a little, its last point past the map's edge)
+  const down = (from) => smoothPath([from, [from[0] + r.range(-2, 2), (from[1] + H) / 2], [from[0] + r.range(-3, 3), H + 2]]);
+  if (arrangement === "fork") return { main, second: down(F), arrangement, at: F };
+  const left = main.filter((q) => q[0] < fx - 3);
+  return { main: smoothPath([...left, [fx - 0.5, F[1]], ...down([fx, F[1]]).slice(1)]), second: null, arrangement, at: F };
 }
 
 /**
@@ -1680,6 +1758,18 @@ function shipSite(b, r, W, H, features, taken) {
  * fallen top, a balcony, an outside stair now and then), its across by its use, its sizes in squares; a share of each
  * trait by the seed; the gap to a second tower and the rocky shore below a lighthouse.
  */
+/** A tower's grounds by its use: the outbuilding beside it (its use, name, roof and size in squares) and the wall around
+ * its yard (a wall class, or none); apart: the gap between the tower and the outbuilding, in squares. */
+export const TOWER_GROUNDS = {
+  watch: { out: { use: "shed", name: "Watchman's Shed", roof: "wood-shingle", dims: [4, 3] }, wall: "fence", apart: 2 },
+  wizard: { out: { use: "house", name: "Study", roof: "slate", dims: [5, 4] }, wall: "drystone", apart: 2.5 },
+  lighthouse: { out: { use: "house", name: "Keeper's Cottage", roof: "slate", dims: [6, 4] }, wall: null, apart: 3 },
+  bell: { out: { use: "shed", name: "Ringers' Store", roof: "slate", dims: [4, 3] }, wall: "drystone", apart: 2 },
+  prison: { out: { use: "house", name: "Gaoler's House", roof: "slate", dims: [5, 4] }, wall: null, apart: 2 },
+};
+/** How far a tower's yard wall stands out from it and its outbuilding, in squares. */
+export const TOWER_SITE_YARD = 2.5;
+
 const TOWER_SITE = {
   across: { watch: 7, wizard: 8, lighthouse: 7, bell: 7, prison: 9 },
   shapes: { watch: ["round", "square", "many"], wizard: ["round", "many", "many"], lighthouse: ["round", "round", "many"], bell: ["square", "square", "many"], prison: ["round", "square", "many"] },
@@ -1774,6 +1864,40 @@ function towerSite(b, r, W, H, road, features, taken) {
     taken.push({ path: [[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]], half: 0.8 });
     pts.push([x0, y0], [x1, y0], [x1, y1], [x0, y1]);
   }
+  // Its grounds: an outbuilding beside it (a watchman's shed, a wizard's study, a keeper's cottage, a ringers' store, a
+  // gaoler's house), and a low wall around its yard and the outbuilding, a gap where its path goes out (not a
+  // lighthouse's, on its shore, nor a prison's, walled already)
+  const G = TOWER_GROUNDS[use], gr = rng(b.seed, "brief", "tower-grounds");
+  let out = null;
+  if (G.out) {
+    const [ol, od] = G.out.dims, sides = gr.chance(0.5) ? [1, -1] : [-1, 1];
+    for (const sd of sides) {
+      const ox = cx + sd * (R + G.apart + ol / 2), oy = cy + R - od / 2;
+      if (ox - ol / 2 < 1.5 || ox + ol / 2 > W - 1.5 || oy - od / 2 < 1 || oy + od / 2 > H - 1) continue;
+      if (features.some((f) => f.id === "tower2" && Math.abs(shapeToPolygon(f.shape)[0][0] - ox) < ol / 2 + 8)) continue;
+      if (road && roadAt(road.path, ox).p[1] - roadHalf - 1.5 < oy + od / 2) continue;
+      out = { x: ox, y: oy, l: ol, d: od };
+      features.push({ id: "tower-out", type: "building", use: G.out.use, name: G.out.name, roof: G.out.roof, rot: 0, shape: { rect: [r2(ox - ol / 2), r2(oy - od / 2), r2(ox + ol / 2), r2(oy + od / 2)] } });
+      taken.push({ at: [ox, oy], r: Math.hypot(ol, od) / 2 + 1.2 });
+      pts.push([ox - ol / 2, oy - od / 2], [ox + ol / 2, oy - od / 2], [ox + ol / 2, oy + od / 2], [ox - ol / 2, oy + od / 2]);
+      break;
+    }
+  }
+  if (G.wall && !yard) {
+    // (around a bridged second tower too, so the bridge doesn't cross the wall and the second tower's door opens inside)
+    const t2 = features.find((f) => f.id === "tower2"), t2box = t2 ? shapeToPolygon(t2.shape) : [];
+    const m = TOWER_SITE_YARD, xs = [cx - R, cx + R, ...(out ? [out.x - out.l / 2, out.x + out.l / 2] : []), ...t2box.map((q) => q[0])];
+    const x0 = Math.max(0.6, Math.min(...xs) - m), x1 = Math.min(W - 0.6, Math.max(...xs) + m), y0 = Math.max(0.6, cy - R - m);
+    // (its front short of the road and its verge; where that leaves no room before the tower, the yard open to the road,
+    // its wall along the back and sides only)
+    const y1 = Math.min(H - 0.6, cy + R + m, road ? Math.min(...[x0, (x0 + x1) / 2, x1].map((x) => roadAt(road.path, x).p[1])) - roadHalf - 1.2 : H);
+    if (y1 - y0 > 2) {
+      const front = y1 - (cy + R) >= 1.2;
+      features.push({ id: "tower-wall", type: "wall", class: G.wall, straight: true, path: (front ? [[cx + 1.5, y1], [x1, y1], [x1, y0], [x0, y0], [x0, y1], [cx - 1.5, y1]] : [[x1, y1], [x1, y0], [x0, y0], [x0, y1]]).map(pt) });
+      taken.push({ path: [[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]], half: 0.6 });
+      pts.push([x0, y0], [x1, y0], [x1, y1], [x0, y1]);
+    }
+  }
   // Its path down to the road from its front (to the foot of an outside stair, which climbs from its front)
   if (road) {
     const top0 = [cx, cy + R + 0.3], end = [cx + r.range(-1.5, 1.5), roadY - roadHalf + 0.3];
@@ -1781,6 +1905,14 @@ function towerSite(b, r, W, H, road, features, taken) {
       const m = [(top0[0] + end[0]) / 2 + r.range(-0.6, 0.6), (top0[1] + end[1]) / 2];
       features.push({ id: "tower-path", type: "road", class: "path", surface: "dirt", width: 5, path: [top0, m, end].map(pt) });
       taken.push({ path: [top0, m, end], half: 0.9 });
+      // (the yard wall's gap opened where the path passes its front, so the path keeps clear of the wall's ends)
+      const wall = features.find((f) => f.id === "tower-wall");
+      if (wall && wall.path.length === 6) {
+        const yw = wall.path[0][1], P = [top0, m, end];
+        let xw = cx;
+        for (let i = 1; i < P.length; i++) { const a = P[i - 1], c = P[i]; if ((a[1] - yw) * (c[1] - yw) <= 0 && a[1] !== c[1]) { xw = a[0] + ((c[0] - a[0]) * (yw - a[1])) / (c[1] - a[1]); break; } }
+        wall.path[0] = pt([xw + 1.5, yw]); wall.path[5] = pt([xw - 1.5, yw]);
+      }
     }
   }
   // (a few things by its foot, off its front)
@@ -1799,14 +1931,25 @@ function towerSite(b, r, W, H, road, features, taken) {
 
 /**
  * A castle: its curtain wall around the map's middle (a closed loop, its towers by the wall's spacing, open or roofed as
- * asked), its road in from the map's foot through the gate in its south wall to its keep, the keep across the yard's top
- * and its buildings down the yard's sides, a well and a few things about the yard; with a road asked for, a track
+ * asked), its road in from the map's foot through the gate in its south wall to its keep, the keep against its north wall
+ * and its buildings against the curtain, a well and a few things about the yard; with a road asked for, a track
  * across the map's foot that the gate's road comes off. Returns { at, r, pts } (pts: points all over the castle, kept
  * clear by what's placed after it).
  */
 function castle(b, r, W, H, features, taken, crossRoad) {
-  const C = CASTLES[b.size], [cw, ch] = C.wall, [X0, Y0] = castleFrame(b).at, X1 = X0 + cw, Y1 = Y0 + ch;
+  const C = CASTLES[b.size];
+  // (its shape by a stream of its own: shallower than asked, by a share of its own; its gate off the middle of its
+  // south wall; its keep against its north wall, in a corner or off to one side)
+  const cs = rng(b.seed, "brief", "castle-shape"), S = CASTLE_SHAPE;
+  const squeeze = cs.range(...S.squeeze);
+  // (whole squares, an even number, so the wall's corners and middle stay on the grid)
+  const even = (v) => 2 * Math.round(v / 2), cw = C.wall[0], ch = even(C.wall[1] * squeeze);
+  const [FX, FY] = castleFrame(b).at, X0 = r2(FX + (C.wall[0] - cw) / 2), Y0 = r2(FY + (C.wall[1] - ch) / 2), X1 = X0 + cw, Y1 = Y0 + ch;
   const cx = r2((X0 + X1) / 2);
+  // (never so far off that the stretch of wall to the nearer corner tower has no room for a flight: a small or middling
+  // castle's gate stays in the middle)
+  const gx = cx + (cs.chance(0.5) ? 1 : -1) * Math.min(Math.max(0, Math.floor(cw / 2 - S.gateRoom)), Math.round(cs.range(...S.gate) * cw));
+  const keepAt = cs.pick(["corner", "side"]), keepWest = cs.chance(0.5), keepOff = cs.range(...S.keepOff);
   // Its site: level ground, a rise with a dry ditch around the wall, or a crag with a ramp up to the gate; by the
   // seed unless asked (a moat's water wants level ground), each by a stream of its own
   const notes = [];
@@ -1820,7 +1963,7 @@ function castle(b, r, W, H, features, taken, crossRoad) {
   // and leaves the corner towers, and a rise's ditch, standing on top. Returns { shape, edges })
   const siteOutline = (half, cut) => {
     const a = X0 - out, b = Y0 - out, c = X1 + out, d = Y1 + out;
-    const corners = [[a + cut, b], [c - cut, b], [c, b + cut], [c, d - cut], [c - cut, d], [cx + half, d], [cx - half, d], [a + cut, d], [a, d - cut], [a, b + cut]];
+    const corners = [[a + cut, b], [c - cut, b], [c, b + cut], [c, d - cut], [c - cut, d], [gx + half, d], [gx - half, d], [a + cut, d], [a, d - cut], [a, b + cut]];
     const shape = [];
     let from = 0, to = 0;
     corners.forEach((p, i) => {
@@ -1837,18 +1980,22 @@ function castle(b, r, W, H, features, taken, crossRoad) {
   // (a crag's cliffs all around but where the gate's road comes up: a ramp there, the way a cliff gives a road)
   if (site === "crag") features.push({ id: "castle-crag", type: "height", name: "Castle Crag", height: CASTLE_SITE.crag, edge: "cliff", ...siteOutline(CASTLE_SITE.ramp, CASTLE_SITE.cragCut) });
   // (the gate's road: up from the map's foot, or off a track across it, through the gate to the keep's door)
-  const [kl, kd] = C.keep, ky0 = Y0 + 5, ky1 = ky0 + kd;
+  const [kl, kd] = C.keep, inner = CASTLE_YARD.inner, ky0 = r2(Y0 + inner), ky1 = ky0 + kd;
+  // (against the north wall's inner face: in a corner, against a side wall too, or off the middle to one side)
+  const kx0 = r2(keepAt === "corner" ? (keepWest ? X0 + inner : X1 - inner - kl) : cx - kl / 2 + (keepWest ? -1 : 1) * keepOff * (cw / 2 - kl / 2 - inner)), kcx = r2(kx0 + kl / 2);
   const foot = crossRoad ? H - 2.6 : H + 2;
   if (crossRoad) features.push({ id: "road", type: "road", class: "track", surface: "dirt", width: ROAD_FT.track, path: wander(r, foot, W, 0.6).map(pt), ruts: true });
-  features.push({ id: "gate-road", type: "road", class: "track", surface: "dirt", width: 10, path: [[cx, foot], [cx, ky1 + 1.5]], straight: true });
+  // (up through the gate, then across the yard to the keep's door when the keep stands off the gate's line)
+  const turnY = r2(ky1 + S.turn);
+  features.push({ id: "gate-road", type: "road", class: "track", surface: "dirt", width: 10, path: Math.abs(kcx - gx) < 1 ? [[gx, foot], [gx, ky1 + 1.5]] : [[gx, foot], [gx, turnY], [kcx, turnY], [kcx, ky1 + 1.5]], straight: true });
   features.push({ id: "bailey", type: "square", name: "Bailey", surface: "trodden", middle: "none", shape: { rect: [X0 + 1.2, Y0 + 1.2, X1 - 1.2, Y1 - 1.2] } }); // (the yard up to the wall's inner face)
-  features.push({ id: "keep", type: "building", use: "keep", name: "Keep", roof: "slate", height: 40, roofStyle: "hip", shape: { rect: [r2(cx - kl / 2), ky0, r2(cx + kl / 2), ky1] } });
+  features.push({ id: "keep", type: "building", use: "keep", name: "Keep", roof: "slate", height: 40, roofStyle: "hip", shape: { rect: [kx0, ky0, r2(kx0 + kl), ky1] } });
   // (the yard's buildings: ranges against the curtain's inner face, down its sides from the top, west and east in
-  // turn, then along the south wall either side of the gate's road and the north wall either side of the keep; clear
-  // of the towers and gatehouse (laid as the wall will lay them), the keep, the road and each other)
-  const gap = 1.5, inner = CASTLE_YARD.inner;
+  // turn, then along the south and north walls, each half of the wall from its corner to the middle; clear of the
+  // towers and gatehouse (laid as the wall will lay them), the keep, the road, the stairs' bays and each other)
+  const gap = 1.5;
   let yard = [X0 + inner, Y0 + inner, X1 - inner, Y1 - inner];
-  const keepBox = [cx - kl / 2, ky0, cx + kl / 2, ky1], roadBox = [cx - 1, ky1, cx + 1, Y1];
+  const keepBox = [kx0, ky0, kx0 + kl, ky1], roadBoxes = [[gx - 1, turnY - 1, gx + 1, Y1], [Math.min(gx, kcx) - 1, turnY - 1, Math.max(gx, kcx) + 1, turnY + 1], [kcx - 1, ky1, kcx + 1, turnY]];
   const towers = (() => {
     try {
       const P = normalize({ kind: "battle", seed: b.seed, size: { squares: [W, H], ftPerSquare: 5 }, features: features.filter((f) => f.id === "curtain" || f.id === "gate-road") });
@@ -1857,18 +2004,39 @@ function castle(b, r, W, H, features, taken, crossRoad) {
     } catch { return []; }
   })();
   // (the yard's well kept a place: the things about the yard come after the buildings)
-  const wellAt = [cx - 4, (ky1 + Y1) / 2], wellBox = [wellAt[0] - 0.6, wellAt[1] - 0.6, wellAt[0] + 0.6, wellAt[1] + 0.6], placed = [keepBox, wellBox];
+  const wellAt = [gx + (kcx >= gx ? -4 : 4), (turnY + 1.5 + Y1) / 2], wellBox = [wellAt[0] - 0.6, wellAt[1] - 0.6, wellAt[0] + 0.6, wellAt[1] + 0.6];
+  let placed = [keepBox, wellBox];
   const meets = (a, q, pad) => a[0] < q[2] + pad && a[2] > q[0] - pad && a[1] < q[3] + pad && a[3] > q[1] - pad;
-  const fits = (q) => q[0] >= yard[0] - 1e-9 && q[1] >= yard[1] - 1e-9 && q[2] <= yard[2] + 1e-9 && q[3] <= yard[3] + 1e-9 && !meets(q, roadBox, gap) && !placed.some((o) => meets(q, o, gap)) && !towers.some((t) => meets(q, t, CASTLE_YARD.offTower));
+  const fits = (q) => q[0] >= yard[0] - 1e-9 && q[1] >= yard[1] - 1e-9 && q[2] <= yard[2] + 1e-9 && q[3] <= yard[3] + 1e-9 && !roadBoxes.some((rb) => meets(q, rb, gap)) && !placed.some((o) => meets(q, o, gap)) && !towers.some((t) => meets(q, t, CASTLE_YARD.offTower));
   // (how far the towers along the walls, not the corners' or the gatehouse, stand into the yard from the wall's line)
   const towerLine = Math.min(CASTLE_YARD.free, CASTLE_YARD.offTower + Math.max(inner, ...towers.map((t) => {
     const c = [(t[0] + t[2]) / 2, (t[1] + t[3]) / 2], nearCorner = [X0, X1].some((x) => Math.abs(c[0] - x) < 4) && [Y0, Y1].some((y) => Math.abs(c[1] - y) < 4);
-    if (nearCorner || (t[0] <= cx && t[2] >= cx && t[3] >= Y1 - 0.5)) return 0;
+    if (nearCorner || (t[0] <= gx && t[2] >= gx && t[3] >= Y1 - 0.5)) return 0;
     return Math.abs(c[0] - X0) < 1 ? t[2] - X0 : Math.abs(c[0] - X1) < 1 ? X1 - t[0] : Math.abs(c[1] - Y0) < 1 ? t[3] - Y0 : Math.abs(c[1] - Y1) < 1 ? Y1 - t[1] : 0;
   })));
-  // (a bay of the gate's south wall kept clear each side of the gatehouse for the wall stairs up to the walk)
-  const gateBox = towers.find((t) => t[0] <= cx && t[2] >= cx && t[3] >= Y1 - 0.5) ?? [cx - 3.5, Y1 - 3, cx + 3.5, Y1 + 3];
-  for (const sg of [-1, 1]) { const x0 = sg > 0 ? gateBox[2] + CASTLE_YARD.offTower : gateBox[0] - CASTLE_YARD.offTower - CASTLE_YARD.bay; placed.push([x0, Y1 - inner - 1.5, x0 + CASTLE_YARD.bay, Y1 - inner]); }
+  // (bays of wall kept clear for the wall stairs up to the walk, CASTLE_YARD.flights of them, each in a stretch between
+  // towers long enough for a flight and clear of the keep and the road: the gate's wall first, then the side walls,
+  // nearer the gate first, then the keep's wall)
+  const bays = [], bayDeep = 1.5, offT = CASTLE_YARD.offTower;
+  for (const [side, rank] of [["s", 0], ["w", 1], ["e", 1], ["n", 2]]) {
+    const alongX = side === "s" || side === "n", line = { s: Y1 - inner, n: Y0 + inner, w: X0 + inner, e: X1 - inner }[side];
+    const [lo, hi] = alongX ? [X0, X1] : [Y0, Y1];
+    const blocks = towers.filter((t) => (alongX ? t[1] <= line && t[3] >= line : t[0] <= line && t[2] >= line)).map((t) => (alongX ? [t[0], t[2]] : [t[1], t[3]])).sort((a, b) => a[0] - b[0]);
+    const boxAt = (u) => side === "s" ? [u, line - bayDeep, u + CASTLE_YARD.bay, line] : side === "n" ? [u, line, u + CASTLE_YARD.bay, line + bayDeep] : side === "w" ? [line, u, line + bayDeep, u + CASTLE_YARD.bay] : [line - bayDeep, u, line, u + CASTLE_YARD.bay];
+    // (where along the stretch the bay is wanted: by the gate on its wall, toward the gate's end of a side wall)
+    const want = side === "s" ? gx : side === "n" ? (X0 + X1) / 2 : Y1;
+    let from = lo;
+    for (const [a, b] of [...blocks, [hi, hi]]) {
+      const u0 = from + offT, u1 = a - offT - CASTLE_YARD.bay;
+      const us = [];
+      for (let u = u0; u <= u1 + 1e-9; u += 0.5) us.push(u);
+      us.sort((p, q) => Math.abs(p + CASTLE_YARD.bay / 2 - want) - Math.abs(q + CASTLE_YARD.bay / 2 - want));
+      const u = us.find((v) => { const q = boxAt(v); return !meets(q, keepBox, gap) && !roadBoxes.some((rb) => meets(q, rb, 0.5)); });
+      if (u !== undefined) bays.push({ box: boxAt(u), rank, far: Math.hypot((alongX ? u + CASTLE_YARD.bay / 2 : line) - gx, (alongX ? line : u + CASTLE_YARD.bay / 2) - Y1) });
+      from = Math.max(from, b);
+    }
+  }
+  bays.sort((p, q) => p.rank - q.rank || p.far - q.far);
   const slots = (len, dep, west) => {
     const out = [];
     for (let y = yard[1]; y + len <= yard[3]; y += 0.5) out.push(west ? [yard[0], y, yard[0] + dep, y + len] : [yard[2] - dep, y, yard[2], y + len]);
@@ -1876,25 +2044,53 @@ function castle(b, r, W, H, features, taken, crossRoad) {
     for (let x = west ? yard[0] : yard[2] - len; west ? x + len <= cx : x >= cx; x += west ? 0.5 : -0.5) out.push([x, yard[1], x + len, yard[1] + dep]);
     return out;
   };
-  // (a range shortened, down to CASTLE_YARD.shortest of its length, to fit a stretch of wall between towers)
-  C.yard.forEach(([use, len0, dep, roof], k) => {
-    let q = null;
-    // (and where no stretch of wall has room, just inside the line of the towers along the walls, a narrow way left
-    // behind it; else standing free in the yard, its old place)
-    for (const ins of [inner, towerLine, CASTLE_YARD.free]) {
-      yard = [X0 + ins, Y0 + ins, X1 - ins, Y1 - ins];
-      for (let len = len0; !q && len >= Math.max(5, len0 * CASTLE_YARD.shortest) - 1e-9; len -= 0.5) q = [...slots(len, dep, k % 2 === 0), ...slots(len, dep, k % 2 === 1)].find(fits);
-      if (q) break;
-    }
-    if (!q) return;
-    placed.push(q);
-    features.push({ id: `yard-${k + 1}`, type: "building", use, roof, shape: { rect: q.map(r2) } });
-  });
+  // (the ranges laid with this many bays kept: returns each one's box, null for one left out)
+  const layRanges = (nb) => {
+    placed = [keepBox, wellBox, ...bays.slice(0, nb).map((bay) => bay.box)];
+    // (a range shortened, down to CASTLE_YARD.shortest of its length, to fit a stretch of wall between towers)
+    return C.yard.map(([use, len0, dep, roof], k) => {
+      let q = null;
+      // (where no stretch of wall has room, just inside the line of the towers along the walls, a narrow way left behind
+      // it; never standing free in the yard)
+      for (const ins of [inner, towerLine]) {
+        yard = [X0 + ins, Y0 + ins, X1 - ins, Y1 - ins];
+        for (let len = len0; !q && len >= Math.max(5, len0 * CASTLE_YARD.shortest) - 1e-9; len -= 0.5) q = [...slots(len, dep, k % 2 === 0), ...slots(len, dep, k % 2 === 1)].find(fits);
+        if (q) break;
+      }
+      // (else built on against the keep or a range already there, sharing its wall: a lean-to, which may touch the ranges
+      // beside it, rather than a building standing free in the yard)
+      if (!q) {
+        yard = [X0 + inner, Y0 + inner, X1 - inner, Y1 - inner];
+        const hosts = [keepBox, ...placed.filter((o) => o.range)];
+        // (boxes len along and dp out from a side of the host, outside it, sharing at least a square of that side)
+        const beside = (o, len, dp) => {
+          const out = [];
+          for (let t = o[0] - len + 1; t <= o[2] - 1; t += 0.5) out.push([t, o[3], t + len, o[3] + dp], [t, o[1] - dp, t + len, o[1]]);
+          for (let t = o[1] - len + 1; t <= o[3] - 1; t += 0.5) out.push([o[2], t, o[2] + dp, t + len], [o[0] - dp, t, o[0], t + len]);
+          return out;
+        };
+        const fitsBy = (o) => (c) => c[0] >= yard[0] - 1e-9 && c[1] >= yard[1] - 1e-9 && c[2] <= yard[2] + 1e-9 && c[3] <= yard[3] + 1e-9 && !roadBoxes.some((rb) => meets(c, rb, gap)) &&
+          !placed.some((x) => x !== o && meets(c, x, x.range ? -0.01 : gap)) && !(o !== keepBox && meets(c, keepBox, gap)) && !towers.some((t) => meets(c, t, CASTLE_YARD.offTower));
+        for (let len = len0; !q && len >= Math.max(5, len0 * CASTLE_YARD.shortest) - 1e-9; len -= 0.5) for (const o of hosts) { q = [...beside(o, len, dep), ...beside(o, dep, len)].find(fitsBy(o)); if (q) break; }
+      }
+      if (q) { q.range = true; placed.push(q); }
+      return q;
+    });
+  };
+  // (every range kept before a flight's bay: the most bays with which the most ranges are kept)
+  let best = null, bestPlaced = null;
+  for (let nb = Math.min(CASTLE_YARD.flights, bays.length); nb >= 0; nb--) {
+    const got = layRanges(nb);
+    if (!best || got.filter(Boolean).length > best.filter(Boolean).length) { best = got; bestPlaced = placed; }
+    if (got.every(Boolean)) break;
+  }
+  placed = bestPlaced;
+  best.forEach((q, k) => { if (q) features.push({ id: `yard-${k + 1}`, type: "building", use: C.yard[k][0], roof: C.yard[k][3], shape: { rect: q.map(r2) } }); });
   // (a well and a few things about the yard)
   const inset = 4.4;
-  const things = [["well", wellAt], ["cart", [cx + 4.5, ky1 + 4]], ["barrel", [cx + 4, Y1 - inset - 3]], ["barrel", [cx + 4.6, Y1 - inset - 2.6]], ["crate", [cx - 4.5, Y1 - inset - 3]]];
+  const things = [["well", wellAt], ["cart", [kcx + (kcx >= cx ? -1 : 1) * (kl / 2 + 2.5), turnY + 2]], ["barrel", [gx + 4, Y1 - inset - 3]], ["barrel", [gx + 4.6, Y1 - inset - 2.6]], ["crate", [gx - 4.5, Y1 - inset - 3]]];
   // (each where no building stands)
-  things.forEach(([cls, at], k) => { if (!placed.some((o) => o !== wellBox && meets([at[0], at[1], at[0], at[1]], o, 1.2))) features.push({ id: `${cls}-${k + 1}`, type: "prop", class: cls, at: pt(at), rot: Math.round(r.range(-30, 30)) }); });
+  things.forEach(([cls, at], k) => { if (!placed.some((o) => o !== wellBox && meets([at[0], at[1], at[0], at[1]], o, 1.2)) && !roadBoxes.some((rb) => meets([at[0], at[1], at[0], at[1]], rb, 1.2))) features.push({ id: `${cls}-${k + 1}`, type: "prop", class: cls, at: pt(at), rot: Math.round(r.range(-30, 30)) }); });
   // (kept clear: the castle and a little around it)
   const pts = [];
   // (with a moat, out past it: nothing scattered in the water or on its banks)

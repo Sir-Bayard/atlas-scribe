@@ -27,12 +27,12 @@ A scene made with 1.4 stays as it is until you open its plan and click Update Sc
 - Block level past 250,000 people (by the ground they cover: about 175,000 at Open density, 350,000 Crowded), each ward in its own roofs, richer near the city's wealth and thawed by its warmth, and Make This Ward: a ward of a great city as a town map, then a street.
 
 **Battle maps**
-- Turned and mirrored by the seed; features meet at a point (the road fords the stream, the stream falls over the cliff); arrangements beyond straight across.
+- Turned and mirrored by the seed; features meet at a point (the road fords the stream, the stream falls over the cliff); arrangements beyond straight across. A roadside building's or a camp's road forks or bends away past it, its stream crossing there.
 - Maps that play well: every part reachable, a way up each cliff unless Sheer Cliff, cover spread at useful spacing, slowing regions on whole squares, and a note when a Large creature misses a fifth or more of the open ground (on a dungeon, the smaller places it misses are in the key's Getting Around).
 - Smooth hills, clear water with beds and riffles (shallow rapids), waterfalls that pour over the cliff, fords and ramps that read as what they are.
-- Scatter by place, worn paths, story props with a line for the GM, tree trunks as cover.
-- Street maps: town houses in rows wall to wall, the notable building in full, the neighbors roofs only (or Full Interiors), quarter dressing and street furniture; a hamlet's or village's Market quarter is its homes around a market place with stalls; streets climb a cliff by a ramp and cross a stream on a bridge.
-- Castles on a rise or a crag with a ditch, yard ranges against the curtain.
+- Scatter by place (fallen logs only at the wood's edge), worn paths, story props with a line for the GM, tree trunks as cover.
+- Street maps: town houses in rows wall to wall, the notable building in full, the neighbors roofs only (or Full Interiors), quarter dressing and street furniture; a hamlet's or village's Market quarter is its homes around a market place with stalls; streets climb a cliff by a ramp and cross a stream on a bridge; a paved quarter's plots behind its houses are worn earth and yard.
+- Castles on a rise or a crag with a ditch, never a plain square: drawn in from front to back, the keep against the back wall in a corner or off to one side, the yard's ranges against the curtain or built on against the keep, wall stairs where a stretch of wall has room. They paint about three times as fast.
 - Light and shade, materials and color, painted glows around lights.
 - Time and weather (dawn, dusk, rain, overcast) and States (Ruined, Burned, Flooded, Deep Flood, Market Day, Quiet), each lining up with the map intact.
 
@@ -44,12 +44,12 @@ A scene made with 1.4 stays as it is until you open its plan and click Update Sc
 - The GM key: rooms numbered, a Key page (traps, secret doors, a maze's shifting doors by group, locks and levers, stairs and pits) and a Reference Map image in the map's GM journal.
 
 **Special sites**
-- Caves of chambers and tunnels, with Light (fungus or crystals) and water.
-- Towers by Use (watchtower, wizard's tower, lighthouse, bell tower, prison tower) and Floors.
+- Caves of chambers and tunnels, with Light (fungus or crystals) and water; the rock around caves and dungeons laid in broad turned patches, so its texture doesn't repeat as a grid.
+- Towers by Use (watchtower, wizard's tower, lighthouse, bell tower, prison tower) and Floors, each in grounds of its own: an outbuilding by its use (a watchman's shed, a study, a keeper's cottage, a ringers' store, a gaoler's house) and, for a watchtower, a wizard's tower or a bell tower, a low wall around its yard.
 - Ships (cog, warship, galley), docked or at sea, each deck a level.
 - Below: sewers under a street, a temple's crypt, a manor's cellar and attic.
 - Mines with galleries, an adit, a cart track and carts.
-- A tree village, cliff dwellings and an arena.
+- A tree village, cliff dwellings and an arena, its stands in stone rows.
 
 **Linked places, sets and sound**
 - Way Down (a cave mouth, a mine adit or a stair) and Make the Place Behind; linked scenes get a GM pin each end and, where a token walks through, a way through to the other scene.
