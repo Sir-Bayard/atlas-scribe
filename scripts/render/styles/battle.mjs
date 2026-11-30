@@ -790,11 +790,12 @@ function brushOf(ctx) {
   const wx1 = x0 + W / pp, wy1 = y0 + H / pp;
   const bboxOf = (pts) => { let a = Infinity, b = Infinity, c = -Infinity, d = -Infinity; for (const [x, y] of pts) { if (x < a) a = x; if (y < b) b = y; if (x > c) c = x; if (y > d) d = y; } return [a, b, c, d]; };
   const meets = ([a, b, c, d], pad) => a - pad < wx1 && c + pad > x0 && b - pad < wy1 && d + pad > y0;
-  /** Canvases of exactly w by h pixels for a small piece (two: the shape and its blur), kept while the size repeats; none
-   * wider or taller than SCRATCH_SIDE px (a browser's canvas limit is about twice that). */
+  /** Canvases of exactly w by h pixels for a small piece (two: the shape and its blur), kept while the size repeats, the
+   * one before let go (shrunk to a pixel) when it doesn't; none wider or taller than SCRATCH_SIDE px (a browser's canvas
+   * limit is about twice that). */
   const scratch = [null, null];
   const scratchFor = (i, w, h) => {
-    if (!scratch[i] || scratch[i].c.width !== w || scratch[i].c.height !== h) { const c = new OffscreenCanvas(w, h); scratch[i] = { c, k: c.getContext("2d") }; }
+    if (!scratch[i] || scratch[i].c.width !== w || scratch[i].c.height !== h) { if (scratch[i]) scratch[i].c.width = scratch[i].c.height = 1; const c = new OffscreenCanvas(w, h); scratch[i] = { c, k: c.getContext("2d") }; }
     return scratch[i];
   };
   /** The box around some boxes, grown by pad squares. */

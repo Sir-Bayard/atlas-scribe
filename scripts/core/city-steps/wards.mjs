@@ -50,7 +50,12 @@ export function wards(ctx) {
     arc.push(add(C, mul(dirOf(a1), far)));
     // (a road that joined another on its way in is followed in along that one to the middle)
     const whole = (q) => (ctx.fromMiddle?.get(q) ?? q.path).filter((p, i, a) => !i || p[0] !== a[i - 1][0] || p[1] !== a[i - 1][1]);
-    const wedge = list.length === 1 ? null : [...cut(whole(rd)), ...arc, ...[...cut(whole(next))].reverse().slice(0, -1)];
+    // (two roads that share their way in, one having joined the other, start their wedge where they part: out and back
+    // along the shared stretch is a spike the polygon library can't cut)
+    const ra = cut(whole(rd)), rb = cut(whole(next));
+    let shared = 0;
+    while (shared < ra.length - 1 && shared < rb.length - 1 && ra[shared + 1][0] === rb[shared + 1][0] && ra[shared + 1][1] === rb[shared + 1][1]) shared++;
+    const wedge = list.length === 1 ? null : [...ra.slice(shared), ...arc, ...rb.slice(shared).reverse().slice(0, -1)];
     for (const piece of wedge ? intersect([wedge], mainland) : mainland) if (area(piece) > 4) pieces.push(piece);
   });
 

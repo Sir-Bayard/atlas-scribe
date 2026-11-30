@@ -115,10 +115,17 @@ export function gateRoads(ctx) {
     return !densify(path, 0.5).some((p) => Math.hypot(p[0] - x[0], p[1] - x[1]) > 3.5 && distToPath(p, ring) < 1.5);
   };
   const roads = []; ctx.roads = roads;
+  const site = ctx.site ?? C, R = ctx.R;
+  const lobes = (ctx.ribbonAngles ?? []).map((a) => {
+    const U = dirOf(a);
+    for (let t = 0.15 * R; t <= 3 * R; t += 0.5) { const p = add(site, mul(U, t)); if (!inside(p, ctx.wallPoly)) return Math.atan2(p[1] - C[1], p[0] - C[0]); }
+    return a;
+  });
   for (const share of ctx.cliff ? [0.6, 0.5, 0.4, 0.3, 0.22, 0.15] : [0.6, 0.5, 0.4, 0.3]) { // (closer together where a cliff leaves less room)
     // (the region's roads first, each as near its own direction as a gate can be; then the seed's)
-    // (and the ways it grew out along, cityGrowth.mjs, so its roads leave by its lobes)
-    const wanted = [...(ctx.dirs?.roads ?? []).map((d) => (d * Math.PI) / 180), ...(ctx.ribbonAngles ?? [])];
+    // (and the ways it grew out along, cityGrowth.mjs, so its roads leave by its lobes: each from where it was founded,
+    // so the gate's way from the middle is toward where that way meets the wall)
+    const wanted = [...(ctx.dirs?.roads ?? []).map((d) => (d * Math.PI) / 180), ...lobes];
     for (let t = 0; t < 300 && roads.length < gateCount; t++) {
       const a = t < wanted.length * 5 ? wanted[t % wanted.length] + [0, 0.12, -0.12, 0.22, -0.22][Math.floor(t / wanted.length)] : r.next() * TAU;
       if (blocked(a) || roads.some((g) => apart(g.angle, a) < (TAU / gateCount) * share)) continue;

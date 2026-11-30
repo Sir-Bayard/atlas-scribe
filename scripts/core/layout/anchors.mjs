@@ -4,8 +4,8 @@
  * temple quarter's cathedral, the nobles' palace, the market square and hall (or an open market about its cross), a
  * guildhall (around a court open to its square, a long hall with a belfry, or a closed quadrangle), the docks' customs
  * house (or its warehouse rows), the garrison's keep (or a towered fort, or barracks around a drill yard behind a
- * gatehouse), the poor quarter's shrine and well. A city's districts of one kind take their forms in turn, so the same
- * landmark seldom stands twice side by side. Where it stands depends only on the district's shape,
+ * gatehouse), the poor quarter's shrine and well. A city's districts of one kind take forms apart from their neighbors',
+ * so the same landmark seldom stands twice side by side. Where it stands depends only on the district's shape,
  * roads and its Centerpiece place (or one picked from the plan's seed and its id), never its own seed, so a reroll
  * doesn't move it: in the middle, off to one side or at the district's edge, often on a main road. Squares; pure.
  */
@@ -43,12 +43,14 @@ export const BLOCKS = {
 export const ANCHOR_FORMS = { market: ["hall", "cross"], merchants: ["court", "belfry", "quad"], crafts: ["court", "belfry", "quad"], docks: ["customs", "rows"], garrison: ["keep", "fort", "barracks"] };
 
 /**
- * A district's anchor's form: its kind's forms taken in turn by the number its id ends with (ward-3, ward-4 and so on),
+ * A district's anchor's form: its own anchorForm when it's one of its kind's (Quick Start sets each city ward's apart
+ * from its neighbors'); else its kind's forms taken in turn by the number its id ends with (ward-3, ward-4 and so on),
  * from a start the plan's seed picks for each kind; an id without a number, by the id itself. Pure.
  */
 export function anchorForm(district, kind, seed = 1) {
   const forms = ANCHOR_FORMS[kind];
   if (!forms) return null;
+  if (forms.includes(district?.anchorForm)) return district.anchorForm;
   const id = String(district?.id ?? ""), n = /(\d+)$/.exec(id);
   const start = rng(seed, kind, "anchor-form").int(forms.length);
   const k = n ? Number(n[1]) : rng(seed, id, "anchor-form").int(forms.length);

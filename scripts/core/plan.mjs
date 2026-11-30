@@ -216,6 +216,7 @@ export const TYPES = {
       blocks: bool(false), // drawn at block level: its streets, and between them blocks of roofs by its kind rather than each house (a city too big to draw house by house)
       anchor: bool(true), // its character's landmark on its own square (a temple quarter's cathedral, the nobles' palace)
       anchorAt: { ...oneOf(ANCHOR_PLACES, null), fallback: "its place is picked from the map's seed" }, // where it stands: in the middle, off to one side, at the edge; else picked from the plan's seed
+      anchorForm: { ...oneOf(["hall", "cross", "court", "belfry", "quad", "customs", "rows", "keep", "fort", "barracks"], null), fallback: "its kind's forms are taken in turn by its number" }, // its centerpiece's form, where its kind has more than one (a market hall or cross, a guildhall's court, belfry or quadrangle...); Quick Start sets each ward's apart from its neighbors'
       anchorToward: { kind: "data", default: null }, // [x, y]: the point its landmark is placed toward (a city's central square)
       gardens: num(null, { min: 0, max: 1 }), // the share of houses with a tended garden, else its character's (true and false still read)
       institutions: listOf(INSTITUTIONS, null), // a city ward's institutions, each a building of its own there (a guildhall, a hospital, a college...)

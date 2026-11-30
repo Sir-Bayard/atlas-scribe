@@ -25,11 +25,11 @@ const spec = (cx, cy, len, dep, rot, extra) => ({ shape: { rect: [cx - len / 2, 
  * pieces ({ cx, cy, len, dep, rot }), the nave first. Returns the rectangle, or the lot when none fits.
  */
 export function churchyardOf(poly, frames, parts) {
-  // (the whole church in it; failing that, in a lot that hugs the church, the nave's middle at least)
-  return yardAbout(poly, frames, parts, false) ?? yardAbout(poly, frames, parts, true) ?? poly;
+  // (the whole church in it; failing that, the lot itself)
+  return yardAbout(poly, frames, parts) ?? poly;
 }
 
-function yardAbout(poly, frames, parts, middleOnly) {
+function yardAbout(poly, frames, parts) {
   let best = null, most = 0;
   for (const frame of frames) {
     // (square to its along, on its inward side: a lot's two directions needn't be quite square to each other)
@@ -41,7 +41,7 @@ function yardAbout(poly, frames, parts, middleOnly) {
     // (a church may stand a little past its lot's lines: the ground under it counts as the lot's)
     const ours = (p) => insidePolygon(p, lot) || feet.some((f) => insidePolygon(p, f));
     const [la0, la1, lb0, lb1] = [Math.min(...lot.map((p) => p[0])), Math.max(...lot.map((p) => p[0])), Math.min(...lot.map((p) => p[1])), Math.max(...lot.map((p) => p[1]))];
-    const need = middleOnly ? [to([parts[0].cx, parts[0].cy])] : pts;
+    const need = pts;
     const [ca0, ca1, cb0, cb1] = [Math.min(...need.map((p) => p[0])), Math.max(...need.map((p) => p[0])), Math.min(...need.map((p) => p[1])), Math.max(...need.map((p) => p[1]))];
     const steps = (lo, hi, n) => (hi <= lo ? [hi] : Array.from({ length: n }, (_, k) => lo + ((hi - lo) * k) / (n - 1)));
     // (inside: its sides' points all on the lot's ground, and no corner of the lot within it but under the church)
@@ -169,12 +169,15 @@ export function layForm({ form, lot, use, fits, sq, r, roof, safeRoof = roof, st
           add(chancel, "chancel", { roofStyle: "gable", height: 32, chimney: false, roof: tRoof, join: joinTo(chancel, cx, cy) });
           for (const a of arms) add(a, a.s > 0 ? "arm1" : "arm2", { roofStyle: "gable", height: 36, chimney: false, roof: tRoof, join: joinTo(a, cx, cy) });
           add(tower, "tower", { roofStyle: "pyramid", height: 65, chimney: false, roof: tRoof });
-          out.surfaces.push({ class: "churchyard", poly: churchyardOf(lot.poly, [{ mid: [mx, my], along: [ux, uy], inward: [nx, ny] }, { mid: [cx, cy], along: e, inward: p }], [nave, chancel, tower, ...arms]) });
-          // A few yews about the yard
+          const yardPoly = churchyardOf(lot.poly, [{ mid: [mx, my], along: [ux, uy], inward: [nx, ny] }, { mid: [cx, cy], along: e, inward: p }], [nave, chancel, tower, ...arms]);
+          out.surfaces.push({ class: "churchyard", poly: yardPoly });
+          // A few yews about the yard (in it, off the church)
+          const churchFeet = [nave, chancel, tower, ...arms].map((q) => rectCorners(q.cx, q.cy, q.len + 1, q.dep + 1, q.rot));
           const n = 2 + r.int(3);
           for (let k = 0; k < n * 4 && out.trees.length < n; k++) {
             const t = [mx + ux * (r.next() - 0.5) * F * 0.9 + nx * (0.1 + r.next() * 0.85) * D, my + uy * (r.next() - 0.5) * F * 0.9 + ny * (0.1 + r.next() * 0.85) * D];
-            out.trees.push({ x: t[0], y: t[1], s: 0.45 + r.next() * 0.2, species: "conifer", size: "small", rot: r.next() * 360, variant: r.int(8) });
+            const tree = { x: t[0], y: t[1], s: 0.45 + r.next() * 0.2, species: "conifer", size: "small", rot: r.next() * 360, variant: r.int(8) };
+            if (insidePolygon(t, yardPoly) && !churchFeet.some((q) => insidePolygon(t, q))) out.trees.push(tree);
           }
           return out;
         }

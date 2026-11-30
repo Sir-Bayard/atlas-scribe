@@ -215,7 +215,7 @@ function quickNotes(options) {
     const v = options[k];
     if (v !== undefined && v !== null && v !== "" && !list.includes(v)) notes.push(`"${v}" isn't a ${k} Quick Start knows (${list.join(", ")}), so the seed picked one.`);
   }
-  // (people: a number from 20 to 250,000; a density from its list)
+  // (people: a number from 20 to 1,000,000 (PEOPLE_RANGE); a density from its list)
   const p = options.people;
   if (p !== undefined && p !== null && p !== "") {
     const n = peopleNumber(p);

@@ -100,6 +100,7 @@ export const FIELD_TEXT = {
   "building.chimneyAt": { hidden: true },
   "district.notables": { hidden: true }, // (Quick Start's: a temple, inn or smithy asked for or left out)
   "district.anchorToward": { hidden: true },
+  "district.anchorForm": { hidden: true }, // set by Quick Start apart from its neighbors'; else its kind's forms in turn
   "building.join": { hidden: true },
   "building.cut": { hidden: true },
 

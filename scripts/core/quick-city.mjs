@@ -13,6 +13,7 @@ import { watermill, windmill } from "./mills.mjs";
 import { marshOf, terrainOf, waterOf } from "./terrain.mjs";
 import { avenue, bandAround, countryClear, landmarks, ringFields } from "./countryside.mjs";
 import { farmForm, FARM_YARD } from "./layout/settlement.mjs";
+import { ANCHOR_FORMS } from "./layout/anchors.mjs";
 import { cityOutline, cityWater, placeCliff, cityGrowth, hillAt, wards, cityDistricts, cityGreens, precinct, institutions, wallsAndHarbor, harborWorks, outsideTheWalls } from "./city-steps/index.mjs";
 
 /**
@@ -415,6 +416,19 @@ export function assignCharacters({ lead = null, allow = null, wantCitadel, distr
     used.set(base, n);
     w.d.name = n > 1 ? `${base} ${["", "", "II", "III", "IV", "V", "VI"][n] ?? n}` : base;
   }
+  // Each centerpiece's form: a kind's wards walked out from the middle, each taking the form its touching wards of that
+  // kind have least (in turn from a start the seed picks where they tie), so the same landmark seldom stands twice
+  // side by side
+  for (const [kind, forms] of Object.entries(ANCHOR_FORMS)) {
+    const mine = info.filter((w) => w.d.character === kind).sort((a, b) => Math.hypot(a.c[0] - C[0], a.c[1] - C[1]) - Math.hypot(b.c[0] - C[0], b.c[1] - C[1]));
+    const start = r.fork("anchor-forms", kind).int(forms.length);
+    const touch = (a, b) => a.d.shape.some((p) => b.d.shape.some((q) => Math.hypot(p[0] - q[0], p[1] - q[1]) < 0.3));
+    mine.forEach((w, k) => {
+      const near = mine.slice(0, k).filter((o) => touch(w, o)).map((o) => o.d.anchorForm);
+      const turn = forms.map((_, j) => forms[(start + k + j) % forms.length]);
+      w.d.anchorForm = turn.reduce((best, f) => (near.filter((x) => x === f).length < near.filter((x) => x === best).length ? f : best));
+    });
+  }
   for (const w of info) if (w.d.character === "homes") delete w.d.character; // homes is the default
 
   // The citadel: often the garrison walled in on its own (a city about half the time, a metropolis mostly)
@@ -494,7 +508,10 @@ export function countryside({ choices, counted = null, C, R, W, H, wallPoly, wal
     const character = Array.isArray(choices.quarters) && !choices.quarters.includes(picked) ? "homes" : picked;
     let name = `${cap(compass(rd.angle))} Gate ${character === "poor" ? "Shanties" : character === "crafts" ? "Yards" : "Suburb"}`;
     for (let n = 2; out.some((f) => f.name === name); n++) name = `${name.replace(/ [IVX]+$/, "")} ${["", "", "II", "III", "IV", "V", "VI"][n] ?? n}`;
-    out.push({ id: `suburb-${suburbs.length}`, type: "district", profile: "village", ...(character !== "homes" ? { character } : {}), name, shape: poly });
+    // (a suburb of a kind with centerpiece forms takes one in turn, from a start its own stream picks: the wall keeps it
+    // apart from the wards)
+    const forms = ANCHOR_FORMS[character], anchorForm = forms ? forms[(r.fork("suburb-forms", character).int(forms.length) + suburbs.length) % forms.length] : null;
+    out.push({ id: `suburb-${suburbs.length}`, type: "district", profile: "village", ...(character !== "homes" ? { character } : {}), ...(anchorForm ? { anchorForm } : {}), name, shape: poly });
   }
   // Cemeteries outside the walls: one or two beside a main road past the suburbs (their own stream, so the rest is
   // unchanged)

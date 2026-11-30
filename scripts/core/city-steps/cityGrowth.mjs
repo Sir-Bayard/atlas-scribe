@@ -17,8 +17,10 @@ export const HEADLAND_MOST = 1.05;
  * the middle. The ground it spread over from there, up to the area its people need: cheaply over flat dry ground and
  * along its water, dearly up slopes, across its river or near the map's edge, never into the sea or past its cliff.
  * Its wall around that ground, out over the water where the ground meets it, and its main roads out through it. Sets
- * ctx.site, strong (whether the citadel holds the site), C (its middle), wallPoly, radiusAt (the wall's reach from C
- * by direction), growth (its earlier stages, for rings.mjs) and roads.
+ * ctx.site, ribbonAngles (the ways it grew out along its roads), costGrid (the ground's cost, without them, for its
+ * roads' ways in), strong (whether the citadel holds the site), C (its middle), wallPoly, radiusAt (the wall's reach
+ * from C by direction), growth (its earlier stages, for rings.mjs) and, through gateRoads, roads, fromMiddle,
+ * straightOf and straighten.
  */
 export function cityGrowth(ctx) {
   const { W, H, R, S, shape, terrain, choices } = ctx;
@@ -314,8 +316,9 @@ export const RIBBON = 0.22;
 
 /**
  * The ways its main roads run out from where it was founded, before it grew (radians): the region's roads first,
- * then the seed's, spread around its land side as its gates will be, one stream of their own; none on a headland.
- * gateRoads takes them first, so its roads leave by the lobes it grew along them.
+ * then the seed's, spread around its land side as its gates will be (not out to sea nor past a cliff), one stream of
+ * their own; none on a headland. gateRoads takes them first, each toward where it meets the wall, so its roads leave
+ * by the lobes it grew along them.
  */
 export function ribbonAngles(ctx, site) {
   const { S, choices } = ctx;
@@ -324,7 +327,8 @@ export function ribbonAngles(ctx, site) {
   const count = S.gates[choices.roads] ?? S.gates.through;
   const r = rng(ctx.seed, "quick", "city-ribbons");
   const apartBy = (a, b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
-  const blocked = (a) => (ctx.sea || ctx.lake ? apartBy(a, ctx.seaward) < 1.15 : false);
+  // (not out to sea, nor past a cliff, where it can't grow and no gate is laid)
+  const blocked = (a) => (ctx.sea || ctx.lake ? apartBy(a, ctx.seaward) < 1.15 : false) || (!!ctx.beyond && [0.5, 0.7, 0.9].some((f) => inside([site[0] + Math.cos(a) * f * ctx.R, site[1] + Math.sin(a) * f * ctx.R], ctx.beyond)));
   const out = [];
   const wanted = (ctx.dirs?.roads ?? []).map((d) => (d * Math.PI) / 180);
   for (const a of wanted) if (out.length < count && !blocked(a) && !out.some((b) => apartBy(a, b) < (2 * Math.PI / count) * 0.6)) out.push(a);

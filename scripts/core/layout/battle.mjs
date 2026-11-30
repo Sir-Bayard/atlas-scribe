@@ -409,7 +409,9 @@ export function buildingShells(items, W = Infinity, H = Infinity, roofed = null)
         const mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
         const street = ri ? Infinity : Math.min(Infinity, ...streets.map((w) => distanceToPath(mid, w.path) - (w.width ?? 0) / 2));
         const out = [mid[0] - inward[0] * (T + 0.35), mid[1] - inward[1] * (T + 0.35)];
-        const against = buildings.some((o) => !parts.includes(o) && pointInPolygon(out, footprint(o)));
+        // (against another building anywhere along it, not only at its middle: a lean-to sharing part of a side, where a
+        // door could otherwise open onto its wall)
+        const against = [0.15, 0.3, 0.5, 0.7, 0.85].some((t) => { const q = [a[0] + (b[0] - a[0]) * t - inward[0] * (T + 0.35), a[1] + (b[1] - a[1]) * t - inward[1] * (T + 0.35)]; return buildings.some((o) => !parts.includes(o) && pointInPolygon(q, footprint(o))); });
         // (where a door in it would open: off the map, or straight onto a fence or wall)
         const step = [mid[0] - inward[0] * (T + SHELL.doorClear), mid[1] - inward[1] * (T + SHELL.doorClear)];
         const offMap = step[0] < 0 || step[1] < 0 || step[0] > W || step[1] > H;

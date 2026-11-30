@@ -7,6 +7,9 @@ import { rng } from "../rng.mjs";
 import { ringOf } from "./rings.mjs";
 import { harborSite } from "./harborWorks.mjs";
 
+/** The least a ward covers, in square squares: a sliver smaller than this between the streets is left as open ground. */
+export const WARD_LEAST = 60;
+
 /**
  * The central square, where the main roads meet
  * (a green: the main roads meet on a grass square)
@@ -64,7 +67,9 @@ export function cityDistricts(ctx) {
     const left = biggest(difference([small.shape], offset([big.shape], 0.06) ?? [big.shape])); // (a little past its edge, so rounding the corners to a tenth can't bring them back over)
     small.shape = left ? tidyRing(outline(left)) : [];
   }
-  for (let k = districts.length - 1; k >= 0; k--) if (districts[k].shape.length < 3 || area(districts[k].shape) < 4 || polygonCrossesItself(districts[k].shape)) districts.splice(k, 1);
+  // (a sliver left between streets, WARD_LEAST square squares or less, is no ward: left as open ground, where a ward
+  // street would never run into it)
+  for (let k = districts.length - 1; k >= 0; k--) if (districts[k].shape.length < 3 || area(districts[k].shape) < WARD_LEAST || polygonCrossesItself(districts[k].shape)) districts.splice(k, 1);
   // A ward no road reaches (cut off between the water and the old wall) gets a street in from the nearest road, on
   // dry ground; failing that it's left as open ground
   const roadPts = roads.flatMap((rd) => densify(rd.path, 0.5).map((p) => ({ p, rd })));

@@ -215,13 +215,14 @@ export const CASTLE_SITE = { weights: [["level", 0.4], ["rise", 0.35], ["crag", 
  * A castle's yard ranges: how far in from the curtain's middle line they stand (past its inner face) and how far they
  * keep off its towers and gatehouse, in squares; the farthest in one stands, just inside the line of the towers, where no
  * stretch of wall has room for it; the least share of its length a range is shortened to; the bay of wall kept clear for
- * a flight of wall stairs and how many are kept.
+ * a flight of wall stairs and how many are kept; how far the keep keeps off a tower (a way past the tower's door) and
+ * the least room it leaves between its foot and the south wall when it moves off one (keepRoom).
  */
-export const CASTLE_YARD = { inner: 1.25, free: 4.4, offTower: 0.6, shortest: 0.6, bay: 7, flights: 2 };
+export const CASTLE_YARD = { inner: 1.25, free: 4.4, offTower: 0.6, shortest: 0.6, bay: 7, flights: 2, keepOff: 1.5, keepRoom: 8 };
 /** A castle's shape: its depth from the gate's wall to the keep's drawn in to this share (its gate's wall kept whole, for
  * the wall stairs either side of the gatehouse), the gate this share of the wall's length off the middle of the south
  * wall (kept gateRoom squares from either corner, so a flight of wall stairs still fits between the gatehouse and the
- * nearer corner tower), the keep (against the north wall) off the middle by this share of the room either side when it
+ * nearer corner tower), the keep (at the back of the yard) off the middle by this share of the room either side when it
  * isn't in a corner, and how far below the keep the gate's road turns across to its door. */
 export const CASTLE_SHAPE = { squeeze: [0.8, 0.92], gate: [0.04, 0.1], gateRoom: 16.5, keepOff: [0.35, 1], turn: 2.5 };
 
@@ -957,13 +958,6 @@ function centerpiece(r, W, H, features, taken, free, meets) {
   return [];
 }
 
-/**
- * A brief's stories: one or two, each where it fits (on or by the road for a road story, beside the site for a site's
- * own, else open ground, near where the map's features meet), kept off what's placed and apart. siteAt: the site's
- * middle and reach, { at, r, own, foot }: own the clearances the site keeps for itself, foot its main building (a story
- * beside the site lies just off that building's walls). Adds props, a trail and a story feature; returns
- * notes for any that found no room.
- */
 /** A story beside a roadside building: its spot off a wall (wall: how far its props keep off any building; out: how far
  * past the main building's wall its spot lies; road, prop and edge: how far its props keep off the road's edge, the
  * yard's props and a rise's face, past the face's own span). */
@@ -981,6 +975,13 @@ function besideWalls(ring, r) {
   return [at[0] + n[0] * d, at[1] + n[1] * d];
 }
 
+/**
+ * A brief's stories: one or two, each where it fits (on or by the road for a road story, beside the site for a site's
+ * own, else open ground, near where the map's features meet), kept off what's placed and apart. siteAt: the site's
+ * middle and reach, { at, r, own, foot }: own the clearances the site keeps for itself, foot its main building (a story
+ * beside the site lies just off that building's walls). Adds props, a trail and a story feature; returns
+ * notes for any that found no room.
+ */
 function stories(b, r, W, H, features, taken, free, meets, siteAt = null) {
   const road = features.find((f) => f.type === "road" && f.id === "road");
   const want = b.story === "two" ? 2 : 1, out = [], placed = [];
@@ -988,7 +989,6 @@ function stories(b, r, W, H, features, taken, free, meets, siteAt = null) {
   const near = meets.map((m) => m.at);
   // (the water a story on the road keeps clear of: it lies across the road, so the road's own band can't tell)
   const wet = features.filter((f) => f.type === "water").map((f) => (f.path ? { path: f.path } : { ring: shapeToPolygon(f.shape, f.rot ?? 0) }));
-  // (the road's own bands among what's kept clear: those laid along its line)
   // (beside the site: just off its main building's walls, its props clear of every building, the road and the yard's props)
   const foot = siteAt?.foot ? shapeToPolygon(siteAt.foot.shape, siteAt.foot.rot ?? 0) : null;
   const walls = features.filter((f) => f.type === "building" && Array.isArray(f.shape)).map((f) => shapeToPolygon(f.shape, f.rot ?? 0));
@@ -998,6 +998,7 @@ function stories(b, r, W, H, features, taken, free, meets, siteAt = null) {
   // story's props on it)
   const edges = features.filter((f) => f.type === "height" && Array.isArray(f.shape)).map((f) => ({ ring: shapeToPolygon(f.shape, f.rot ?? 0), span: edgeSpan({ drop: f.height ?? 10, style: f.edge ?? "cliff" }) }));
   const offEdges = (p) => !edges.some((e) => distanceToPath(p, [...e.ring, e.ring[0]]) < e.span + SIDE.edge);
+  // (the road's own bands among what's kept clear: those laid along its line)
   const roadBands = road ? taken.filter((q) => q.path && q.path.length >= 2 && nearPath(q.path[0], road.path) < 0.3 && nearPath(q.path.at(-1), road.path) < 0.3 && nearPath(road.path[Math.floor(road.path.length / 2)], q.path) < 0.3) : [];
   for (const S of order) {
     if (placed.length >= want) break;
@@ -1818,11 +1819,6 @@ function shipSite(b, r, W, H, features, taken) {
   return { at: [cx, cy], r: K.L / 2, pts: [[cx - K.L / 2, cy - K.B / 2], [cx + K.L / 2, cy + K.B / 2]], name, notes: [] };
 }
 
-/**
- * A tower site: its traits as asked, else by the seed (what it's for, its shape and floors, a cellar, its top; a
- * fallen top, a balcony, an outside stair now and then), its across by its use, its sizes in squares; a share of each
- * trait by the seed; the gap to a second tower and the rocky shore below a lighthouse.
- */
 /** A tower's grounds by its use: the outbuilding beside it (its use, name, roof and size in squares) and the wall around
  * its yard (a wall class, or none); apart: the gap between the tower and the outbuilding, in squares. */
 export const TOWER_GROUNDS = {
@@ -1835,6 +1831,11 @@ export const TOWER_GROUNDS = {
 /** How far a tower's yard wall stands out from it and its outbuilding, in squares. */
 export const TOWER_SITE_YARD = 2.5;
 
+/**
+ * A tower site: its traits as asked, else by the seed (what it's for, its shape and floors, a cellar, its top; a
+ * fallen top, a balcony, an outside stair now and then), its across by its use, its sizes in squares; a share of each
+ * trait by the seed; the gap to a second tower and the rocky shore below a lighthouse.
+ */
 const TOWER_SITE = {
   across: { watch: 7, wizard: 8, lighthouse: 7, bell: 7, prison: 9 },
   shapes: { watch: ["round", "square", "many"], wizard: ["round", "many", "many"], lighthouse: ["round", "round", "many"], bell: ["square", "square", "many"], prison: ["round", "square", "many"] },
@@ -1980,14 +1981,23 @@ function towerSite(b, r, W, H, road, features, taken) {
       }
     }
   }
-  // (a few things by its foot, off its front)
+  // (a few things by its foot, off its front: clear of the tower, its outbuilding and its yard's wall)
+  const builtHere = features.filter((f) => f.type === "building" && f.shape).map((f) => shapeToPolygon(f.shape, f.rot ?? 0)).filter((q) => q.length >= 3);
+  const lowWalls = features.filter((f) => f.type === "wall" && Array.isArray(f.path) && f.path.length >= 2).map((f) => f.path);
+  // (a stack of firewood laid along the wall, around the tower rather than out from it: its length's points; else the
+  // thing's own spot)
+  const along = (a, p) => (cls0 === "firewood" ? [-1.2, -0.6, 0, 0.6, 1.2].map((d) => [p[0] - Math.sin(a) * d, p[1] + Math.cos(a) * d]) : [p]);
+  let cls0 = null;
+  const onBuilt = (p, pad) => builtHere.some((q) => pointInPolygon(p, q) || distanceToPath(p, [...q, q[0]]) < pad) || lowWalls.some((w) => distanceToPath(p, w) < 0.8);
   for (const [k, cls] of TOWER_SITE.yard[use].entries()) {
+    cls0 = cls;
     for (let t = 0; t < 30; t++) {
       // (off the front either side, or round toward the back past where an outside stair climbs)
       const a = (r.chance(0.5) ? 1 : -1) * (outerStair ? r.range(2.3, 2.9) : r.range(1.1, 2.6)) + Math.PI / 2, out = R + r.range(1, 1.8);
       const p = [cx + Math.cos(a) * out, cy + Math.sin(a) * out];
-      if (p[0] < 1 || p[1] < 1 || p[0] > W - 1 || p[1] > H - 1 || taken.some((q) => q.path && nearPath(p, q.path) < q.half + 0.4) || features.some((f) => f.type === "prop" && Math.hypot(f.at[0] - p[0], f.at[1] - p[1]) < 1.4)) continue;
-      features.push({ id: `tower-yard${k + 1}`, type: "prop", class: cls, at: pt(p), rot: Math.round(r.range(0, 360)) });
+      if (p[0] < 1 || p[1] < 1 || p[0] > W - 1 || p[1] > H - 1 || taken.some((q) => q.path && nearPath(p, q.path) < q.half + 0.4) || features.some((f) => f.type === "prop" && Math.hypot(f.at[0] - p[0], f.at[1] - p[1]) < 1.4) || along(a, p).some((q) => onBuilt(q, cls === "firewood" ? 0.5 : 0.9))) continue;
+      const rot = Math.round(r.range(0, 360));
+      features.push({ id: `tower-yard${k + 1}`, type: "prop", class: cls, at: pt(p), rot: cls === "firewood" ? Math.round((a * 180) / Math.PI - 90) : rot });
       break;
     }
   }
@@ -1996,15 +2006,16 @@ function towerSite(b, r, W, H, road, features, taken) {
 
 /**
  * A castle: its curtain wall around the map's middle (a closed loop, its towers by the wall's spacing, open or roofed as
- * asked), its road in from the map's foot through the gate in its south wall to its keep, the keep against its north wall
- * and its buildings against the curtain, a well and a few things about the yard; with a road asked for, a track
+ * asked), its road in from the map's foot through the gate in its south wall to its keep, the keep at the back of the
+ * yard (against its north wall, or moved off a tower) and its buildings against the curtain, a well and a few things
+ * about the yard; with a road asked for, a track
  * across the map's foot that the gate's road comes off. Returns { at, r, pts } (pts: points all over the castle, kept
  * clear by what's placed after it).
  */
 function castle(b, r, W, H, features, taken, crossRoad) {
   const C = CASTLES[b.size];
   // (its shape by a stream of its own: shallower than asked, by a share of its own; its gate off the middle of its
-  // south wall; its keep against its north wall, in a corner or off to one side)
+  // south wall; its keep at the back, in a corner or off to one side)
   const cs = rng(b.seed, "brief", "castle-shape"), S = CASTLE_SHAPE;
   const squeeze = cs.range(...S.squeeze);
   // (whole squares, an even number, so the wall's corners and middle stay on the grid)
@@ -2045,9 +2056,29 @@ function castle(b, r, W, H, features, taken, crossRoad) {
   // (a crag's cliffs all around but where the gate's road comes up: a ramp there, the way a cliff gives a road)
   if (site === "crag") features.push({ id: "castle-crag", type: "height", name: "Castle Crag", height: CASTLE_SITE.crag, edge: "cliff", ...siteOutline(CASTLE_SITE.ramp, CASTLE_SITE.cragCut) });
   // (the gate's road: up from the map's foot, or off a track across it, through the gate to the keep's door)
-  const [kl, kd] = C.keep, inner = CASTLE_YARD.inner, ky0 = r2(Y0 + inner), ky1 = ky0 + kd;
-  // (against the north wall's inner face: in a corner, against a side wall too, or off the middle to one side)
-  const kx0 = r2(keepAt === "corner" ? (keepWest ? X0 + inner : X1 - inner - kl) : cx - kl / 2 + (keepWest ? -1 : 1) * keepOff * (cw / 2 - kl / 2 - inner)), kcx = r2(kx0 + kl / 2);
+  // (the curtain's towers and gatehouse, laid as the wall will lay them (only where the gate's road meets the wall
+  // matters to it), so the keep and the yard's buildings keep off them: boxes [x0, y0, x1, y1])
+  const towers = (() => {
+    try {
+      const P = normalize({ kind: "battle", seed: b.seed, size: { squares: [W, H], ftPerSquare: 5 }, features: [features.find((f) => f.id === "curtain"), { id: "gate-road", type: "road", class: "track", width: 10, path: [[gx, H + 2], [gx, Y1 - 2]], straight: true }] });
+      const c = P.features.find((f) => f.id === "curtain"), gr = P.features.find((f) => f.id === "gate-road");
+      return layWall(c, { roads: gr ? [{ id: gr.id, path: gr.path, width: (gr.width ?? 10) / 5 }] : [], sq: 5, r: rng(b.seed, "brief", "castle-towers"), battle: true }).towers.map((t) => { const q = shapeToPolygon(t.shape, t.rot ?? 0); return [Math.min(...q.map((p) => p[0])), Math.min(...q.map((p) => p[1])), Math.max(...q.map((p) => p[0])), Math.max(...q.map((p) => p[1]))]; });
+    } catch { return []; }
+  })();
+  const meets = (a, q, pad) => a[0] < q[2] + pad && a[2] > q[0] - pad && a[1] < q[3] + pad && a[3] > q[1] - pad;
+  const [kl, kd] = C.keep, inner = CASTLE_YARD.inner;
+  // (against the north wall's inner face: in a corner, against a side wall too, or off the middle to one side; moved
+  // clear of any tower it would meet, down off the wall or along it, whichever is the shorter move inside the yard)
+  let kx0 = r2(keepAt === "corner" ? (keepWest ? X0 + inner : X1 - inner - kl) : cx - kl / 2 + (keepWest ? -1 : 1) * keepOff * (cw / 2 - kl / 2 - inner)), ky0 = r2(Y0 + inner);
+  for (let k = 0; k < 6; k++) {
+    const off = CASTLE_YARD.keepOff, hit = towers.find((t) => meets([kx0, ky0, kx0 + kl, ky0 + kd], t, off));
+    if (!hit) break;
+    const moves = [[0, hit[3] + off - ky0], [hit[2] + off - kx0, 0], [hit[0] - off - (kx0 + kl), 0]]
+      .filter(([dx, dy]) => kx0 + dx >= X0 + inner - 1e-9 && kx0 + kl + dx <= X1 - inner + 1e-9 && ky0 + dy + kd <= Y1 - CASTLE_YARD.keepRoom && !towers.some((t) => t !== hit && meets([kx0 + dx, ky0 + dy, kx0 + kl + dx, ky0 + kd + dy], t, off)));
+    const [dx, dy] = moves.sort((a, b) => Math.abs(a[0]) + Math.abs(a[1]) - Math.abs(b[0]) - Math.abs(b[1]))[0] ?? [0, hit[3] + off - ky0];
+    kx0 = r2(kx0 + dx); ky0 = r2(ky0 + dy);
+  }
+  const ky1 = ky0 + kd, kcx = r2(kx0 + kl / 2);
   const foot = crossRoad ? H - 2.6 : H + 2;
   if (crossRoad) features.push({ id: "road", type: "road", class: "track", surface: "dirt", width: ROAD_FT.track, path: wander(r, foot, W, 0.6).map(pt), ruts: true });
   // (up through the gate, then across the yard to the keep's door when the keep stands off the gate's line)
@@ -2061,17 +2092,9 @@ function castle(b, r, W, H, features, taken, crossRoad) {
   const gap = 1.5;
   let yard = [X0 + inner, Y0 + inner, X1 - inner, Y1 - inner];
   const keepBox = [kx0, ky0, kx0 + kl, ky1], roadBoxes = [[gx - 1, turnY - 1, gx + 1, Y1], [Math.min(gx, kcx) - 1, turnY - 1, Math.max(gx, kcx) + 1, turnY + 1], [kcx - 1, ky1, kcx + 1, turnY]];
-  const towers = (() => {
-    try {
-      const P = normalize({ kind: "battle", seed: b.seed, size: { squares: [W, H], ftPerSquare: 5 }, features: features.filter((f) => f.id === "curtain" || f.id === "gate-road") });
-      const c = P.features.find((f) => f.id === "curtain"), gr = P.features.find((f) => f.id === "gate-road");
-      return layWall(c, { roads: gr ? [{ id: gr.id, path: gr.path, width: (gr.width ?? 10) / 5 }] : [], sq: 5, r: rng(b.seed, "brief", "castle-towers"), battle: true }).towers.map((t) => { const q = shapeToPolygon(t.shape, t.rot ?? 0); return [Math.min(...q.map((p) => p[0])), Math.min(...q.map((p) => p[1])), Math.max(...q.map((p) => p[0])), Math.max(...q.map((p) => p[1]))]; });
-    } catch { return []; }
-  })();
   // (the yard's well kept a place: the things about the yard come after the buildings)
   const wellAt = [gx + (kcx >= gx ? -4 : 4), (turnY + 1.5 + Y1) / 2], wellBox = [wellAt[0] - 0.6, wellAt[1] - 0.6, wellAt[0] + 0.6, wellAt[1] + 0.6];
   let placed = [keepBox, wellBox];
-  const meets = (a, q, pad) => a[0] < q[2] + pad && a[2] > q[0] - pad && a[1] < q[3] + pad && a[3] > q[1] - pad;
   const fits = (q) => q[0] >= yard[0] - 1e-9 && q[1] >= yard[1] - 1e-9 && q[2] <= yard[2] + 1e-9 && q[3] <= yard[3] + 1e-9 && !roadBoxes.some((rb) => meets(q, rb, gap)) && !placed.some((o) => meets(q, o, gap)) && !towers.some((t) => meets(q, t, CASTLE_YARD.offTower));
   // (how far the towers along the walls, not the corners' or the gatehouse, stand into the yard from the wall's line)
   const towerLine = Math.min(CASTLE_YARD.free, CASTLE_YARD.offTower + Math.max(inner, ...towers.map((t) => {
@@ -2134,8 +2157,10 @@ function castle(b, r, W, H, features, taken, crossRoad) {
           for (let t = o[1] - len + 1; t <= o[3] - 1; t += 0.5) out.push([o[2], t, o[2] + dp, t + len], [o[0] - dp, t, o[0], t + len]);
           return out;
         };
+        // (touching a range beside it, or a way's width from it: never a slit between them too narrow to pass)
+        const slit = (c, x) => { const g = Math.max(c[0] - x[2], x[0] - c[2], c[1] - x[3], x[1] - c[3]); return g > 0.01 && g < gap; };
         const fitsBy = (o) => (c) => c[0] >= yard[0] - 1e-9 && c[1] >= yard[1] - 1e-9 && c[2] <= yard[2] + 1e-9 && c[3] <= yard[3] + 1e-9 && !roadBoxes.some((rb) => meets(c, rb, gap)) &&
-          !placed.some((x) => x !== o && meets(c, x, x.range ? -0.01 : gap)) && !(o !== keepBox && meets(c, keepBox, gap)) && !towers.some((t) => meets(c, t, CASTLE_YARD.offTower));
+          !placed.some((x) => x !== o && (x.range ? meets(c, x, -0.01) || slit(c, x) : meets(c, x, gap))) && !(o !== keepBox && meets(c, keepBox, gap)) && !towers.some((t) => meets(c, t, CASTLE_YARD.offTower));
         for (let len = len0; !q && len >= Math.max(5, len0 * CASTLE_YARD.shortest) - 1e-9; len -= 0.5) for (const o of hosts) { q = [...beside(o, len, dep), ...beside(o, dep, len)].find(fitsBy(o)); if (q) break; }
       }
       if (q) { q.range = true; placed.push(q); }
