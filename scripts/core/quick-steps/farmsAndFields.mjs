@@ -3,7 +3,7 @@ import { add, clipToMap, dirOf, distToPath, mul, outline, r1, wander } from "../
 import { bandAround, ringFields } from "../countryside.mjs";
 import { bands, difference, offset } from "../lots/poly.mjs";
 import { rng } from "../rng.mjs";
-import { farmForm } from "../layout/settlement.mjs";
+import { farmForm, FARM_YARD } from "../layout/settlement.mjs";
 
 /** A polygon's signed area (its sign: which way it's wound). */
 const signed = (poly) => poly.reduce((t, p, i) => { const q = poly[(i + 1) % poly.length]; return t + p[0] * q[1] - q[0] * p[1]; }, 0) / 2;
@@ -18,24 +18,29 @@ export function farmsAndFields(ctx) {
   const [f0, f1] = S.farms;
   const farmsWanted = choices.surroundings === "open" ? r.int(2) : farmish ? f0 + r.int(f1 - f0 + 1) : r.int(2);
   const farms = []; ctx.farms = farms;
+  const yards = rng(ctx.seed, "quick", "farm-yards");
   for (let t = 0; t < 200 && farms.length < farmsWanted; t++) {
     const rd = r.pick(roads);
     const i = 1 + r.int(rd.path.length - 1);
     const a = rd.path[i - 1], b = rd.path[i], k = r.next();
     const on = [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k];
     const d = [b[0] - a[0], b[1] - a[1]], l = Math.hypot(...d) || 1;
-    const c = add(on, mul([-d[1] / l, d[0] / l], (r.chance(0.5) ? 1 : -1) * (roadHalf(rd) + r.range(3.5, 5))));
+    const side = (r.chance(0.5) ? 1 : -1) * (roadHalf(rd) + r.range(3.5, 5));
     const size = 4.6, rot = Math.round(r.range(-15, 15));
+    // (its yard a little wider or narrower, deeper or shallower than another's, from a stream of its own; a bigger one
+    // set back as far again as it's bigger, so its corners keep as clear of the road)
+    const w = yards.range(...FARM_YARD.wide), dp = yards.range(...FARM_YARD.deep);
+    const c = add(on, mul([-d[1] / l, d[0] / l], side + Math.sign(side) * Math.max(0, Math.max(w, dp) - size) * 0.7));
     // (its corners, the middles of its sides and its center: a bending river or stream can pass between corners)
-    const corners = [[-1, -1], [0, -1], [1, -1], [1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0]].map(([x, y]) => add(c, [(x * size) / 2, (y * size) / 2]));
+    const corners = [[-1, -1], [0, -1], [1, -1], [1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0]].map(([x, y]) => add(c, [(x * w) / 2, (y * dp) / 2]));
     // (a little farther off the roads, so a building at the yard's edge, turned with it, stays off the road too)
     if (![c, ...corners].every((p) => clearOf(p, 1.2) && roads.every((rd2) => distToPath(p, rd2.path) > roadHalf(rd2) + 1.6))) continue;
     if (farms.some((f) => Math.hypot(f.c[0] - c[0], f.c[1] - c[1]) < size * 2)) continue;
-    farms.push({ c, size, rot });
+    farms.push({ c, size, w, dp, rot });
   }
   // (each its form, from a stream of its own: settlement.mjs)
   const fr = rng(ctx.seed, "quick", "farm-forms");
-  farms.forEach((f, n) => features.push({ id: `farm-${n + 1}`, type: "area", class: "farmstead", form: farmForm(fr.next()), shape: { rect: [r1(f.c[0] - f.size / 2), r1(f.c[1] - f.size / 2), r1(f.c[0] + f.size / 2), r1(f.c[1] + f.size / 2)] }, rot: f.rot }));
+  farms.forEach((f, n) => features.push({ id: `farm-${n + 1}`, type: "area", class: "farmstead", form: farmForm(fr.next()), shape: { rect: [r1(f.c[0] - f.w / 2), r1(f.c[1] - f.dp / 2), r1(f.c[0] + f.w / 2), r1(f.c[1] + f.dp / 2)] }, rot: f.rot }));
 
   // Field systems in some of the wedges between the roads leaving the center; the layout keeps them off roads, water,
   // farmyards and a ragged margin around the districts. Farmland runs to the map's edge; mixed country has fields

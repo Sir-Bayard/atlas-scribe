@@ -119,11 +119,12 @@ export const AUTO_JPEG = 24e6;
 async function paint({ layout, art = {}, scale = {}, tileSize = 2560, quality = 0.86, format = "webp", drawn = null, partSide = 0 }, progress, drawnImages) {
   // (the map as WebP, or JPEG, which a browser saves several times faster; "auto" takes JPEG past AUTO_JPEG pixels.
   // Its floors, roofs and drawn pieces keep WebP's see-through parts)
-  const type = format === "jpeg" || (format === "auto" && Math.round(layout.size.squares[0] * layout.pxPerSquare) * Math.round(layout.size.squares[1] * layout.pxPerSquare) > AUTO_JPEG) ? "image/jpeg" : "image/webp";
+  const type = format === "jpeg" || (format === "auto" && Math.round(layout.size.squares[0] * layout.pxPerSquare) * Math.round((layout.size.squares[1] + (layout.margin?.squares ?? 0)) * layout.pxPerSquare) > AUTO_JPEG) ? "image/jpeg" : "image/webp";
   const t0 = performance.now();
   const style = styleOf(layout);
   const pp = layout.pxPerSquare;
-  const [MW, MH] = layout.size.squares;
+  // (a dressed map's margin below it, in whole squares, so the scene's grid still meets the map's)
+  const [MW, MH0] = layout.size.squares, MH = MH0 + (layout.margin?.squares ?? 0);
   const W = Math.round(MW * pp), H = Math.round(MH * pp);
 
   // Load every image once (a file used by two roles is fetched once); roles whose files all fail are reported

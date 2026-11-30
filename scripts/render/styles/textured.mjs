@@ -4,6 +4,7 @@
  * the map, so tiles meet without seams. Squares throughout. rolesFor(layout) lists the art roles a layout needs;
  * paint(ctx) paints one tile.
  */
+import { pondEdge } from "../../core/squares.mjs";
 import { fallbackColor } from "../../core/roles.mjs";
 import { PROP_SQUARES } from "../../core/plan.mjs";
 import { roofFacets, outlineOf } from "../roofs.mjs";
@@ -436,8 +437,9 @@ export function paint(ctx) {
       const { at, radius } = pk.basin, rim = pk.basin.rim !== false;
       const bb = [at[0] - radius - 0.2, at[1] - radius - 0.2, at[0] + radius + 0.2, at[1] + radius + 0.2];
       if (rim) soft((k) => { k.beginPath(); k.arc(X(at[0]), Y(at[1]), (radius + 0.12) * pp, 0, 2 * Math.PI); k.fill(); }, tex(`stone.rough.${s}`, 0.8), 0.01, 1, "source-over", bb);
-      // (a pond's edge soft, with no rim)
-      soft((k) => { k.beginPath(); k.arc(X(at[0]), Y(at[1]), radius * pp, 0, 2 * Math.PI); k.fill(); }, tex(s === "winter" ? "water.ice" : "water.pond", 2), rim ? 0.01 : 0.12, 1, "source-over", bb);
+      // (a pond's edge soft, with no rim, and its own outline, never a perfect circle)
+      const edge = rim ? null : pondEdge(pk.basin);
+      soft((k) => { if (edge) poly(k, edge); else { k.beginPath(); k.arc(X(at[0]), Y(at[1]), radius * pp, 0, 2 * Math.PI); } k.fill(); }, tex(s === "winter" ? "water.ice" : "water.pond", 2), rim ? 0.01 : 0.12, 1, "source-over", bb);
       if (rim) { g.save(); g.strokeStyle = "rgba(40,40,46,0.6)"; g.lineWidth = Math.max(1, pp * 0.025); g.beginPath(); g.arc(X(at[0]), Y(at[1]), (radius + 0.12) * pp, 0, 2 * Math.PI); g.stroke(); g.restore(); }
     }
   }

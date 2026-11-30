@@ -4,6 +4,7 @@
  * warehouse; barracks in ranges around a yard; an inn with a stable across its yard. Everything in squares. Pure.
  */
 import { union, area } from "./poly.mjs";
+import { insidePolygon } from "../geom.mjs";
 
 const DEG = Math.PI / 180;
 /** A roof form for a long range: a mansard or pyramid becomes a hip there (as on a winged house), flat stays flat. */
@@ -17,6 +18,51 @@ export function rectCorners(cx, cy, len, dep, rot) {
 
 /** A building spec (as addBuilding takes it) for a rectangle centered at (cx, cy). */
 const spec = (cx, cy, len, dep, rot, extra) => ({ shape: { rect: [cx - len / 2, cy - dep / 2, cx + len / 2, cy + dep / 2] }, rot, ...extra });
+/**
+ * A churchyard: the biggest plain rectangle, square to the lot's street or to the church, that lies inside the lot (or
+ * under the church) and holds the church (a lot cut by its neighbors is notched, and its yard would be too). poly: the
+ * lot; frames: [{ mid, along, inward }] to try (a point and two directions square to each other); parts: the church's
+ * pieces ({ cx, cy, len, dep, rot }), the nave first. Returns the rectangle, or the lot when none fits.
+ */
+export function churchyardOf(poly, frames, parts) {
+  // (the whole church in it; failing that, in a lot that hugs the church, the nave's middle at least)
+  return yardAbout(poly, frames, parts, false) ?? yardAbout(poly, frames, parts, true) ?? poly;
+}
+
+function yardAbout(poly, frames, parts, middleOnly) {
+  let best = null, most = 0;
+  for (const frame of frames) {
+    // (square to its along, on its inward side: a lot's two directions needn't be quite square to each other)
+    const l = Math.hypot(...frame.along) || 1, along = [frame.along[0] / l, frame.along[1] / l], mid = frame.mid;
+    const inward = -along[1] * frame.inward[0] + along[0] * frame.inward[1] >= 0 ? [-along[1], along[0]] : [along[1], -along[0]];
+    const to = ([x, y]) => [(x - mid[0]) * along[0] + (y - mid[1]) * along[1], (x - mid[0]) * inward[0] + (y - mid[1]) * inward[1]];
+    const from = ([a, b]) => [mid[0] + along[0] * a + inward[0] * b, mid[1] + along[1] * a + inward[1] * b];
+    const lot = poly.map(to), feet = parts.map((q) => rectCorners(q.cx, q.cy, q.len, q.dep, q.rot).map(to)), pts = feet.flat();
+    // (a church may stand a little past its lot's lines: the ground under it counts as the lot's)
+    const ours = (p) => insidePolygon(p, lot) || feet.some((f) => insidePolygon(p, f));
+    const [la0, la1, lb0, lb1] = [Math.min(...lot.map((p) => p[0])), Math.max(...lot.map((p) => p[0])), Math.min(...lot.map((p) => p[1])), Math.max(...lot.map((p) => p[1]))];
+    const need = middleOnly ? [to([parts[0].cx, parts[0].cy])] : pts;
+    const [ca0, ca1, cb0, cb1] = [Math.min(...need.map((p) => p[0])), Math.max(...need.map((p) => p[0])), Math.min(...need.map((p) => p[1])), Math.max(...need.map((p) => p[1]))];
+    const steps = (lo, hi, n) => (hi <= lo ? [hi] : Array.from({ length: n }, (_, k) => lo + ((hi - lo) * k) / (n - 1)));
+    // (inside: its sides' points all on the lot's ground, and no corner of the lot within it but under the church)
+    const fitsIn = (a0, a1, b0, b1) => {
+      // (tested a hair inside, so a side lying along the lot's own edge counts as in)
+      const e = 0.03, [x0, x1, y0, y1] = [a0 + e, a1 - e, b0 + e, b1 - e];
+      for (let k = 0; k <= 8; k++) {
+        const t = k / 8, a = x0 + (x1 - x0) * t, b = y0 + (y1 - y0) * t;
+        if (![[a, y0], [a, y1], [x0, b], [x1, b]].every(ours)) return false;
+      }
+      return !lot.some((p) => p[0] > a0 + 1e-6 && p[0] < a1 - 1e-6 && p[1] > b0 + 1e-6 && p[1] < b1 - 1e-6 && !feet.some((f) => insidePolygon(p, f)));
+    };
+    // (from the lot's own reach in to the church's, each side: the biggest that fits; the church's own outline at the least)
+    for (const a0 of steps(la0, ca0, 9)) for (const a1 of steps(ca1, la1, 9)) for (const b0 of steps(lb0, cb0, 5)) for (const b1 of steps(cb1, lb1, 9)) {
+      const A = (a1 - a0) * (b1 - b0);
+      if (A > most && fitsIn(a0, a1, b0, b1)) { most = A; best = [[a0, b0], [a1, b0], [a1, b1], [a0, b1]].map(from); }
+    }
+  }
+  return best;
+}
+
 /** The end of a part q (its x runs along its rot) that meets the building centered at (cx, cy): valleys there. */
 const joinTo = (q, cx, cy) => (Math.cos(q.rot * DEG) * (q.cx - cx) + Math.sin(q.rot * DEG) * (q.cy - cy) > 0 ? { start: true, inset: 0.05 } : { end: true, inset: 0.05 });
 
@@ -123,7 +169,7 @@ export function layForm({ form, lot, use, fits, sq, r, roof, safeRoof = roof, st
           add(chancel, "chancel", { roofStyle: "gable", height: 32, chimney: false, roof: tRoof, join: joinTo(chancel, cx, cy) });
           for (const a of arms) add(a, a.s > 0 ? "arm1" : "arm2", { roofStyle: "gable", height: 36, chimney: false, roof: tRoof, join: joinTo(a, cx, cy) });
           add(tower, "tower", { roofStyle: "pyramid", height: 65, chimney: false, roof: tRoof });
-          out.surfaces.push({ class: "churchyard", poly: lot.poly });
+          out.surfaces.push({ class: "churchyard", poly: churchyardOf(lot.poly, [{ mid: [mx, my], along: [ux, uy], inward: [nx, ny] }, { mid: [cx, cy], along: e, inward: p }], [nave, chancel, tower, ...arms]) });
           // A few yews about the yard
           const n = 2 + r.int(3);
           for (let k = 0; k < n * 4 && out.trees.length < n; k++) {

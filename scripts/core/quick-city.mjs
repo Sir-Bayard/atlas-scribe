@@ -12,7 +12,7 @@ import { meander, bends } from "./meander.mjs";
 import { watermill, windmill } from "./mills.mjs";
 import { marshOf, terrainOf, waterOf } from "./terrain.mjs";
 import { avenue, bandAround, countryClear, landmarks, ringFields } from "./countryside.mjs";
-import { farmForm } from "./layout/settlement.mjs";
+import { farmForm, FARM_YARD } from "./layout/settlement.mjs";
 import { cityOutline, cityWater, placeCliff, cityGrowth, hillAt, wards, cityDistricts, cityGreens, precinct, institutions, wallsAndHarbor, harborWorks, outsideTheWalls } from "./city-steps/index.mjs";
 
 /**
@@ -598,22 +598,25 @@ export function countryside({ choices, counted = null, C, R, W, H, wallPoly, wal
   const roadClear = (p, m) => roads.every((rd) => distToPath(p, rd.path) > 0.6 + m);
 
   // Farmsteads beside the roads, beyond the suburbs (each its form, from a stream of its own: settlement.mjs)
-  const farms = [], formR = r.fork("farm-forms");
+  const farms = [], formR = r.fork("farm-forms"), yards = r.fork("farm-yards");
   const want = open ? 0 : farmish ? (metro ? 6 : 4) + r.int(3) : r.int(2);
   for (let t = 0; t < 300 && farms.length < want; t++) {
     const rd = r.pick(roads), i = 1 + r.int(rd.path.length - 1);
     const a = rd.path[i - 1], b = rd.path[i], k = r.next();
     const on = [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k];
     const d = [b[0] - a[0], b[1] - a[1]], l = Math.hypot(...d) || 1;
-    const c = add(on, mul([-d[1] / l, d[0] / l], (r.chance(0.5) ? 1 : -1) * r.range(4, 5.5)));
-    const size = 4.6;
-    const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([x, y]) => add(c, [(x * size) / 2, (y * size) / 2]));
+    const side = (r.chance(0.5) ? 1 : -1) * r.range(4, 5.5);
+    const size = 4.6, w = yards.range(...FARM_YARD.wide), dp = yards.range(...FARM_YARD.deep); // (each yard its own size, from a stream of its own)
+    // (a bigger yard set back as far again as it's bigger, so its corners keep as clear of the road)
+    const c = add(on, mul([-d[1] / l, d[0] / l], side + Math.sign(side) * Math.max(0, Math.max(w, dp) - size) * 0.7));
+    // (its corners and the middles of its sides: a shore or a stream can pass between two corners)
+    const corners = [[-1, -1], [0, -1], [1, -1], [1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0]].map(([x, y]) => add(c, [(x * w) / 2, (y * dp) / 2]));
     const ring = [c, ...corners];
     if (!ring.every(onMap) || !clearOfAll(ring, [...builtUp, ...wet]) || !ring.every((p) => roadClear(p, 1)) || ring.some((p) => inWater(p))) continue;
     if (builtUp.some((q) => distToRing(c, q) < 4)) continue;
     if (farms.some((f) => Math.hypot(f[0] - c[0], f[1] - c[1]) < size * 2.5)) continue;
     farms.push(c);
-    out.push({ id: `farm-${farms.length}`, type: "area", class: "farmstead", form: farmForm(formR.next()), shape: { rect: [r1(c[0] - size / 2), r1(c[1] - size / 2), r1(c[0] + size / 2), r1(c[1] + size / 2)] }, rot: Math.round(r.range(-15, 15)) });
+    out.push({ id: `farm-${farms.length}`, type: "area", class: "farmstead", form: farmForm(formR.next()), shape: { rect: [r1(c[0] - w / 2), r1(c[1] - dp / 2), r1(c[0] + w / 2), r1(c[1] + dp / 2)] }, rot: Math.round(r.range(-15, 15)) });
   }
 
   // Fields in the wedges of land between the main roads, the city and its suburbs left out (the layout keeps them off

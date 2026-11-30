@@ -2,6 +2,7 @@
 import { add, distToPoly, inside, mul, outline, pt } from "../quick.mjs";
 import { toEdge, grown, biggest } from "../quick-city.mjs";
 import { area, difference, intersect } from "../lots/poly.mjs";
+import { shoreBends } from "../shore-bends.mjs";
 import { rng } from "../rng.mjs";
 
 /** The sea a village's or town's map keeps on its side, in squares, at the least. */
@@ -29,9 +30,13 @@ export function shoreSide(ctx) {
   let water;
   if (choices.water === "coast") {
     // (a shore line across the map, square to the sea's side, wandering a little; the sea all beyond it)
+    // (its bays and headlands from a stream of their own: never in toward the houses along their stretch, a headland
+    // into no more than half the sea's room at the map's edge)
+    const wide = Math.max(8, ...cluster.flat().map((p) => Math.abs((p[0] - C[0]) * T[0] + (p[1] - C[1]) * T[1])));
+    const bends = shoreBends(sr.fork("bends"), { scale: Math.max(10, wide * 0.8), keep: wide + 4, out: Math.max(0, toEdge(C, N, W, H) - d - (SEA_ROOM[choices.size] ?? 12) * (ctx.k ?? 1) * 0.5) });
     const line = [];
     let off = 0;
-    for (let s = -span; s <= span; s += 4) { off = Math.max(-2.5, Math.min(2.5, off + sr.range(-1.2, 1.2))); line.push(add(add(C, mul(N, d + off)), mul(T, s))); }
+    for (let s = -span; s <= span; s += 4) { off = Math.max(-2.5, Math.min(2.5, off + sr.range(-1.2, 1.2))); line.push(add(add(C, mul(N, d + off + bends(s))), mul(T, s))); }
     const far = line.map((p) => add(p, mul(N, span))).reverse();
     water = biggest(intersect([[...line, ...far]], [[[0, 0], [W, 0], [W, H], [0, H]]]));
   } else {

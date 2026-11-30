@@ -13,6 +13,7 @@ import { wornPaths } from "../paths.mjs";
 import { applyState } from "../states.mjs";
 import { edgeSpan } from "../terrain.mjs";
 import { distanceToPath, pointInPolygon } from "../../geom.mjs";
+import { marginFor } from "../../dressing.mjs";
 
 const isPoint = (p) => Array.isArray(p) && p.length === 2 && p.every(Number.isFinite);
 
@@ -102,6 +103,9 @@ export function finishLayout(ctx) {
     notes,
     ...(play ? { play: { open: play.open, share: play.share, areas: play.areas, large: play.large } } : {}),
   };
+  // (a dressed settlement map whose every corner is built over: its dressing in a margin of whole squares below it)
+  const margin = marginFor(layout);
+  if (margin) layout.margin = { squares: margin };
   progress(1, "Done");
   return layout;
 }

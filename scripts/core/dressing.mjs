@@ -1,12 +1,14 @@
 /**
  * Where a dressed map's pieces go: the compass rose, the scale bar and the cartouche with the map's name, each in one
- * of the emptiest corners; on an overland map with places, a key (the symbols the map uses, with the scale bar at its
- * foot and the compass beside it) in the emptiest corner and the cartouche in the next. The painter draws them from
- * here and an overland map's labels keep off them, so the two always agree. Pure. All sizes in squares (map units).
+ * of the emptiest corners (on a settlement map whose corners are all built over, in a paper margin below the map); on
+ * an overland map with places, a key (the symbols the map uses, with the scale bar at its foot and the compass beside
+ * it) in the emptiest corner and the cartouche in the next. The painter draws them from here and an overland map's
+ * labels keep off them, so the two always agree. Pure. All sizes in squares (map units).
  */
 import { SECRET_SITES } from "./land/sites.mjs";
 import { INSTITUTIONS, useLabel } from "./uses.mjs";
 import { titleCase } from "./titles.mjs";
+import { OUTPUT_LIMITS } from "./plan.mjs";
 
 /** What a key can list, in its order: places, then roads, then crossings; only those the map has are shown. */
 export const KEY_ENTRIES = [
@@ -126,19 +128,53 @@ function keyFor(L, miles, withCovers = true) {
 }
 
 /**
- * The map's corners for its dressing, emptiest first (fewest buildings, roads and water there): the compass rose takes
- * the first, the scale bar the second and the cartouche with the map's name the third. unit: the dressing's own scale,
- * a hundredth of the map's shorter side; cw, ch: a corner's size.
+ * The map's corners for its dressing, emptiest first (fewest buildings and roads there; water and open ground take it
+ * well): the compass rose takes the first, the scale bar the second and the cartouche with the map's name the third.
+ * unit: the dressing's own scale, a hundredth of the map's shorter side; cw, ch: a corner's size.
  */
 export function cornersOf(L) {
   const [mw, mh] = L.size?.squares ?? [0, 0];
   const unit = Math.min(mw, mh) / 100;
   const cw = mw * 0.24, ch = mh * 0.24;
-  const busy = (cx, cy, w, h) => (L.items ?? []).filter((i) => (i.kind === "building" || i.kind === "way" || i.kind === "water") && [[i.cx ?? i.x ?? i.path?.[0]?.[0], i.cy ?? i.y ?? i.path?.[0]?.[1]]].some(([x, y]) => x > cx && x < cx + w && y > cy && y < cy + h)).length;
+  const busy = (cx, cy, w, h) => (L.items ?? []).filter((i) => (i.kind === "building" || i.kind === "way") && [[i.cx ?? i.x ?? i.path?.[0]?.[0], i.cy ?? i.y ?? i.path?.[0]?.[1]]].some(([x, y]) => x > cx && x < cx + w && y > cy && y < cy + h)).length;
   // (an overland map's corners by how much land is in each: the dressing goes on the sea where it can)
   const byLand = Array.isArray(L.cornerLand) ? { nw: L.cornerLand[0], ne: L.cornerLand[1], sw: L.cornerLand[2], se: L.cornerLand[3] } : null;
   const corners = [["nw", 0, 0], ["ne", mw - cw, 0], ["sw", 0, mh - ch], ["se", mw - cw, mh - ch]].map(([k, cx, cy]) => ({ k, cx, cy, n: byLand ? byLand[k] : busy(cx, cy, cw, ch) })).sort((a, b) => a.n - b.n);
   return { unit, cw, ch, corners };
+}
+
+/** A dressed settlement map's margin, when its dressing would cover buildings: a band of whole squares below the map, as
+ * a share of its shorter side, at least and at most so many squares. */
+export const DRESS_MARGIN = { share: 0.1, least: 6, most: 12 };
+
+/**
+ * Whether a dressed settlement map wants a margin for its dressing, and how deep: the squares of the band below it, or 0
+ * when its compass rose and scale bar, in the emptiest corners, cover no building (and for maps that aren't dressed,
+ * overland and battle maps, styles that paint no dressing, a map less than four margins wide, and one whose image
+ * would pass OUTPUT_LIMITS.maxSide with it). L: a layout without its margin.
+ */
+export function marginFor(L) {
+  if (!L?.dressing || L.overland || L.kind === "battle" || L.kind === "region" || !KEY_STYLES.has(L.style ?? "illustrated")) return 0;
+  const [mw, mh] = L.size?.squares ?? [0, 0];
+  if (!(mw > 0 && mh > 0)) return 0;
+  const k = compassOf(L), s = scaleBarOf(L);
+  const half = Math.max(s.len / 2 + s.unit * 2, 22 * s.unit * 0.75 * 0.5 + s.unit);
+  const boxes = [[k.x - k.R * 1.05, k.y - k.R * 1.43, k.x + k.R * 1.05, k.y + k.R * 1.05], [s.x - half, s.y - s.unit * 3.6, s.x + half, s.y + s.h + s.unit * 2.1]];
+  const covers = (L.items ?? []).some((i) => i.kind === "building" && Number.isFinite(i.cx) && boxes.some((b) => i.cx > b[0] && i.cx < b[2] && i.cy > b[1] && i.cy < b[3]));
+  if (!covers) return 0;
+  const m = Math.max(DRESS_MARGIN.least, Math.min(DRESS_MARGIN.most, Math.round(Math.min(mw, mh) * DRESS_MARGIN.share)));
+  // (none on a map too narrow to hold the compass, the cartouche and the scale bar side by side, nor where the image
+  // would grow past the most pixels a side it can be saved at)
+  const pp = L.pxPerSquare > 0 ? L.pxPerSquare : 0, room = pp ? Math.floor(OUTPUT_LIMITS.maxSide / pp) - mh : Infinity;
+  return mw < m * 4 || room < DRESS_MARGIN.least ? 0 : Math.min(m, room);
+}
+
+/** A layout's dressing margin as a box: { x0, x1, y, h, unit } (squares; y its top, the map's foot), or null without one. */
+export function marginBand(L) {
+  const m = L?.margin?.squares;
+  if (!(m > 0)) return null;
+  const [mw, mh] = L.size?.squares ?? [0, 0];
+  return { x0: 0, x1: mw, y: mh, h: m, unit: Math.min(mw, mh) / 100 };
 }
 
 /** The compass rose: its middle and radius (its N stands above it, about 0.42 radius high). */
@@ -146,6 +182,8 @@ export function compassOf(L) {
   const key = keyOf(L);
   if (key) return key.compass;
   const [mw, mh] = L.size?.squares ?? [0, 0];
+  const band = marginBand(L);
+  if (band) return { x: band.x0 + band.h * 0.9, y: band.y + band.h * 0.52, R: band.h * 0.3, unit: band.unit, inMargin: true };
   const { unit, cw, ch, corners } = cornersOf(L);
   const c = corners[0], sx = c.cx + cw / 2, sy = c.cy + ch / 2;
   // (drawn in a little toward the middle, so its N clears the frame)
@@ -165,6 +203,13 @@ export function scaleBarOf(L, { miles = false } = {}) {
   const { unit, cw, ch, corners } = cornersOf(L);
   const c = corners[1];
   const per = miles ? ft / 5280 : ft;
+  const band = marginBand(L);
+  if (band) {
+    // (in the margin, at its right: the biggest round length up to a fifth of the map)
+    const want = (mw * per) / 5, mag = 10 ** Math.floor(Math.log10(want)), nice = [10, 5, 2.5, 2, 1].map((m) => m * mag).find((v) => v <= want) ?? mag;
+    const len = nice / per, x = band.x1 - len / 2 - band.unit * 3;
+    return { x, y: band.y + band.h * 0.42, left: x - len / 2, len, h: band.unit * 0.9, nice, per, unit: band.unit, inMargin: true };
+  }
   // (the biggest round length up to a fifth of the map that fits its corner)
   const want = Math.min((mw * per) / 5, (cw - unit * 5) * per), mag = 10 ** Math.floor(Math.log10(want)), nice = [10, 5, 2.5, 2, 1].map((m) => m * mag).find((v) => v <= want) ?? mag;
   const len = nice / per, h = unit * 0.9;
@@ -215,6 +260,16 @@ export function dressingBoxes(L, { miles = false, measure = null, pad = 0 } = {}
 export function titleBoxOf(L, measure) {
   const name = L.title;
   if (!L.dressing || !name || !(L.size?.squares?.[0] > 0)) return null;
+  const band = marginBand(L);
+  if (band) {
+    // (in the margin, between the compass and the scale bar, its letters smaller to fit between them)
+    const u = band.unit, arms = u * 4.2, room = Math.max(u * 10, scaleBarOf(L).left - u * 6 - (band.x0 + band.h * 1.5));
+    let font = Math.min(u * 3.2, band.h * 0.3);
+    const fit = Math.max(0.3, (room - u * 6 - arms) / Math.max(1e-6, measure(name, font)));
+    if (fit < 1) font *= fit;
+    const w = measure(name, font) + u * 6 + arms, h = Math.min(u * 6, band.h * 0.8), x = band.x0 + band.h * 1.5 + (room - w) / 2;
+    return { x, y: band.y + (band.h - h) / 2, w, h, font, unit: u, arms: { x: u * 1.7, y: u * 1.1, w: u * 3.1, h: Math.min(u * 3.8, h - u * 2.2) }, text: { x: arms + (w - arms) / 2 }, inMargin: true };
+  }
   const { unit, cw, ch, corners } = cornersOf(L);
   // (the third emptiest corner; with a key, which holds the compass and the scale bar together, the emptiest it left)
   const key = keyOf(L);

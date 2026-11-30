@@ -291,7 +291,7 @@ export const TYPES = {
       margin: num(null, { unit: "ft", min: 0, max: 400, only: ["fields"] }), // a fields area's: the grass kept between it and the districts (75 to 200 ft, wandering, if left out): a village's crofts come up to its houses
       coverage: num(null, { min: 0, max: 1, only: ["fields"] }), // a fields area's: the share of its fields that are cultivated (0.65 if left out); the rest is grass
       grazed: { ...bool(false), only: ["fields"] }, // a fields area's: every enclosed field kept as pasture (grazing land walled in), none plowed or sown
-      form: { ...oneOf(["ell", "row", "court", "pair"], null), only: ["farmstead"], fallback: "house and barn at a right angle" }, // a farmstead's: house and barn at a right angle, end to end, around a yard, or facing across it
+      form: { ...oneOf(["ell", "row", "court", "pair", "long", "spread"], null), only: ["farmstead"], fallback: "house and barn at a right angle" }, // a farmstead's: house and barn at a right angle, end to end, around a yard, facing across it, a longhouse and its shed, or spread about the yard
     },
   },
   wall: {

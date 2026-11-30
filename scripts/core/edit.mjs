@@ -217,7 +217,7 @@ export const FIELD_TEXT = {
   "area.margin": { label: "Margin", help: "The grass it keeps between itself and the houses, in feet", auto: "75 to 200" },
   "area.coverage": { label: "Cultivated", help: "The share of its fields that are farmed; the rest is grass (0 to 1)", auto: "0.65" },
   "area.grazed": { label: "Grazed", help: "Every enclosed field kept as pasture, none plowed or sown" },
-  "area.form": { label: "Farmstead form", names: { ell: "house and barn at a right angle", row: "house and byre end to end", court: "around a yard", pair: "facing across a yard" }, help: "How its house and barns stand", auto: "house and barn at a right angle" },
+  "area.form": { label: "Farmstead form", names: { ell: "house and barn at a right angle", row: "house and byre end to end", court: "around a yard", pair: "facing across a yard", long: "a longhouse and its shed", spread: "spread about the yard" }, help: "How its house and barns stand", auto: "house and barn at a right angle" },
 
   "height.height": { label: "Height", help: "In feet: how far its ground stands above the ground around it (below zero, a hollow). A token's elevation follows it on the scene" },
   "height.edge": { label: "Edge", names: { cliff: "a cliff", bank: "a steep bank", slope: "a walkable slope" }, help: "How its edge comes down. A cliff stops walkers (they climb, leap or fly); a bank or slope slows them", auto: "a bank for 5 ft or less, else a cliff" },

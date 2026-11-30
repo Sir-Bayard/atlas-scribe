@@ -1,5 +1,5 @@
 // One step of making a city's plan from Quick Start's choices (quick-city.mjs, cityPlan): ctx holds what the steps share.
-import { PAVINGS, squareShape } from "../squares.mjs";
+import { PAVINGS, squareShape, softRound, waysFrom } from "../squares.mjs";
 import { area, centroid, difference, intersect, offset, union } from "../lots/poly.mjs";
 import { assignCharacters, biggest, densify, distToSeg, norm, outline, pt, r1, tidyRing } from "../quick-city.mjs";
 import { pathTouchesPolygon, polygonCrossesItself, shapeToPolygon } from "../geom.mjs";
@@ -17,10 +17,10 @@ export function cityDistricts(ctx) {
   const sr = rng(seed, "quick", "city-square");
   const spin = sr.next() * Math.PI, main = roads.find((rd) => rd.angle !== undefined && Math.hypot(rd.path[0][0] - C[0], rd.path[0][1] - C[1]) < 0.1); // (a rectangle lies along a main road that comes in to it, the way it comes in)
   const out = main ? main.path.find((p) => Math.hypot(p[0] - C[0], p[1] - C[1]) > 2) : null;
-  const sh = squareShape({ r: sr.fork("shape"), C, angle: out ? Math.atan2(out[1] - C[1], out[0] - C[0]) : main ? main.angle : spin, rad: S.square, kinds: ["circle", "rect", "irregular"] });
+  const sh = squareShape({ r: sr.fork("shape"), C, angle: out ? Math.atan2(out[1] - C[1], out[0] - C[0]) : main ? main.angle : spin, rad: S.square, kinds: ["circle", "rect", "irregular"], arms: waysFrom(roads.filter((rd) => Array.isArray(rd.path)).map((rd) => rd.path), C) });
   // (a cathedral or palace at the center stands beside a paved square, as a market square does)
   const square = choices.center === "green"
-    ? { id: "square", type: "square", shape: { circle: [r1(C[0]), r1(C[1]), S.square] }, surface: "grass", name: "The Green" }
+    ? { id: "square", type: "square", shape: softRound({ r: sr.fork("green"), C, rad: S.square, angle: spin }), surface: "grass", name: "The Green" }
     : { id: "square", type: "square", shape: sh.shape, surface: sr.pick(PAVINGS), market: true, name: "The Market Square" };
   if (choices.center !== "none") features.push(square);
 

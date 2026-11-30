@@ -9,6 +9,7 @@
  * The map is painted a tile at a time; every pattern and noise is anchored to the map, so tiles meet without seams.
  * Squares throughout.
  */
+import { pondEdge } from "../../core/squares.mjs";
 import { paintRelief } from "../relief.mjs";
 import { paintRiverbed } from "../riverbed.mjs";
 import { fallbackColor } from "../../core/roles.mjs";
@@ -3081,8 +3082,10 @@ function fountainsPass(brush) {
     if (!meets([b.at[0], b.at[1], b.at[0], b.at[1]], b.radius + 1)) continue;
     const disc = (r) => (k) => { k.beginPath(); k.arc(X(b.at[0]), Y(b.at[1]), r * pp, 0, 2 * Math.PI); k.fill(); };
     if (b.rim === false) {
-      soft(disc(b.radius + 0.3), tex(`surface.dirt.${s}`), { blur: 0.3, alpha: 0.7, box: [b.at[0] - b.radius - 1, b.at[1] - b.radius - 1, b.at[0] + b.radius + 1, b.at[1] + b.radius + 1] });
-      soft(disc(b.radius), water, { blur: 0.12, box: [b.at[0] - b.radius - 1, b.at[1] - b.radius - 1, b.at[0] + b.radius + 1, b.at[1] + b.radius + 1] });
+      // (a pond: its own soft outline, never a perfect circle, a muddy margin about it)
+      const edge = pondEdge(b), margin = pondEdge({ at: b.at, radius: b.radius + 0.3 }), box = [b.at[0] - b.radius - 1, b.at[1] - b.radius - 1, b.at[0] + b.radius + 1, b.at[1] + b.radius + 1];
+      soft((k) => { poly(k, margin); k.fill(); }, tex(`surface.dirt.${s}`), { blur: 0.3, alpha: 0.7, box });
+      soft((k) => { poly(k, edge); k.fill(); }, water, { blur: 0.12, box });
     } else {
       fill(disc(b.radius + 0.3), tex("stone.curb"));
       fill(disc(b.radius), water);

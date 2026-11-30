@@ -1,5 +1,6 @@
 // One step of making a city's plan from Quick Start's choices (quick-city.mjs, cityPlan): ctx holds what the steps share.
-import { TAU, add, biggest, dirOf, feetOf, grown, inside, mul, outline, pt, riverForm } from "../quick-city.mjs";
+import { TAU, add, biggest, dirOf, feetOf, grown, inside, mul, outline, pt, riverForm, toEdge } from "../quick-city.mjs";
+import { shoreBends } from "../shore-bends.mjs";
 import { area, bands, difference, intersect } from "../lots/poly.mjs";
 import { rng } from "../rng.mjs";
 
@@ -26,9 +27,12 @@ export function cityWater(ctx) {
       const d = R * cr.range(0.5, 0.72) + extra, U = dirOf(ctx.seaward), V = [-U[1], U[0]];
       const mid = add(C, mul(U, d));
       const span = Math.hypot(W, H);
+      // (its bays and headlands from a stream of their own: never in toward the city near it, never off the map; milder
+      // where a river meets the sea, whose course is laid to the coast)
+      const bends = shoreBends(cr.fork("bends"), { scale: water === "estuary" ? R * 0.5 : R, keep: Math.max(R, longR || 0) * 1.1, out: Math.max(0, toEdge(mid, U, W, H) - R * 0.25) });
       const line = [];
       let off = 0;
-      for (let s = -span; s <= span; s += 6) { off = Math.max(-3, Math.min(3, off + cr.range(-1.5, 1.5))); line.push(add(add(mid, mul(V, s)), mul(U, off))); }
+      for (let s = -span; s <= span; s += 6) { off = Math.max(-3, Math.min(3, off + cr.range(-1.5, 1.5))); line.push(add(add(mid, mul(V, s)), mul(U, off + bends(s)))); }
       const far = line.map((p) => add(p, mul(U, span))).reverse();
       const clip = intersect([[...line, ...far]], [[[0, 0], [W, 0], [W, H], [0, H]]]);
       const big = clip.reduce((a, b) => (!a || area(b) > area(a) ? b : a), null);

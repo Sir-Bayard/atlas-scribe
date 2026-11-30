@@ -15,8 +15,14 @@ const MAX_CHARACTER = 60000; // a sparse, open or dense wood's ceiling, however 
 const inside = (pts, poly) => pts.every((p) => pointInPolygon(p, poly));
 
 /** The ways a farmstead's buildings stand (the first when the plan doesn't say), and how often Quick Start picks each. */
-export const FARM_FORMS = ["ell", "row", "court", "pair"];
-const FORM_ODDS = [0.4, 0.2, 0.2, 0.2];
+export const FARM_FORMS = ["ell", "row", "court", "pair", "long", "spread"];
+const FORM_ODDS = [0.25, 0.15, 0.15, 0.15, 0.15, 0.15];
+/** The range of a Quick Start farmyard's width and depth, in squares at 25 ft a square. */
+export const FARM_YARD = { wide: [4.0, 5.0], deep: [3.8, 4.8] };
+/** The yard a farmstead's forms are laid out for, in 25 ft squares (a smaller one has them drawn smaller to fit, to a
+ * share of their size at least: a yard smaller still is too small for some of them), and how much bigger or smaller
+ * than that each building of a farmstead given a form is drawn. */
+const FARM_FIT = 4.6, FARM_GROW = [0.88, 1.06], FARM_LEAST = 0.6;
 /** A form by those odds, from a draw (0 to 1). */
 export const farmForm = (roll) => FARM_FORMS[FORM_ODDS.findIndex((_, k) => roll < FORM_ODDS.slice(0, k + 1).reduce((a, b) => a + b, 0))] ?? "ell";
 
@@ -24,9 +30,11 @@ export const farmForm = (roll) => FARM_FORMS[FORM_ODDS.findIndex((_, k) => roll 
  * A farmstead: its yard (the area's shape, turned by rot) and its buildings by its form (area.form, else ell):
  * ell, a house near the yard's top left and a barn across from it at a right angle; row, a house and a byre end to
  * end along the top; court, a house along the top with a barn and a byre down the sides; pair, a house and a barn
- * facing each other across the yard. Now and then a haystack, a cart, a well or a trough in the yard. Each piece is
- * placed only if it fits the yard and keeps clear of what's already there. ftPerSquare. Returns notes for anything
- * left out.
+ * facing each other across the yard; long, a longhouse (house and byre under one roof) along the top with a shed in a
+ * corner; spread, a house, a barn down the far side and a shed below the house, each a little askew. A farmstead
+ * given a form is mirrored half the time and its buildings sized a little up or down, so no two read as twins. Now
+ * and then a haystack, a cart, a well or a trough in the yard. Each piece is placed only if it fits the yard and
+ * keeps clear of what's already there. ftPerSquare. Returns notes for anything left out.
  */
 export function fillFarmstead({ area, r, free, addBuilding, items, ftPerSquare = 25 }) {
   const notes = [];
@@ -44,33 +52,57 @@ export function fillFarmstead({ area, r, free, addBuilding, items, ftPerSquare =
   const form = FARM_FORMS.includes(area.form) ? area.form : "ell";
   // (sizes and places in 25 ft squares, scaled to the map's: u squares a 25 ft square)
   const u = 25 / (ftPerSquare || 25);
-  const hx = x0 + 1.6 * u, hy = y0 + 1.2 * u, xm = (x0 + x1) / 2;
-  const house = (at, len = 2.4, dep = 1.3) => ({ id: `${area.id}/house`, at, len: len * u, dep: dep * u, rot, roof: houseRoof, chimney: undefined, r: r.fork("house") });
-  const barn = (at, len, dep, turn) => ({ id: `${area.id}/barn`, at, len: len * u, dep: dep * u, rot: rot + turn, roof: "wood-shingle", chimney: false, r: r.fork("barn") });
-  const byre = (at, len, dep, turn) => ({ id: `${area.id}/byre`, at, len: len * u, dep: dep * u, rot: rot + turn, roof: fr.pick(["thatch", "wood-shingle", houseRoof]), chimney: false, r: r.fork("byre") });
-  // (each well in its yard, the clear circle the layout tests about it too)
-  const parts = form === "row" ? [house([x0 + 1.15 * u, y0 + 1.0 * u], 1.95, 1.2), byre([x0 + 3.5 * u, y0 + 1.0 * u], 1.8, 1.15, 0)]
-    : form === "court" ? [house([xm, y0 + 1.2 * u], 2.4, 1.2), barn([x0 + 0.9 * u, y0 + 3.2 * u], 1.7, 1.0, 90), byre([x1 - 0.9 * u, y0 + 3.2 * u], 1.6, 0.95, 90)]
-    : form === "pair" ? [house([xm - 0.3 * u, y0 + 1.2 * u]), barn([xm + 0.3 * u, y1 - 1.25 * u], 2.3, 1.3, 0)]
-    : [house([hx, hy]), barn([hx + 1.6 * u, hy + 2.0 * u], 2.0, 1.4, 90)];
+  // (a yard smaller than a Quick Start one at its biggest drawn smaller to fit, its places and buildings alike, down to
+  // FARM_LEAST: ux and uy along and across it, fit for the buildings; a bigger one keeps its buildings' sizes)
+  const share = (v) => Math.max(FARM_LEAST, Math.min(1, v / (FARM_FIT * u)));
+  const fit = Math.min(share(x1 - x0), share(y1 - y0)), ux = u * share(x1 - x0), uy = u * share(y1 - y0);
+  const hx = x0 + 1.6 * ux, hy = y0 + 1.2 * uy, xm = (x0 + x1) / 2;
+  // (a farmstead given a form: mirrored half the time, each building a little bigger or smaller, from streams of their own;
+  // its sizes and the byre's roof drawn once, so the two ways round are the same buildings)
+  const vr = r.fork("variety"), wantFlip = !!area.form && vr.chance(0.5), ks = [0, 1, 2].map(() => fit * (area.form ? vr.range(...FARM_GROW) : 1));
+  const byreRoof = form === "row" || form === "court" ? fr.pick(["thatch", "wood-shingle", houseRoof]) : null;
+  const laid = (flip) => {
+    const mirror = (at) => (flip ? [x0 + x1 - at[0], at[1]] : at), skew = (t) => (flip ? -t : t);
+    let n = 0;
+    const part = (key, at, len, dep, turn, roof, chimney, k) => ({ id: `${area.id}/${key}`, at: mirror(at), len: len * u * k, dep: dep * u * k, rot: rot + skew(turn), roof, chimney, r: r.fork(key) });
+    const house = (at, len = 2.4, dep = 1.3, turn = 0) => part("house", at, len, dep, turn, houseRoof, undefined, ks[n++]);
+    const barn = (at, len, dep, turn) => part("barn", at, len, dep, turn, "wood-shingle", false, ks[n++]);
+    const byre = (at, len, dep, turn) => part("byre", at, len, dep, turn, byreRoof, false, ks[n++]);
+    const shed = (at, len, dep, turn) => part("shed", at, len, dep, turn, "wood-shingle", false, fit);
+    const parts = form === "row" ? [house([x0 + 1.15 * ux, y0 + 1.0 * uy], 1.95, 1.2), byre([x0 + 3.5 * ux, y0 + 1.0 * uy], 1.8, 1.15, 0)]
+      : form === "court" ? [house([xm, y0 + 1.2 * uy], 2.4, 1.2), barn([x0 + 0.9 * ux, y0 + 3.2 * uy], 1.7, 1.0, 90), byre([x1 - 0.9 * ux, y0 + 3.2 * uy], 1.6, 0.95, 90)]
+      : form === "pair" ? [house([xm - 0.3 * ux, y0 + 1.2 * uy]), barn([xm + 0.3 * ux, y1 - 1.25 * uy], 2.3, 1.3, 0)]
+      : form === "long" ? [house([x0 + 2.0 * ux, y0 + 1.0 * uy], 3.4, 1.15), shed([x1 - 0.8 * ux, y1 - 0.8 * uy], 0.9, 0.8, 0)]
+      : form === "spread" ? [house([x0 + 1.4 * ux, y0 + 1.1 * uy], 2.1, 1.2, 6), barn([x1 - 0.95 * ux, (y0 + y1) / 2 + 0.3 * uy], 2.2, 1.2, 84), shed([x0 + 1.0 * ux, y1 - 0.85 * uy], 1.0, 0.8, -8)]
+      : [house([hx, hy]), barn([hx + 1.6 * ux, hy + 2.0 * uy], 2.0, 1.4, 90)];
+    return parts.map((b) => {
+      const [cx, cy] = rot ? rotateAbout(b.at, c, rot) : b.at;
+      const shape = { rect: [cx - b.len / 2, cy - b.dep / 2, cx + b.len / 2, cy + b.dep / 2] };
+      return { ...b, cx, cy, shape, inYard: inside(shapeToPolygon(shape, b.rot), yard) };
+    });
+  };
+  // (mirrored the other way when that way every building fits and the way drawn doesn't: a road or something else laid
+  // across the yard can take one side of it)
+  const fits = (list) => list.every((b) => b.inYard && free(b.cx, b.cy, Math.max(b.len, b.dep) * 0.5, b.dep / 2));
+  let flip = wantFlip, parts = laid(flip);
+  if (area.form && !fits(parts)) { const other = laid(!flip); if (fits(other)) { flip = !flip; parts = other; } }
+  const mirror = (at) => (flip ? [x0 + x1 - at[0], at[1]] : at);
   for (const b of parts) {
-    const [cx, cy] = rot ? rotateAbout(b.at, c, rot) : b.at;
-    const shape = { rect: [cx - b.len / 2, cy - b.dep / 2, cx + b.len / 2, cy + b.dep / 2] };
-    const foot = shapeToPolygon(shape, b.rot);
-    if (!inside(foot, yard)) {
+    if (!b.inYard) {
       notes.push({ level: "warning", id: area.id, message: `"${area.id}": the yard is too small for its ${b.id.split("/")[1]}, so it's left out.` });
       continue;
     }
-    if (!free(cx, cy, Math.max(b.len, b.dep) * 0.5, b.dep / 2)) {
+    if (!free(b.cx, b.cy, Math.max(b.len, b.dep) * 0.5, b.dep / 2)) {
       // (at block level a farmstead's buildings are specks a few feet across on the map: one that won't fit goes unsaid)
       if (u < 1) continue;
       notes.push({ level: "warning", id: area.id, message: `"${area.id}": its ${b.id.split("/")[1]} would sit on something already there, so it's left out.` });
       continue;
     }
-    addBuilding({ shape, rot: b.rot, roof: b.roof, height: 20, ...(b.chimney === false ? { chimney: false } : {}) }, b.id, b.r);
+    addBuilding({ shape: b.shape, rot: b.rot, roof: b.roof, height: 20, ...(b.chimney === false ? { chimney: false } : {}) }, b.id, b.r);
   }
   // Something in the yard, now and then, where it's clear (a farmstead given a form: one without keeps a bare yard)
-  const yr = r.fork("yard"), what = yr.pick(["hay", "hay", "cart", "well", "trough", null]), spot = form === "court" ? [xm, y0 + 3.2 * u] : form === "pair" ? [xm + 1.3 * u, (y0 + y1) / 2 + 0.1 * u] : form === "row" ? [xm, y0 + 3.1 * u] : [x0 + 1.0 * u, y1 - 1.0 * u];
+  const yr = r.fork("yard"), what = yr.pick(["hay", "hay", "cart", "well", "trough", null]);
+  const spot = mirror(form === "court" ? [xm, y0 + 3.2 * uy] : form === "pair" ? [xm + 1.3 * ux, (y0 + y1) / 2 + 0.1 * uy] : form === "row" || form === "long" ? [xm, y0 + 3.1 * uy] : form === "spread" ? [xm - 0.2 * ux, (y0 + y1) / 2 + 0.4 * uy] : [x0 + 1.0 * ux, y1 - 1.0 * uy]);
   const turn = Math.round(yr.range(0, 360)), variant = yr.int(8);
   if (what && area.form) {
     const [px, py] = rot ? rotateAbout(spot, c, rot) : spot;

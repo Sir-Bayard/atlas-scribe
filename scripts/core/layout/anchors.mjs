@@ -1,8 +1,11 @@
 /**
  * A district's anchor: the landmark its character is known by, placed before its streets on its own square or
  * forecourt, drawn larger than life with open ground around it; the square steers the district's streets toward it. A
- * temple quarter's cathedral, the nobles' palace, the market square and hall, a guildhall, the docks' customs house,
- * the garrison's keep, the poor quarter's shrine and well. Where it stands depends only on the district's shape,
+ * temple quarter's cathedral, the nobles' palace, the market square and hall (or an open market about its cross), a
+ * guildhall (around a court open to its square, a long hall with a belfry, or a closed quadrangle), the docks' customs
+ * house (or its warehouse rows), the garrison's keep (or a towered fort, or barracks around a drill yard behind a
+ * gatehouse), the poor quarter's shrine and well. A city's districts of one kind take their forms in turn, so the same
+ * landmark seldom stands twice side by side. Where it stands depends only on the district's shape,
  * roads and its Centerpiece place (or one picked from the plan's seed and its id), never its own seed, so a reroll
  * doesn't move it: in the middle, off to one side or at the district's edge, often on a main road. Squares; pure.
  */
@@ -35,6 +38,22 @@ export const BLOCKS = {
   garrison: { w: 160, h: 150 },
   poor: { w: 60, h: 50 },
 };
+
+/** The forms an anchor of each kind can take, in the order a city's districts of that kind take them. */
+export const ANCHOR_FORMS = { market: ["hall", "cross"], merchants: ["court", "belfry", "quad"], crafts: ["court", "belfry", "quad"], docks: ["customs", "rows"], garrison: ["keep", "fort", "barracks"] };
+
+/**
+ * A district's anchor's form: its kind's forms taken in turn by the number its id ends with (ward-3, ward-4 and so on),
+ * from a start the plan's seed picks for each kind; an id without a number, by the id itself. Pure.
+ */
+export function anchorForm(district, kind, seed = 1) {
+  const forms = ANCHOR_FORMS[kind];
+  if (!forms) return null;
+  const id = String(district?.id ?? ""), n = /(\d+)$/.exec(id);
+  const start = rng(seed, kind, "anchor-form").int(forms.length);
+  const k = n ? Number(n[1]) : rng(seed, id, "anchor-form").int(forms.length);
+  return forms[(start + k) % forms.length];
+}
 
 const rectAt = ([x, y], w, h, rot) => {
   const c = Math.cos(rot * DEG), s = Math.sin(rot * DEG);
@@ -150,7 +169,7 @@ export function anchorFor({ district, poly, roads = [], water = [], blocked = []
       }
       if (Math.sin(rt * DEG) * to[0] - Math.cos(rt * DEG) * to[1] < 0) face = rt + 180;
     }
-    return { at: pick.at, rot: face, w, h, kind, scale: scale * shrink, place };
+    return { at: pick.at, rot: face, w, h, kind, form: anchorForm(district, kind, seed), scale: scale * shrink, place };
   }
   return null;
 }
@@ -294,12 +313,20 @@ export function layAnchor(a, r, ftPerSquare, { apart = 0 } = {}) {
       break;
     }
     case "market": {
-      // The whole block is the market square; a long open hall in it, a fountain and a cross
+      // The whole block is the market square: a long open hall in it, a fountain, a statue and a well; or (cross) an
+      // open market about its cross, a small weigh house at one side and a pump at the other, stalls all around
       plaza(-H / 2, H / 2);
-      out.buildings.push({ key: "hall", spec: spec(0, H * 0.12, sq(90), sq(32), { roof: "tile-red", roofStyle: "hip", height: 34, use: "market-hall" }) });
-      fountain(-W * 0.3, -H * 0.2, 28);
-      { const [x, y] = P(W * 0.3, -H * 0.2); out.props.push({ class: "statue", x, y, rot: a.rot, size: 10 * a.scale }); }
-      { const [x, y] = P(-W * 0.3, H * 0.3); out.props.push({ class: "well", x, y, rot: a.rot, size: 8 * a.scale }); }
+      const open = a.form === "cross";
+      const hall = open ? { u: W / 2 - sq(26), v: H / 2 - sq(22), w: sq(36), h: sq(28) } : { u: 0, v: H * 0.12, w: sq(90), h: sq(32) };
+      out.buildings.push({ key: "hall", spec: spec(hall.u, hall.v, hall.w, hall.h, { roof: open ? "slate" : "tile-red", roofStyle: open ? "pyramid" : "hip", height: open ? 30 : 34, use: "market-hall" }) });
+      if (open) {
+        { const [x, y] = P(0, -H * 0.04); out.props.push({ class: "cross", x, y, rot: a.rot, size: 14 * a.scale }); }
+        { const [x, y] = P(-W * 0.36, H * 0.28); out.props.push({ class: "well", x, y, rot: a.rot, size: 8 * a.scale }); }
+      } else {
+        fountain(-W * 0.3, -H * 0.2, 28);
+        { const [x, y] = P(W * 0.3, -H * 0.2); out.props.push({ class: "statue", x, y, rot: a.rot, size: 10 * a.scale }); }
+        { const [x, y] = P(-W * 0.3, H * 0.3); out.props.push({ class: "well", x, y, rot: a.rot, size: 8 * a.scale }); }
+      }
       // Stalls in rows across the square, clear of the hall, fountain, statue and well (their own stream)
       {
         const local = (p) => { const dx = p[0] - a.at[0], dy = p[1] - a.at[1]; return [dx * ux + dy * uy, dx * nx + dy * ny]; };
@@ -307,7 +334,7 @@ export function layAnchor(a, r, ftPerSquare, { apart = 0 } = {}) {
         const inside = (p) => { const [u, v] = local(p); return Math.abs(u) < W / 2 - 0.3 && Math.abs(v) < H / 2 - 0.3; };
         const clear = (p) => {
           const [u, v] = local(p);
-          if (Math.abs(u) < sq(90) / 2 + 0.45 && Math.abs(v - H * 0.12) < sq(32) / 2 + 0.45) return false;
+          if (Math.abs(u - hall.u) < hall.w / 2 + 0.45 && Math.abs(v - hall.v) < hall.h / 2 + 0.45) return false;
           return marks.every(([x, y, m]) => Math.hypot(p[0] - x, p[1] - y) > m);
         };
         for (const x of marketStalls({ at: a.at, angle: a.rot, reach: Math.hypot(W, H) / 2, inside, clear, r: r.fork("stalls"), sq: ftPerSquare })) out.props.push(x);
@@ -317,35 +344,96 @@ export function layAnchor(a, r, ftPerSquare, { apart = 0 } = {}) {
     }
     case "merchants":
     case "crafts": {
-      // A guildhall around its court, on a paved square (merchants) or behind an open work yard (crafts)
-      const front = -H / 2 + sq(40);
-      plaza(-H / 2, front, a.kind === "crafts" ? "trodden" : "cobble");
-      if (a.kind === "merchants") fountain(0, (-H / 2 + front) / 2, 22);
-      const gw = sq(80), gd = sq(26), wl = sq(34);
-      const gv = front + sq(4) + gd / 2;
-      out.buildings.push({ key: "hall", spec: spec(0, gv, gw, gd, { roof: a.kind === "crafts" ? "tile-brown" : "tile-red", roofStyle: "gable", height: 40, use: "guildhall" }) });
-      for (const s of [-1, 1]) out.buildings.push({ key: s < 0 ? "wing1" : "wing2", spec: spec(s * (gw / 2 - gd / 2), gv + gd / 2 + wl / 2 - 0.05, wl, gd * 0.8, { roof: a.kind === "crafts" ? "tile-brown" : "tile-red", roofStyle: "gable", height: 32, use: "guildhall", join: { start: true, inset: 0.05 } }, 90) });
-      if (a.kind === "crafts") for (const [k, cls] of ["planks", "cart", "firewood", "barrel", "planks"].entries()) { const [x, y] = P((k - 2) * W * 0.18, (-H / 2 + front) / 2 + (r.next() - 0.5) * sq(10)); out.props.push({ class: cls, x, y, rot: a.rot + (r.next() - 0.5) * 40, size: null }); }
-      out.radial = { at: P(0, (-H / 2 + front) / 2), radius: Math.min(W, front + H / 2) / 2 };
+      // A guildhall on a paved square (merchants) or behind an open work yard (crafts): a hall with two wings around a
+      // court open to the square (court); a long hall with a belfry standing proud of its front (belfry); or four
+      // ranges around a closed court, a gate through the front one (quad)
+      const crafts = a.kind === "crafts", roof = crafts ? "tile-brown" : "tile-red", ground = crafts ? "trodden" : "cobble";
+      const yardProps = (v0, v1) => { if (crafts) for (const [k, cls] of ["planks", "cart", "firewood", "barrel", "planks"].entries()) { const [x, y] = P((k - 2) * W * 0.18, (v0 + v1) / 2 + (r.next() - 0.5) * Math.min(sq(10), (v1 - v0) * 0.4)); out.props.push({ class: cls, x, y, rot: a.rot + (r.next() - 0.5) * 40, size: null }); } };
+      if (a.form === "belfry") {
+        const hd = sq(26), hv = H / 2 - sq(8) - hd / 2, ts = sq(22), tv = hv - hd / 2 - ts / 2 - 0.01; // (the belfry against the hall's front)
+        plaza(-H / 2, H / 2, ground);
+        out.buildings.push({ key: "hall", spec: spec(0, hv, sq(96), hd, { roof, roofStyle: "gable", height: 40, use: "guildhall" }) });
+        out.buildings.push({ key: "belfry", spec: spec(0, tv, ts, ts, { roof: "slate", roofStyle: "pyramid", height: 96, use: "guildhall" }) });
+        if (!crafts) fountain(-W * 0.28, (-H / 2 + tv - ts / 2) / 2, 20);
+        yardProps(-H / 2 + sq(6), tv - ts / 2 - sq(4));
+        out.radial = { at: P(0, (-H / 2 + tv) / 2), radius: Math.min(W, H) / 2.4 };
+      } else if (a.form === "quad") {
+        const Q = sq(86), D = sq(76), t = sq(16), gate = sq(14), v1 = H / 2 - sq(6), v0 = v1 - D, cv = (v0 + v1) / 2;
+        plaza(-H / 2, v0, ground);
+        out.buildings.push({ key: "hall", spec: spec(0, v1 - t / 2, Q, t, { roof, roofStyle: "gable", height: 40, use: "guildhall" }) });
+        for (const s of [-1, 1]) out.buildings.push({ key: s < 0 ? "wing1" : "wing2", spec: spec(s * (Q / 2 - t / 2), cv, D - 2 * t + 0.1, t, { roof, roofStyle: "gable", height: 32, use: "guildhall", join: { start: true, end: true, inset: 0.05 } }, 90) });
+        for (const s of [-1, 1]) out.buildings.push({ key: s < 0 ? "front1" : "front2", spec: spec(s * (Q / 4 + gate / 4), v0 + t / 2, Q / 2 - gate / 2, t, { roof, roofStyle: "gable", height: 32, use: "guildhall" }) });
+        // (the court within: flagstones and a well)
+        out.surfaces.push({ class: "plaza", poly: box(0, cv, Q - 2 * t, D - 2 * t), surface: "flagstone" });
+        { const [x, y] = P(0, cv); out.props.push({ class: "well", x, y, rot: a.rot, size: 8 * a.scale }); }
+        out.surfaces.push({ class: "plaza", poly: box(0, v0 + t / 2, gate, t), surface: "flagstone" }); // (the way in through the gate)
+        yardProps(-H / 2 + sq(4), v0 - sq(4));
+        out.radial = { at: P(0, (-H / 2 + v0) / 2), radius: Math.min(W, v0 + H / 2) / 2 };
+      } else {
+        const front = -H / 2 + sq(40);
+        plaza(-H / 2, front, ground);
+        if (!crafts) fountain(0, (-H / 2 + front) / 2, 22);
+        const gw = sq(80), gd = sq(26), wl = sq(34);
+        const gv = front + sq(4) + gd / 2;
+        out.buildings.push({ key: "hall", spec: spec(0, gv, gw, gd, { roof, roofStyle: "gable", height: 40, use: "guildhall" }) });
+        for (const s of [-1, 1]) out.buildings.push({ key: s < 0 ? "wing1" : "wing2", spec: spec(s * (gw / 2 - gd / 2), gv + gd / 2 + wl / 2 - 0.05, wl, gd * 0.8, { roof, roofStyle: "gable", height: 32, use: "guildhall", join: { start: true, inset: 0.05 } }, 90) });
+        yardProps(-H / 2, front);
+        out.radial = { at: P(0, (-H / 2 + front) / 2), radius: Math.min(W, front + H / 2) / 2 };
+      }
       break;
     }
     case "docks": {
-      // A paved square with the customs house, cranes and stacked goods
+      // A paved square with the customs house, cranes and stacked goods; or (rows) a smaller customs house at one end of
+      // two warehouse rows along the back, a lane between them, the cranes before them
       plaza(-H / 2, H / 2);
-      out.buildings.push({ key: "house", spec: spec(0, H * 0.18, sq(70), sq(30), { roof: "slate", roofStyle: "hip", height: 36, use: "customs" }) });
-      for (const s of [-1, 1]) { const [x, y] = P(s * W * 0.35, -H * 0.15); out.props.push({ class: "crane", x, y, rot: a.rot + 90 * s, size: 30 * a.scale }); }
-      for (let k = 0; k < 6; k++) { const [x, y] = P((r.next() - 0.5) * W * 0.8, -H * 0.3 + r.next() * H * 0.2); out.props.push({ class: r.next() < 0.5 ? "crate" : "barrel", x, y, rot: a.rot + r.next() * 30, size: null }); }
+      if (a.form === "rows") {
+        const cw = sq(34), wd = sq(18), lane = sq(8), wl = W - cw - sq(14), wu = W / 2 - sq(4) - wl / 2, v2 = H / 2 - sq(4) - wd / 2, v1 = v2 - wd - lane;
+        out.buildings.push({ key: "house", spec: spec(-W / 2 + sq(4) + cw / 2, H / 2 - sq(4) - sq(28) / 2, cw, sq(28), { roof: "slate", roofStyle: "hip", height: 36, use: "customs" }) });
+        out.buildings.push({ key: "rows1", spec: spec(wu, v2, wl, wd, { roof: "tile-brown", roofStyle: "gable", height: 30, use: "warehouse" }) });
+        out.buildings.push({ key: "rows2", spec: spec(wu, v1, wl, wd, { roof: "tile-brown", roofStyle: "gable", height: 30, use: "warehouse" }) });
+        for (const s of [-1, 1]) { const [x, y] = P(s * W * 0.3, -H * 0.32); out.props.push({ class: "crane", x, y, rot: a.rot + 90 * s, size: 30 * a.scale }); }
+        for (let k = 0; k < 6; k++) { const [x, y] = P((r.next() - 0.5) * W * 0.8, -H * 0.42 + r.next() * H * 0.14); out.props.push({ class: r.next() < 0.5 ? "crate" : "barrel", x, y, rot: a.rot + r.next() * 30, size: null }); }
+      } else {
+        out.buildings.push({ key: "house", spec: spec(0, H * 0.18, sq(70), sq(30), { roof: "slate", roofStyle: "hip", height: 36, use: "customs" }) });
+        for (const s of [-1, 1]) { const [x, y] = P(s * W * 0.35, -H * 0.15); out.props.push({ class: "crane", x, y, rot: a.rot + 90 * s, size: 30 * a.scale }); }
+        for (let k = 0; k < 6; k++) { const [x, y] = P((r.next() - 0.5) * W * 0.8, -H * 0.3 + r.next() * H * 0.2); out.props.push({ class: r.next() < 0.5 ? "crate" : "barrel", x, y, rot: a.rot + r.next() * 30, size: null }); }
+      }
       out.radial = { at: a.at, radius: Math.min(W, H) / 2 };
       break;
     }
     case "garrison": {
-      // A keep on one side of a parade ground, walled
+      // Walled, on a trodden parade ground: a keep at the back with a round tower at each back corner (keep); a fort, a
+      // tower at each corner and two at the gate, its barracks along the back (fort); or barracks in an L around a
+      // drill yard, a gatehouse in the front wall (barracks)
       plaza(-H / 2, H / 2, "trodden");
-      const ks = sq(60);
-      out.buildings.push({ key: "keep", spec: spec(0, H / 2 - ks / 2 - sq(8), ks, ks, { roof: "slate-black", roofStyle: "flat", height: 80, tower: true, crenels: true, use: "keep" }) });
-      for (const s of [-1, 1]) { const [x, y] = P(s * (W / 2 - sq(10)), H / 2 - sq(10)); out.buildings.push({ key: s < 0 ? "tower1" : "tower2", spec: { shape: { circle: [x, y, sq(10)] }, rot: a.rot, roof: "slate-black", roofStyle: "flat", height: 50, chimney: false, tower: true, crenels: true, grand: true, use: "keep" } }); }
-      out.walls.push([P(-W / 2, -H / 2 + 0.1), P(-W / 2, H / 2), P(W / 2, H / 2), P(W / 2, -H / 2 + 0.1)]);
-      out.radial = { at: P(0, -H * 0.15), radius: Math.min(W, H) / 2.5 };
+      const round = (key, u, v, rad, height) => { const [x, y] = P(u, v); out.buildings.push({ key, spec: { shape: { circle: [x, y, rad] }, rot: a.rot, roof: "slate-black", roofStyle: "flat", height, chimney: false, tower: true, crenels: true, grand: true, use: "keep" } }); };
+      const e = 0.1; // (the wall a hair inside the block, so nothing of it is cut off)
+      if (a.form === "fort") {
+        const tr = sq(11), gate = sq(22), bd = sq(24);
+        out.buildings.push({ key: "range", spec: spec(0, H / 2 - sq(6) - bd / 2, W - 4 * tr - sq(8), bd, { roof: "slate-black", roofStyle: "gable", height: 34, use: "barracks" }) });
+        let n = 0;
+        for (const su of [-1, 1]) for (const sv of [-1, 1]) round(`tower${++n}`, su * (W / 2 - tr), sv * (H / 2 - tr), tr, 54);
+        for (const s of [-1, 1]) out.buildings.push({ key: s < 0 ? "gate1" : "gate2", spec: spec(s * (gate / 2 + sq(8)), -H / 2 + sq(9), sq(16), sq(18), { roof: "slate-black", roofStyle: "flat", height: 44, tower: true, crenels: true, use: "keep" }) });
+        out.walls.push([P(-gate / 2 - sq(8), -H / 2 + e), P(-W / 2 + e, -H / 2 + e), P(-W / 2 + e, H / 2 - e), P(W / 2 - e, H / 2 - e), P(W / 2 - e, -H / 2 + e), P(gate / 2 + sq(8), -H / 2 + e)]);
+        { const [x, y] = P(-W * 0.2, 0); out.props.push({ class: "well", x, y, rot: a.rot, size: 8 * a.scale }); }
+        out.radial = { at: P(0, -H * 0.1), radius: Math.min(W, H) / 2.5 };
+      } else if (a.form === "barracks") {
+        const bd = sq(26), gh = sq(30), gd = sq(20), m = sq(4);
+        const back = W - 2 * m, side = H - 2 * m - bd - gd - sq(10);
+        out.buildings.push({ key: "range", spec: spec(0, H / 2 - m - bd / 2, back, bd, { roof: "slate-black", roofStyle: "gable", height: 36, use: "barracks" }) });
+        out.buildings.push({ key: "wing", spec: spec(-W / 2 + m + bd / 2, H / 2 - m - bd - side / 2 + 0.05, side + 0.1, bd, { roof: "slate-black", roofStyle: "gable", height: 32, use: "barracks", join: { end: true, inset: 0.05 } }, 90) });
+        out.buildings.push({ key: "gatehouse", spec: spec(0, -H / 2 + gd / 2, gh, gd, { roof: "slate-black", roofStyle: "flat", height: 46, tower: true, crenels: true, use: "keep" }) });
+        out.walls.push([P(-gh / 2, -H / 2 + e), P(-W / 2 + e, -H / 2 + e), P(-W / 2 + e, H / 2 - e), P(W / 2 - e, H / 2 - e), P(W / 2 - e, -H / 2 + e), P(gh / 2, -H / 2 + e)]);
+        for (const [k, cls] of ["barrel", "crate", "cart", "barrel"].entries()) { const [x, y] = P(W * 0.3 + (k % 2) * sq(10), -H * 0.05 + Math.floor(k / 2) * sq(12)); out.props.push({ class: cls, x, y, rot: a.rot + (r.next() - 0.5) * 30, size: null }); }
+        out.radial = { at: P(sq(10), -H * 0.05), radius: Math.min(W, H) / 2.5 };
+      } else {
+        const ks = sq(60);
+        out.buildings.push({ key: "keep", spec: spec(0, H / 2 - ks / 2 - sq(8), ks, ks, { roof: "slate-black", roofStyle: "flat", height: 80, tower: true, crenels: true, use: "keep" }) });
+        round("tower1", -(W / 2 - sq(10)), H / 2 - sq(10), sq(10), 50);
+        round("tower2", W / 2 - sq(10), H / 2 - sq(10), sq(10), 50);
+        out.walls.push([P(-W / 2, -H / 2 + 0.1), P(-W / 2, H / 2), P(W / 2, H / 2), P(W / 2, -H / 2 + 0.1)]);
+        out.radial = { at: P(0, -H * 0.15), radius: Math.min(W, H) / 2.5 };
+      }
       break;
     }
     case "poor": {

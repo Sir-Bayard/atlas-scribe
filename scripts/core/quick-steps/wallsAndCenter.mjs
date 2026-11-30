@@ -1,6 +1,6 @@
 // One step of making a plan from Quick Start's choices (quick.mjs, quickPlan): ctx holds what the steps share.
 import { HAS, add, clipToMap, distToPath, distToPoly, inside, mul, outline, pt } from "../quick.mjs";
-import { PAVINGS, UNPAVED, squareShape } from "../squares.mjs";
+import { PAVINGS, UNPAVED, squareShape, waysFrom } from "../squares.mjs";
 import { offset, area as polyArea, union } from "../lots/poly.mjs";
 import { wallReach } from "../layout/walls.mjs";
 
@@ -37,7 +37,7 @@ export function wallsAndCenter(ctx) {
   const paving = sr.pick(PAVINGS), bare = choices.size === "hamlet" ? "trodden" : sr.pick(UNPAVED);
   if (choices.center === "square") {
     const kinds = choices.size === "hamlet" ? ["circle", "irregular"] : choices.size === "village" ? ["circle", "rect", "irregular", "triangle"] : undefined;
-    const sh = squareShape({ r: sr.fork("shape"), C, angle: (theta * Math.PI) / 180, rad: S.square, fork: choices.roads === "fork", kinds, arms: arms.map((a) => Math.atan2(a[1][1] - a[0][1], a[1][0] - a[0][0])) });
+    const sh = squareShape({ r: sr.fork("shape"), C, angle: (theta * Math.PI) / 180, rad: S.square, fork: choices.roads === "fork", kinds, arms: waysFrom(roads.map((rd) => rd.path), C), clear: Math.max(...roads.map(roadHalf), 0.4) + 0.6 });
     features.push({ id: "square", type: "square", shape: sh.shape, surface: paved ? paving : bare, radial: choices.size === "town" && sh.radial, market: true, name: sh.kind === "street" ? "The Market Street" : "The Square" });
   }
   // A well: beside the main road where the roads meet, with no square or green

@@ -2,7 +2,7 @@
  * Map furniture: the frame, compass rose and scale bar a dressed map is painted with, shared by the illustrated and
  * the overland painted styles, and an overland map's key (the map's name is a tile of its own: title.mjs).
  */
-import { compassOf, scaleBarOf, keyOf } from "../../core/dressing.mjs";
+import { compassOf, scaleBarOf, keyOf, marginBand } from "../../core/dressing.mjs";
 import { placeMark, strokeRoad, crossingMark, crownMark, strokeRoute, portMark } from "./atlas.mjs";
 
 /**
@@ -16,6 +16,10 @@ export function dress(ctx, P, { miles = false, key = true } = {}) {
   if (!mw || !mh) return;
   const ink = (a = 1) => `rgba(${P.ink.join(",")},${a})`, paper = (a = 1) => `rgba(${P.paper.join(",")},${a})`;
   const unit = Math.min(mw, mh) / 100;
+
+  // A margin below the map for the dressing (marginBand), when the map's corners are all built over: plain paper
+  const band = marginBand(L);
+  if (band) { g.save(); g.fillStyle = paper(1); g.fillRect(X(0), Y(band.y), mw * pp, band.h * pp); g.restore(); }
 
   // An overland map's key (with the scale bar at its foot), unless it's painted as a layer of its own
   const hasKey = !!keyOf(L, { miles });
@@ -47,19 +51,21 @@ export function dress(ctx, P, { miles = false, key = true } = {}) {
 
   // (the map's name is a tile of its own, which the GM can show the players: see titleBox and paintTitle)
 
-  // The frame: a broad paper margin ruled twice inside, and a fine rule outside
-  { const m = unit * 1.6, t = m * pp;
+  // The frame: a broad paper margin ruled twice inside, and a fine rule outside; with a margin for the dressing, the
+  // frame takes it in, a rule across at the map's foot
+  { const m = unit * 1.6, t = m * pp, fh = mh + (band ? band.h : 0);
     g.save();
     g.fillStyle = paper(1);
-    g.fillRect(X(0), Y(0), mw * pp, t); g.fillRect(X(0), Y(mh) - t, mw * pp, t); g.fillRect(X(0), Y(0), t, mh * pp); g.fillRect(X(mw) - t, Y(0), t, mh * pp);
+    g.fillRect(X(0), Y(0), mw * pp, t); g.fillRect(X(0), Y(fh) - t, mw * pp, t); g.fillRect(X(0), Y(0), t, fh * pp); g.fillRect(X(mw) - t, Y(0), t, fh * pp);
     g.strokeStyle = ink(0.9);
-    g.lineWidth = Math.max(1.5, pp * 0.08); g.strokeRect(X(m), Y(m), (mw - 2 * m) * pp, (mh - 2 * m) * pp);
-    g.lineWidth = Math.max(1, pp * 0.03); g.strokeRect(X(m * 0.6), Y(m * 0.6), (mw - 1.2 * m) * pp, (mh - 1.2 * m) * pp);
-    g.lineWidth = Math.max(1, pp * 0.03); g.strokeRect(X(m * 1.25), Y(m * 1.25), (mw - 2.5 * m) * pp, (mh - 2.5 * m) * pp);
+    g.lineWidth = Math.max(1.5, pp * 0.08); g.strokeRect(X(m), Y(m), (mw - 2 * m) * pp, (fh - 2 * m) * pp);
+    if (band) { g.beginPath(); g.moveTo(X(m), Y(mh)); g.lineTo(X(mw - m), Y(mh)); g.stroke(); }
+    g.lineWidth = Math.max(1, pp * 0.03); g.strokeRect(X(m * 0.6), Y(m * 0.6), (mw - 1.2 * m) * pp, (fh - 1.2 * m) * pp);
+    g.lineWidth = Math.max(1, pp * 0.03); g.strokeRect(X(m * 1.25), Y(m * 1.25), (mw - 2.5 * m) * pp, (mh - 1.25 * m - (band ? 0 : 1.25 * m)) * pp);
     // (ticks every ten squares along the inner rule, as a map's border is graduated)
     g.lineWidth = Math.max(1, pp * 0.03);
-    for (let x = 10; x < mw; x += 10) for (const yy of [m * 0.6, mh - m * 0.6]) { g.beginPath(); g.moveTo(X(x), Y(yy)); g.lineTo(X(x), Y(yy + (yy < mh / 2 ? m * 0.4 : -m * 0.4))); g.stroke(); }
-    for (let y = 10; y < mh; y += 10) for (const xx of [m * 0.6, mw - m * 0.6]) { g.beginPath(); g.moveTo(X(xx), Y(y)); g.lineTo(X(xx + (xx < mw / 2 ? m * 0.4 : -m * 0.4)), Y(y)); g.stroke(); }
+    for (let x = 10; x < mw; x += 10) for (const yy of [m * 0.6, fh - m * 0.6]) { g.beginPath(); g.moveTo(X(x), Y(yy)); g.lineTo(X(x), Y(yy + (yy < fh / 2 ? m * 0.4 : -m * 0.4))); g.stroke(); }
+    for (let y = 10; y < fh; y += 10) for (const xx of [m * 0.6, mw - m * 0.6]) { g.beginPath(); g.moveTo(X(xx), Y(y)); g.lineTo(X(xx + (xx < mw / 2 ? m * 0.4 : -m * 0.4)), Y(y)); g.stroke(); }
     g.restore(); }
 }
 

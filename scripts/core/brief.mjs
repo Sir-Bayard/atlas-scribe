@@ -14,6 +14,7 @@
  */
 import { titleCase } from "./titles.mjs";
 import { rng, hash128 } from "./rng.mjs";
+import { placeBetween, softRound, waysFrom } from "./squares.mjs";
 import { PLAN_VERSION, normalize } from "./plan.mjs";
 import { CHARACTERS } from "./character.mjs";
 import { turnOf, turnPlan, turner } from "./turn.mjs";
@@ -1910,6 +1911,9 @@ const STREET_NOTABLE = { homes: "inn", market: "inn", poor: "inn", crafts: "inn"
  * street to the map's foot), from the stream given: { main, x, at, cross, big }. Laid again from a fresh stream of the
  * same keys, it's the same, so the cliff's ways up can meet them before the street is made.
  */
+/** How far a street map's square keeps its corners off its streets' middles, in squares (a 20 ft street's half and more). */
+const STREET_CLEAR = 2.6;
+
 function streetLines(b, r, W, H) {
   const big = b.street.place === "town" || b.street.place === "city";
   const main = wander(r, H * r.range(0.45, 0.55), W, 1);
@@ -1943,11 +1947,14 @@ function street(b, r, W, H, features, taken, has, quarterShape = null, { cliff =
   const sewers = big && (b.below === "sewers" || b.below === "both");
   features.push({ id: "street", type: "road", class: "street", surface, path: main.map(pt), ...(sewers ? { sewer: true } : {}) });
   features.push({ id: "cross", type: "road", class: big ? "street" : "lane", surface: big ? surface : b.season === "winter" ? "snow" : "dirt", path: cross.map(pt), ...(sewers ? { sewer: true } : {}) });
-  if (big) features.push({ id: "square", type: "square", surface: "flagstone", middle: place === "city" ? "fountain" : r.chance(0.5) ? "cross" : "none", shape: { circle: [r2(at.p[0]), r2(at.p[1]), r2(r.range(4, 5.5))] } });
+  // (the square where the streets meet shaped by them: a side across each, its corners between them; from a stream of
+  // its own, so it moves nothing else)
+  const sqR = r.fork("square-shape"), placeAt = (rad) => placeBetween({ r: sqR, C: at.p, rad, arms: waysFrom([main, cross], at.p), clear: STREET_CLEAR }) ?? softRound({ r: sqR, C: at.p, rad });
+  if (big) features.push({ id: "square", type: "square", surface: "flagstone", middle: place === "city" ? "fountain" : r.chance(0.5) ? "cross" : "none", shape: placeAt(r2(r.range(4, 5.5))) });
   // (a hamlet's or village's market: its houses as homes around a market place at the crossing, its stalls, carts and
   // goods a market's; a market quarter's narrow frontages and paved ground are a town's)
   const villageMarket = !big && quarter === "market";
-  if (villageMarket) features.push({ id: "square", type: "square", surface: place === "hamlet" ? "trodden" : "cobble", middle: r.chance(0.5) ? "cross" : "none", shape: { circle: [r2(at.p[0]), r2(at.p[1]), r2(r.range(3.5, 4.5))] } });
+  if (villageMarket) features.push({ id: "square", type: "square", surface: place === "hamlet" ? "trodden" : "cobble", middle: r.chance(0.5) ? "cross" : "none", shape: placeAt(r2(r.range(3.5, 4.5))) });
   features.push({ id: "quarter", type: "district", profile: place, character: villageMarket ? "homes" : quarter, ...(villageMarket ? { dressing: "market" } : {}), ...(big ? { rows: true } : {}), neighbors, shape: { rect: [0, 0, W, H] } });
   taken.push({ path: main, half: 3 }, { path: cross, half: 3 });
   // (where a street crosses the stream: a bridge; a hamlet's main street fords it, a lane has a footbridge)

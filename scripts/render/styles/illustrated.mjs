@@ -4,6 +4,7 @@
  * art and reads at city scale. Squares throughout. paint(ctx) takes the same ctx as the other styles; art is never
  * asked for.
  */
+import { pondEdge } from "../../core/squares.mjs";
 import { hashAt } from "../../core/rng.mjs";
 import { PALETTE, SEASON, INK } from "./palette.mjs";
 import { dress } from "./furniture.mjs";
@@ -308,7 +309,8 @@ export function paint(ctx) {
     for (const w of pk.paths ?? []) { stroke(w.path, w.width + 0.08, rgb(P.edge, 0.7)); stroke(w.path, w.width, rgb(P.street)); }
     // (a round basin with its stone rim, a pond without one, or a canal: a long basin)
     if (pk.basin?.poly) { inkPoly(pk.basin.poly, rgb(P.stone), 0.24 * pp); fillPoly(pk.basin.poly, rgb(P.water)); }
-    else if (pk.basin) { const { at, radius } = pk.basin; if (pk.basin.rim !== false) dot(at[0], at[1], radius + 0.12, rgb(P.stone)); dot(at[0], at[1], radius, rgb(P.water)); }
+    else if (pk.basin?.rim === false) fillPoly(pondEdge(pk.basin), rgb(P.water)); // (a pond: its own soft edge, never a perfect circle)
+    else if (pk.basin) { const { at, radius } = pk.basin; dot(at[0], at[1], radius + 0.12, rgb(P.stone)); dot(at[0], at[1], radius, rgb(P.water)); }
   }
   for (const ln of [...items("surface", "lawn"), ...items("surface", "garth"), ...items("surface", "churchyard")]) fillPoly(ln.poly, rgb(P.lawn, 0.85));
   for (const pt of items("pit")) dot(pt.x, pt.y, pt.size * 0.45, rgb(mixA(P.edge, P.ink, 0.3), 0.7));

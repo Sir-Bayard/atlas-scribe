@@ -6,6 +6,7 @@
  *
  * paint(ctx) takes the same ctx as the other styles; art is never asked for.
  */
+import { pondEdge } from "../../core/squares.mjs";
 import { fallbackColor } from "../../core/roles.mjs";
 import { roofFacets, outlineOf } from "../roofs.mjs";
 import { paintRelief } from "../relief.mjs";
@@ -107,7 +108,9 @@ export function paint(ctx) {
     else if (pk.basin) {
       const { at, radius } = pk.basin;
       if (pk.basin.rim !== false) dot(at[0], at[1], radius + 0.12, col(`stone.rough.${s}`));
-      dot(at[0], at[1], radius, col(winter ? "water.ice" : "water.pond"));
+      // (a pond without a rim: its own soft edge, never a perfect circle)
+      if (pk.basin.rim === false) fillPoly(pondEdge(pk.basin), col(winter ? "water.ice" : "water.pond"));
+      else dot(at[0], at[1], radius, col(winter ? "water.ice" : "water.pond"));
     }
   }
 
